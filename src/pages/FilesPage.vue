@@ -4,11 +4,13 @@ import {
   copyFiles,
   createFolder,
   deleteFiles,
+  enqueueUploads,
   getFileDetail,
   listFiles,
   moveFiles,
   pickDownloadDirectory,
   pickSaveDestination,
+  pickUploadFiles,
   planFolderDownload,
   renameFile,
   searchFiles,
@@ -23,11 +25,12 @@ import {
   type DesktopError,
   type FileDetail,
   type FileFilter,
-  type FileOrder
+  type FileOrder,
 } from '../api/desktop'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useDownloads } from '../composables/useDownloads'
+import { useUploads } from '../composables/useUploads'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
@@ -64,6 +67,7 @@ const {
   savingPath,
   mergeDownloadView
 } = useDownloads()
+const { uploadStartError, mergeUploadView } = useUploads()
 const { askConfirm } = useConfirm()
 
 const files = ref<CloudFile[]>([])
@@ -92,6 +96,7 @@ let detailRequest = 0
 
 const selectedIds = ref<Set<string>>(new Set())
 const batchRunning = ref(false)
+const uploadRunning = ref(false)
 const batchError = ref<DesktopError | null>(null)
 const batchNotice = ref<BatchNotice | null>(null)
 const planningFolderId = ref<string | null>(null)
@@ -605,6 +610,64 @@ function requestDeleteSelected() {
   })
 }
 
+
+async function uploadLocalFiles() {
+  const gate = liveAccessError()
+  if (gate) {
+    uploadStartError.value = gate
+    return
+  }
+  if (searchActive.value) {
+    uploadStartError.value = {
+      code: 'INVALID_TARGET',
+      message: '请先退出搜索，再上传到当前目录。'
+    }
+    return
+  }
+  uploadStartError.value = null
+  uploadRunning.value = true
+  try {
+    const paths = await pickUploadFiles()
+    if (!paths || paths.length === 0) return
+    const outcomes = await enqueueUploads(folderId.value, paths)
+    let added = 0
+    const failures: BatchFailure[] = []
+    for (const outcome of outcomes) {
+      if (outcome.task) {
+        mergeUploadView(outcome.task)
+        added += 1
+      } else {
+        const name = outcome.path.split(/[/\\]/).pop() || outcome.path
+        failures.push({
+          name,
+          message: outcome.error?.message || '加入上传队列失败'
+        })
+      }
+    }
+    batchNotice.value = {
+      added,
+      failures,
+      truncated: false,
+      note:
+        added > 0
+          ? `已加入 ${added} 个上传任务，可在「传输」查看进度。`
+          : null
+    }
+    if (added > 0) {
+      // 秒传可能瞬间完成；短暂后刷新当前目录。
+      window.setTimeout(() => {
+        void loadFiles(offset.value)
+      }, 1200)
+    }
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    uploadStartError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    uploadRunning.value = false
+  }
+}
+
 function formatSize(file: CloudFile) {
   return file.isDirectory ? '—' : formatBytes(file.size)
 }
@@ -641,6 +704,15 @@ function typeLabel(file: CloudFile) {
           @click="reloadFirstPage"
         >
           刷新
+        </button>
+        <button
+          v-if="!searchActive"
+          type="button"
+          class="button button--small"
+          :disabled="writing || filesLoading || uploadRunning"
+          @click="uploadLocalFiles"
+        >
+          {{ uploadRunning ? '加入上传…' : '上传文件' }}
         </button>
         <button
           v-if="!searchActive"
@@ -1033,6 +1105,9 @@ function typeLabel(file: CloudFile) {
         </div>
         <p v-if="downloadStartError" class="error-banner">
           {{ downloadStartError.message }}
+        </p>
+        <p v-if="uploadStartError" class="error-banner">
+          {{ uploadStartError.message }}
         </p>
       </aside>
     </div>

@@ -7,6 +7,7 @@ mod error;
 pub mod files;
 mod http;
 mod offline;
+mod upload;
 mod json;
 pub mod keychain;
 mod plan;
@@ -30,6 +31,9 @@ pub use plan::{FolderDownloadPlan, FolderPlanFile};
 pub use offline::{
     AddOfflineUrlOutcome, AddOfflineUrlsRequest, AddOfflineUrlsResult, DeleteOfflineTaskRequest,
     OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask, OfflineTaskPage,
+};
+pub use upload::{
+    UploadEnqueueOutcome, UploadManager, UploadStatus, UploadTaskView,
 };
 pub use user::UserInfo;
 
@@ -65,8 +69,17 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 resume_manager.resume_pending().await;
             });
+            let upload_handle = app.handle().clone();
+            let uploads = UploadManager::new(
+                core.auth().clone(),
+                core.http_client(),
+                Arc::new(move |view| {
+                    let _ = upload_handle.emit("upload:progress", view);
+                }),
+            );
             app.manage(core);
             app.manage(manager);
+            app.manage(uploads);
 
             if let Some(main_window) = app.get_webview_window("main") {
                 let app_handle = app.handle().clone();
@@ -118,6 +131,10 @@ pub fn run() {
             commands::add_offline_urls,
             commands::delete_offline_task,
             commands::clear_offline_tasks,
+            commands::upload_enqueue,
+            commands::upload_snapshot,
+            commands::upload_cancel,
+            commands::upload_retry,
             commands::plan_folder_download,
             commands::download_file,
             commands::download_batch,

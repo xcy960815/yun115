@@ -3,7 +3,8 @@ use crate::{
     BatchMutationResult, CloudPage, CoreError, CreatedFolder, DeleteOfflineTaskRequest,
     DownloadManager, DownloadTaskView, FileDetail, FilesQuery, FolderDownloadPlan, LoginChallenge,
     LoginStatus, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTaskPage, RecyclePage,
-    RecycleQuery, SearchQuery, UpdatedFile, UserInfo,
+    RecycleQuery, SearchQuery, UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView,
+    UserInfo,
 };
 use serde::Serialize;
 use tauri::State;
@@ -312,4 +313,36 @@ pub async fn clear_offline_tasks(
     flag: OfflineClearFlag,
 ) -> Result<(), CommandError> {
     Ok(core.clear_offline_tasks(flag).await?)
+}
+
+#[tauri::command]
+pub async fn upload_enqueue(
+    manager: State<'_, UploadManager>,
+    target_folder_id: String,
+    paths: Vec<String>,
+) -> Result<Vec<UploadEnqueueOutcome>, CommandError> {
+    Ok(manager.enqueue_paths(&target_folder_id, paths).await?)
+}
+
+#[tauri::command]
+pub async fn upload_snapshot(
+    manager: State<'_, UploadManager>,
+) -> Result<Vec<UploadTaskView>, CommandError> {
+    Ok(manager.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn upload_cancel(
+    manager: State<'_, UploadManager>,
+    task_id: String,
+) -> Result<UploadTaskView, CommandError> {
+    Ok(manager.cancel(&task_id).await?)
+}
+
+#[tauri::command]
+pub async fn upload_retry(
+    manager: State<'_, UploadManager>,
+    task_id: String,
+) -> Result<UploadTaskView, CommandError> {
+    Ok(manager.retry(&task_id).await?)
 }

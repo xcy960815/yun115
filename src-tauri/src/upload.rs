@@ -1,0 +1,1318 @@
+//! 官方 Open API 本地文件上传。
+//!
+//! 端点与字段以 OpenListTeam/115-sdk-go `upload.go` / `const.go` 为准：
+//! `/open/upload/init`、`/open/upload/get_token`、`/open/upload/resume`。
+//! OSS 落地使用 STS 临时凭证 + 经典 OSS HMAC-SHA1 签名（含回调头），
+//! 不引入 Cookie / 非开放接口。
+//!
+//! 已知差距（MVP）：不支持整夹上传与目录结构同步；任务仅内存队列，
+//! 进程退出后不恢复未完成分片；不实现暂停/断点续传 UI（重试会重新 init，
+//! 已秒传文件仍会走秒传成功路径；若仍有 pick_code 则先调 resume）。
+
+use std::collections::HashMap;
+use std::io::SeekFrom;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha1::{Digest, Sha1};
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
+use uuid::Uuid;
+
+use crate::auth::AuthManager;
+use crate::error::CoreError;
+use crate::http::{
+    HttpClient, UPLOAD_GET_TOKEN_URL, UPLOAD_INIT_URL, UPLOAD_RESUME_URL, read_envelope,
+    unwrap_envelope,
+};
+use crate::json;
+
+type HmacSha1 = Hmac<Sha1>;
+
+const PRE_HASH_BYTES: u64 = 128 * 1024;
+const DEFAULT_PART_SIZE: u64 = 20 * 1024 * 1024;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+const MAX_UPLOAD_BATCH: usize = 100;
+const MAX_CONCURRENT_UPLOADS: usize = 1;
+const OSS_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+
+pub type UploadSink = Arc<dyn Fn(UploadTaskView) + Send + Sync + 'static>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadStatus {
+    Queued,
+    Hashing,
+    Uploading,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+impl UploadStatus {
+    fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Cancelled | Self::Failed)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadTaskView {
+    pub id: String,
+    pub file_name: String,
+    pub local_path: String,
+    pub target_folder_id: String,
+    pub status: UploadStatus,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// 秒传成功时为 true。
+    pub instant: bool,
+    pub error: Option<CoreError>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadEnqueueOutcome {
+    pub path: String,
+    pub task: Option<UploadTaskView>,
+    pub error: Option<CoreError>,
+}
+
+struct UploadTask {
+    id: String,
+    file_name: String,
+    local_path: PathBuf,
+    target_folder_id: String,
+    bytes_total: u64,
+    state: AsyncMutex<UploadTaskState>,
+    cancel: AtomicBool,
+}
+
+struct UploadTaskState {
+    status: UploadStatus,
+    bytes_done: u64,
+    instant: bool,
+    error: Option<CoreError>,
+    /// 非秒传 init 返回的 pick_code；重试时可先 resume。
+    pick_code: Option<String>,
+    file_sha1: Option<String>,
+}
+
+impl UploadTask {
+    fn view(&self) -> UploadTaskView {
+        // 同步读取需阻塞；任务状态锁持有时间极短。
+        let state = self.state.try_lock().ok();
+        match state {
+            Some(state) => UploadTaskView {
+                id: self.id.clone(),
+                file_name: self.file_name.clone(),
+                local_path: self.local_path.to_string_lossy().into_owned(),
+                target_folder_id: self.target_folder_id.clone(),
+                status: state.status,
+                bytes_done: state.bytes_done,
+                bytes_total: self.bytes_total,
+                instant: state.instant,
+                error: state.error,
+            },
+            None => UploadTaskView {
+                id: self.id.clone(),
+                file_name: self.file_name.clone(),
+                local_path: self.local_path.to_string_lossy().into_owned(),
+                target_folder_id: self.target_folder_id.clone(),
+                status: UploadStatus::Uploading,
+                bytes_done: 0,
+                bytes_total: self.bytes_total,
+                instant: false,
+                error: None,
+            },
+        }
+    }
+
+    async fn view_async(&self) -> UploadTaskView {
+        let state = self.state.lock().await;
+        UploadTaskView {
+            id: self.id.clone(),
+            file_name: self.file_name.clone(),
+            local_path: self.local_path.to_string_lossy().into_owned(),
+            target_folder_id: self.target_folder_id.clone(),
+            status: state.status,
+            bytes_done: state.bytes_done,
+            bytes_total: self.bytes_total,
+            instant: state.instant,
+            error: state.error,
+        }
+    }
+
+    fn emit(&self, sink: &UploadSink, view: UploadTaskView) {
+        sink(view);
+    }
+
+    async fn set_status(&self, sink: &UploadSink, status: UploadStatus) {
+        {
+            let mut state = self.state.lock().await;
+            state.status = status;
+            if !matches!(status, UploadStatus::Failed) {
+                state.error = None;
+            }
+        }
+        self.emit(sink, self.view_async().await);
+    }
+
+    async fn set_progress(&self, sink: &UploadSink, bytes_done: u64, status: UploadStatus) {
+        {
+            let mut state = self.state.lock().await;
+            state.bytes_done = bytes_done.min(self.bytes_total);
+            state.status = status;
+        }
+        self.emit(sink, self.view_async().await);
+    }
+
+    async fn set_failed(&self, sink: &UploadSink, error: CoreError) {
+        {
+            let mut state = self.state.lock().await;
+            state.status = UploadStatus::Failed;
+            state.error = Some(error);
+        }
+        self.emit(sink, self.view_async().await);
+    }
+
+    async fn set_completed(&self, sink: &UploadSink, instant: bool) {
+        {
+            let mut state = self.state.lock().await;
+            state.status = UploadStatus::Completed;
+            state.bytes_done = self.bytes_total;
+            state.instant = instant;
+            state.error = None;
+        }
+        self.emit(sink, self.view_async().await);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+}
+
+struct ManagerInner {
+    auth: Arc<AuthManager>,
+    http: HttpClient,
+    tasks: RwLock<HashMap<String, Arc<UploadTask>>>,
+    sink: UploadSink,
+    wake: Notify,
+    active: AsyncMutex<usize>,
+}
+
+#[derive(Clone)]
+pub struct UploadManager {
+    inner: Arc<ManagerInner>,
+}
+
+impl UploadManager {
+    pub fn new(auth: Arc<AuthManager>, http: HttpClient, sink: UploadSink) -> Self {
+        let manager = Self {
+            inner: Arc::new(ManagerInner {
+                auth,
+                http,
+                tasks: RwLock::new(HashMap::new()),
+                sink,
+                wake: Notify::new(),
+                active: AsyncMutex::new(0),
+            }),
+        };
+        manager.spawn_scheduler();
+        manager
+    }
+
+    fn spawn_scheduler(&self) {
+        let inner = self.inner.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                inner.wake.notified().await;
+                loop {
+                    let next = {
+                        let tasks = inner.tasks.read().await;
+                        let mut claimed = None;
+                        for task in tasks.values() {
+                            let Ok(mut state) = task.state.try_lock() else {
+                                continue;
+                            };
+                            if state.status == UploadStatus::Queued {
+                                state.status = UploadStatus::Hashing;
+                                claimed = Some(task.clone());
+                                break;
+                            }
+                        }
+                        claimed
+                    };
+                    let Some(task) = next else {
+                        break;
+                    };
+                    task.emit(&inner.sink, task.view_async().await);
+                    {
+                        let mut active = inner.active.lock().await;
+                        if *active >= MAX_CONCURRENT_UPLOADS {
+                            break;
+                        }
+                        *active += 1;
+                    }
+                    let worker_inner = inner.clone();
+                    tauri::async_runtime::spawn(async move {
+                        run_upload_task(&worker_inner, task).await;
+                        {
+                            let mut active = worker_inner.active.lock().await;
+                            *active = active.saturating_sub(1);
+                        }
+                        worker_inner.wake.notify_one();
+                    });
+                }
+            }
+        });
+    }
+
+    pub async fn enqueue_paths(
+        &self,
+        target_folder_id: &str,
+        paths: Vec<String>,
+    ) -> Result<Vec<UploadEnqueueOutcome>, CoreError> {
+        let folder_id = normalize_folder_id(target_folder_id)?;
+        if paths.is_empty() {
+            return Err(CoreError::INVALID_QUERY);
+        }
+        if paths.len() > MAX_UPLOAD_BATCH {
+            return Err(CoreError::UPLOAD_BATCH_TOO_LARGE);
+        }
+
+        let mut outcomes = Vec::with_capacity(paths.len());
+        let mut inserted = Vec::new();
+        {
+            let mut tasks = self.inner.tasks.write().await;
+            for raw_path in paths {
+                match prepare_local_file(&raw_path, &folder_id) {
+                    Ok(task) => {
+                        let view = task.view();
+                        tasks.insert(task.id.clone(), task.clone());
+                        inserted.push(task);
+                        outcomes.push(UploadEnqueueOutcome {
+                            path: raw_path,
+                            task: Some(view),
+                            error: None,
+                        });
+                    }
+                    Err(error) => outcomes.push(UploadEnqueueOutcome {
+                        path: raw_path,
+                        task: None,
+                        error: Some(error),
+                    }),
+                }
+            }
+        }
+        for task in &inserted {
+            task.emit(&self.inner.sink, task.view_async().await);
+        }
+        if !inserted.is_empty() {
+            self.inner.wake.notify_one();
+        }
+        Ok(outcomes)
+    }
+
+    pub async fn snapshot(&self) -> Vec<UploadTaskView> {
+        let tasks = self.inner.tasks.read().await;
+        let mut views = Vec::with_capacity(tasks.len());
+        for task in tasks.values() {
+            views.push(task.view_async().await);
+        }
+        views.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+        views
+    }
+
+    pub async fn cancel(&self, task_id: &str) -> Result<UploadTaskView, CoreError> {
+        let task = self.get_task(task_id).await?;
+        task.cancel.store(true, Ordering::SeqCst);
+        {
+            let mut state = task.state.lock().await;
+            if !state.status.is_terminal() {
+                state.status = UploadStatus::Cancelled;
+                state.error = Some(CoreError::UPLOAD_CANCELLED);
+            }
+        }
+        let view = task.view_async().await;
+        task.emit(&self.inner.sink, view.clone());
+        self.inner.wake.notify_one();
+        Ok(view)
+    }
+
+    pub async fn retry(&self, task_id: &str) -> Result<UploadTaskView, CoreError> {
+        let task = self.get_task(task_id).await?;
+        {
+            let mut state = task.state.lock().await;
+            if !matches!(
+                state.status,
+                UploadStatus::Failed | UploadStatus::Cancelled
+            ) {
+                return Err(CoreError::UPLOAD_BUSY);
+            }
+            state.status = UploadStatus::Queued;
+            state.bytes_done = 0;
+            state.instant = false;
+            state.error = None;
+        }
+        task.cancel.store(false, Ordering::SeqCst);
+        let view = task.view_async().await;
+        task.emit(&self.inner.sink, view.clone());
+        self.inner.wake.notify_one();
+        Ok(view)
+    }
+
+    async fn get_task(&self, task_id: &str) -> Result<Arc<UploadTask>, CoreError> {
+        let tasks = self.inner.tasks.read().await;
+        tasks
+            .get(task_id)
+            .cloned()
+            .ok_or(CoreError::UPLOAD_TASK_UNKNOWN)
+    }
+}
+
+fn prepare_local_file(raw_path: &str, folder_id: &str) -> Result<Arc<UploadTask>, CoreError> {
+    let path = PathBuf::from(raw_path);
+    if raw_path.trim().is_empty() || raw_path.contains('\0') {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    let meta = std::fs::metadata(&path).map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    if !meta.is_file() {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or(CoreError::INVALID_NAME)?
+        .to_owned();
+    if file_name.len() > 255 {
+        return Err(CoreError::INVALID_NAME);
+    }
+    Ok(Arc::new(UploadTask {
+        id: Uuid::new_v4().to_string(),
+        file_name,
+        local_path: path,
+        target_folder_id: folder_id.to_owned(),
+        bytes_total: meta.len(),
+        state: AsyncMutex::new(UploadTaskState {
+            status: UploadStatus::Queued,
+            bytes_done: 0,
+            instant: false,
+            error: None,
+            pick_code: None,
+            file_sha1: None,
+        }),
+        cancel: AtomicBool::new(false),
+    }))
+}
+
+fn normalize_folder_id(value: &str) -> Result<String, CoreError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok("0".to_owned());
+    }
+    if !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(CoreError::INVALID_TARGET);
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn target_param(folder_id: &str) -> String {
+    format!("U_1_{folder_id}")
+}
+
+async fn run_upload_task(inner: &ManagerInner, task: Arc<UploadTask>) {
+    if task.is_cancelled() {
+        let _ = task.set_status(&inner.sink, UploadStatus::Cancelled).await;
+        return;
+    }
+
+    let access_token = match inner.auth.access_token().await {
+        Ok(token) => token,
+        Err(error) => {
+            task.set_failed(&inner.sink, error).await;
+            return;
+        }
+    };
+
+    if let Err(error) = upload_one(inner, &access_token, &task).await {
+        if task.is_cancelled() || error == CoreError::UPLOAD_CANCELLED {
+            let _ = task.set_status(&inner.sink, UploadStatus::Cancelled).await;
+        } else if error == CoreError::AUTH_EXPIRED {
+            let _ = inner.auth.invalidate();
+            task.set_failed(&inner.sink, error).await;
+        } else {
+            task.set_failed(&inner.sink, error).await;
+        }
+    }
+}
+
+async fn upload_one(
+    inner: &ManagerInner,
+    access_token: &str,
+    task: &Arc<UploadTask>,
+) -> Result<(), CoreError> {
+    task.set_status(&inner.sink, UploadStatus::Hashing).await;
+    ensure_not_cancelled(task)?;
+
+    let (file_sha1, pre_sha1) = hash_local_file(&task.local_path, task.bytes_total, task).await?;
+    {
+        let mut state = task.state.lock().await;
+        state.file_sha1 = Some(file_sha1.clone());
+    }
+
+    let mut init = upload_init(
+        &inner.http,
+        access_token,
+        &UploadInitParams {
+            file_name: &task.file_name,
+            file_size: task.bytes_total,
+            target_folder_id: &task.target_folder_id,
+            file_sha1: &file_sha1,
+            pre_sha1: &pre_sha1,
+            pick_code: None,
+            sign_key: None,
+            sign_val: None,
+        },
+    )
+    .await?;
+
+    if matches!(init.status, 6..=8) {
+        let sign_check = init
+            .sign_check
+            .clone()
+            .ok_or(CoreError::INVALID_RESPONSE)?;
+        let sign_key = init.sign_key.clone().ok_or(CoreError::INVALID_RESPONSE)?;
+        let sign_val = hash_sign_range(&task.local_path, &sign_check).await?;
+        init = upload_init(
+            &inner.http,
+            access_token,
+            &UploadInitParams {
+                file_name: &task.file_name,
+                file_size: task.bytes_total,
+                target_folder_id: &task.target_folder_id,
+                file_sha1: &file_sha1,
+                pre_sha1: &pre_sha1,
+                pick_code: None,
+                sign_key: Some(&sign_key),
+                sign_val: Some(&sign_val),
+            },
+        )
+        .await?;
+    }
+
+    if init.status == 2 {
+        task.set_completed(&inner.sink, true).await;
+        return Ok(());
+    }
+
+    // status==1 或其他需实际上传：需要 bucket/object/callback。
+    let session = match oss_session_from_init(&init) {
+        Ok(session) => session,
+        Err(_) => {
+            // 重试路径：若任务已有 pick_code，走 resume。
+            let pick_code = {
+                let state = task.state.lock().await;
+                state.pick_code.clone()
+            };
+            if let Some(pick_code) = pick_code {
+                let resumed = upload_resume(
+                    &inner.http,
+                    access_token,
+                    task.bytes_total,
+                    &task.target_folder_id,
+                    &file_sha1,
+                    &pick_code,
+                )
+                .await?;
+                oss_session_from_resume(&resumed)?
+            } else {
+                return Err(CoreError::INVALID_RESPONSE);
+            }
+        }
+    };
+
+    if let Some(pick_code) = init.pick_code.clone() {
+        let mut state = task.state.lock().await;
+        state.pick_code = Some(pick_code);
+    }
+
+    task.set_status(&inner.sink, UploadStatus::Uploading).await;
+    ensure_not_cancelled(task)?;
+
+    let token = upload_get_token(&inner.http, access_token).await?;
+    oss_upload_file(&inner.http, &token, &session, task, &inner.sink).await?;
+    task.set_completed(&inner.sink, false).await;
+    Ok(())
+}
+
+fn ensure_not_cancelled(task: &UploadTask) -> Result<(), CoreError> {
+    if task.is_cancelled() {
+        Err(CoreError::UPLOAD_CANCELLED)
+    } else {
+        Ok(())
+    }
+}
+
+async fn hash_local_file(
+    path: &Path,
+    total: u64,
+    task: &UploadTask,
+) -> Result<(String, String), CoreError> {
+    let mut file = File::open(path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    let mut full = Sha1::new();
+    let mut pre = Sha1::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut read_total = 0u64;
+    let mut last_emit = Instant::now() - PROGRESS_INTERVAL;
+
+    loop {
+        ensure_not_cancelled(task)?;
+        let n = file
+            .read(&mut buf)
+            .await
+            .map_err(|_| CoreError::LOCAL_FILE)?;
+        if n == 0 {
+            break;
+        }
+        full.update(&buf[..n]);
+        let pre_remain = PRE_HASH_BYTES.saturating_sub(read_total);
+        if pre_remain > 0 {
+            let take = (n as u64).min(pre_remain) as usize;
+            pre.update(&buf[..take]);
+        }
+        read_total += n as u64;
+        if last_emit.elapsed() >= PROGRESS_INTERVAL {
+            last_emit = Instant::now();
+            // 哈希阶段按已读字节展示准备进度（不冒充上传字节）。
+            let mut state = task.state.lock().await;
+            state.bytes_done = read_total.min(total);
+            state.status = UploadStatus::Hashing;
+        }
+    }
+    if read_total != total {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    Ok((hex_upper(full.finalize().as_slice()), hex_upper(pre.finalize().as_slice())))
+}
+
+async fn hash_sign_range(path: &Path, sign_check: &str) -> Result<String, CoreError> {
+    let (start, end) = parse_sign_check(sign_check)?;
+    if end < start {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    let len = end - start + 1;
+    if len > 16 * 1024 * 1024 {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    let mut file = File::open(path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    file.seek(SeekFrom::Start(start))
+        .await
+        .map_err(|_| CoreError::LOCAL_FILE)?;
+    let mut hasher = Sha1::new();
+    let mut remaining = len;
+    let mut buf = vec![0u8; 64 * 1024];
+    while remaining > 0 {
+        let want = remaining.min(buf.len() as u64) as usize;
+        let n = file
+            .read(&mut buf[..want])
+            .await
+            .map_err(|_| CoreError::LOCAL_FILE)?;
+        if n == 0 {
+            return Err(CoreError::LOCAL_FILE);
+        }
+        hasher.update(&buf[..n]);
+        remaining -= n as u64;
+    }
+    Ok(hex_upper(hasher.finalize().as_slice()))
+}
+
+fn parse_sign_check(value: &str) -> Result<(u64, u64), CoreError> {
+    let mut parts = value.split('-');
+    let start = parts
+        .next()
+        .ok_or(CoreError::INVALID_RESPONSE)?
+        .parse::<u64>()
+        .map_err(|_| CoreError::INVALID_RESPONSE)?;
+    let end = parts
+        .next()
+        .ok_or(CoreError::INVALID_RESPONSE)?
+        .parse::<u64>()
+        .map_err(|_| CoreError::INVALID_RESPONSE)?;
+    if parts.next().is_some() {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    Ok((start, end))
+}
+
+fn hex_upper(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02X}"));
+    }
+    out
+}
+
+struct UploadInitParams<'a> {
+    file_name: &'a str,
+    file_size: u64,
+    target_folder_id: &'a str,
+    file_sha1: &'a str,
+    pre_sha1: &'a str,
+    pick_code: Option<&'a str>,
+    sign_key: Option<&'a str>,
+    sign_val: Option<&'a str>,
+}
+
+#[derive(Debug, Clone)]
+struct UploadInitResult {
+    status: i64,
+    pick_code: Option<String>,
+    sign_key: Option<String>,
+    sign_check: Option<String>,
+    bucket: Option<String>,
+    object: Option<String>,
+    callback: Option<String>,
+    callback_var: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct UploadResumeResult {
+    #[allow(dead_code)]
+    pick_code: Option<String>,
+    bucket: Option<String>,
+    object: Option<String>,
+    callback: Option<String>,
+    callback_var: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct OssToken {
+    endpoint: String,
+    access_key_id: String,
+    access_key_secret: String,
+    security_token: String,
+}
+
+#[derive(Debug, Clone)]
+struct OssSession {
+    bucket: String,
+    object: String,
+    callback: String,
+    callback_var: String,
+}
+
+async fn upload_init(
+    http: &HttpClient,
+    access_token: &str,
+    params: &UploadInitParams<'_>,
+) -> Result<UploadInitResult, CoreError> {
+    let size = params.file_size.to_string();
+    let target = target_param(params.target_folder_id);
+    let mut fields: Vec<(&str, &str)> = vec![
+        ("file_name", params.file_name),
+        ("file_size", size.as_str()),
+        ("target", target.as_str()),
+        ("fileid", params.file_sha1),
+        ("preid", params.pre_sha1),
+    ];
+    if let Some(pick_code) = params.pick_code
+        && !pick_code.is_empty()
+    {
+        fields.push(("pick_code", pick_code));
+    }
+    if let (Some(sign_key), Some(sign_val)) = (params.sign_key, params.sign_val) {
+        fields.push(("sign_key", sign_key));
+        fields.push(("sign_val", sign_val));
+    }
+    let response = http
+        .post_form_authorized(UPLOAD_INIT_URL, &fields, access_token)
+        .await?;
+    parse_upload_init(&response)
+}
+
+async fn upload_get_token(http: &HttpClient, access_token: &str) -> Result<OssToken, CoreError> {
+    let response = http
+        .get_authorized(UPLOAD_GET_TOKEN_URL, &[], access_token)
+        .await?;
+    parse_upload_token(&response)
+}
+
+async fn upload_resume(
+    http: &HttpClient,
+    access_token: &str,
+    file_size: u64,
+    target_folder_id: &str,
+    file_sha1: &str,
+    pick_code: &str,
+) -> Result<UploadResumeResult, CoreError> {
+    let size = file_size.to_string();
+    let target = target_param(target_folder_id);
+    let response = http
+        .post_form_authorized(
+            UPLOAD_RESUME_URL,
+            &[
+                ("file_size", size.as_str()),
+                ("target", target.as_str()),
+                ("fileid", file_sha1),
+                ("pick_code", pick_code),
+            ],
+            access_token,
+        )
+        .await?;
+    parse_upload_resume(&response)
+}
+
+fn parse_upload_init(value: &Value) -> Result<UploadInitResult, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let status = json::i64(object.get("status").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    let pick_code = optional_nonempty(object.get("pick_code"))?;
+    let sign_key = optional_nonempty(object.get("sign_key"))?;
+    let sign_check = optional_nonempty(object.get("sign_check"))?;
+    let bucket = optional_nonempty(object.get("bucket"))?;
+    let object_key = optional_nonempty(object.get("object"))?;
+    let (callback, callback_var) = parse_callback(object.get("callback"))?;
+    Ok(UploadInitResult {
+        status,
+        pick_code,
+        sign_key,
+        sign_check,
+        bucket,
+        object: object_key,
+        callback,
+        callback_var,
+    })
+}
+
+fn parse_upload_resume(value: &Value) -> Result<UploadResumeResult, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let pick_code = optional_nonempty(object.get("pick_code"))?;
+    let bucket = optional_nonempty(object.get("bucket"))?;
+    let object_key = optional_nonempty(object.get("object"))?;
+    let (callback, callback_var) = parse_callback(object.get("callback"))?;
+    Ok(UploadResumeResult {
+        pick_code,
+        bucket,
+        object: object_key,
+        callback,
+        callback_var,
+    })
+}
+
+fn parse_upload_token(value: &Value) -> Result<OssToken, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let endpoint = json::string(object.get("endpoint").ok_or(CoreError::INVALID_RESPONSE)?)?
+        .to_owned();
+    let access_key_id =
+        json::string(object.get("AccessKeyId").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
+    let access_key_secret = json::string(
+        object
+            .get("AccessKeySecret")
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    )?
+    .to_owned();
+    let security_token =
+        json::string(object.get("SecurityToken").ok_or(CoreError::INVALID_RESPONSE)?)?
+            .to_owned();
+    Ok(OssToken {
+        endpoint,
+        access_key_id,
+        access_key_secret,
+        security_token,
+    })
+}
+
+fn optional_nonempty(value: Option<&Value>) -> Result<Option<String>, CoreError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
+fn parse_callback(
+    value: Option<&Value>,
+) -> Result<(Option<String>, Option<String>), CoreError> {
+    match value {
+        None | Some(Value::Null) => Ok((None, None)),
+        Some(Value::Array(items)) => {
+            let first = items.first().ok_or(CoreError::INVALID_RESPONSE)?;
+            parse_callback_object(first)
+        }
+        Some(Value::Object(_)) => parse_callback_object(value.unwrap()),
+        Some(_) => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
+fn parse_callback_object(value: &Value) -> Result<(Option<String>, Option<String>), CoreError> {
+    let object = json::object(value)?;
+    let callback = optional_nonempty(object.get("callback"))?;
+    let callback_var = optional_nonempty(object.get("callback_var"))?;
+    Ok((callback, callback_var))
+}
+
+fn oss_session_from_init(init: &UploadInitResult) -> Result<OssSession, CoreError> {
+    Ok(OssSession {
+        bucket: init.bucket.clone().ok_or(CoreError::INVALID_RESPONSE)?,
+        object: init.object.clone().ok_or(CoreError::INVALID_RESPONSE)?,
+        callback: init.callback.clone().ok_or(CoreError::INVALID_RESPONSE)?,
+        callback_var: init
+            .callback_var
+            .clone()
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    })
+}
+
+fn oss_session_from_resume(resume: &UploadResumeResult) -> Result<OssSession, CoreError> {
+    Ok(OssSession {
+        bucket: resume.bucket.clone().ok_or(CoreError::INVALID_RESPONSE)?,
+        object: resume.object.clone().ok_or(CoreError::INVALID_RESPONSE)?,
+        callback: resume
+            .callback
+            .clone()
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+        callback_var: resume
+            .callback_var
+            .clone()
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    })
+}
+
+fn cal_part_size(file_size: u64) -> u64 {
+    let mut part_size = DEFAULT_PART_SIZE;
+    if file_size > part_size {
+        // 对齐 OpenList 115_open/upload.go 的分片阶梯（避免超过 10000 片）。
+        const TB: u64 = 1024 * 1024 * 1024 * 1024;
+        const GB: u64 = 1024 * 1024 * 1024;
+        if file_size > TB {
+            part_size = 5 * GB;
+        } else if file_size > 768 * GB {
+            part_size = 109_951_163;
+        } else if file_size > 512 * GB {
+            part_size = 82_463_373;
+        } else if file_size > 384 * GB {
+            part_size = 54_975_582;
+        } else if file_size > 256 * GB {
+            part_size = 41_231_687;
+        } else if file_size > 128 * GB {
+            part_size = 27_487_791;
+        }
+    }
+    part_size
+}
+
+async fn oss_upload_file(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    task: &Arc<UploadTask>,
+    sink: &UploadSink,
+) -> Result<(), CoreError> {
+    if task.bytes_total <= DEFAULT_PART_SIZE {
+        oss_put_object(http, token, session, task, sink).await
+    } else {
+        oss_multipart_upload(http, token, session, task, sink).await
+    }
+}
+
+fn oss_host(token: &OssToken, bucket: &str) -> Result<String, CoreError> {
+    let endpoint = token.endpoint.trim();
+    let without_scheme = endpoint
+        .strip_prefix("https://")
+        .or_else(|| endpoint.strip_prefix("http://"))
+        .unwrap_or(endpoint)
+        .trim_end_matches('/');
+    if without_scheme.is_empty() || bucket.is_empty() {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    Ok(format!("{bucket}.{without_scheme}"))
+}
+
+fn b64(text: &str) -> String {
+    base64::engine::general_purpose::STANDARD.encode(text.as_bytes())
+}
+
+fn oss_sign(
+    secret: &str,
+    method: &str,
+    content_md5: &str,
+    content_type: &str,
+    date: &str,
+    canonical_headers: &str,
+    canonical_resource: &str,
+) -> Result<String, CoreError> {
+    let string_to_sign = format!(
+        "{method}\n{content_md5}\n{content_type}\n{date}\n{canonical_headers}{canonical_resource}"
+    );
+    let mut mac =
+        HmacSha1::new_from_slice(secret.as_bytes()).map_err(|_| CoreError::INVALID_RESPONSE)?;
+    mac.update(string_to_sign.as_bytes());
+    Ok(base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes()))
+}
+
+fn gmt_now() -> String {
+    httpdate::fmt_http_date(std::time::SystemTime::now())
+}
+
+async fn oss_put_object(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    task: &Arc<UploadTask>,
+    sink: &UploadSink,
+) -> Result<(), CoreError> {
+    ensure_not_cancelled(task)?;
+    let host = oss_host(token, &session.bucket)?;
+    let url = format!("https://{host}/{}", session.object);
+    let date = gmt_now();
+    let callback_b64 = b64(&session.callback);
+    let callback_var_b64 = b64(&session.callback_var);
+    let canonical_headers = format!(
+        "x-oss-callback:{callback_b64}\nx-oss-callback-var:{callback_var_b64}\nx-oss-security-token:{}\n",
+        token.security_token
+    );
+    let resource = format!("/{}/{}", session.bucket, session.object);
+    let signature = oss_sign(
+        &token.access_key_secret,
+        "PUT",
+        "",
+        "application/octet-stream",
+        &date,
+        &canonical_headers,
+        &resource,
+    )?;
+    let authorization = format!("OSS {}:{}", token.access_key_id, signature);
+
+    let mut file = File::open(&task.local_path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    let mut body = Vec::with_capacity(task.bytes_total as usize);
+    file.read_to_end(&mut body)
+        .await
+        .map_err(|_| CoreError::LOCAL_FILE)?;
+    ensure_not_cancelled(task)?;
+
+    let response = http
+        .raw_client()
+        .put(&url)
+        .header("Date", &date)
+        .header("Content-Type", "application/octet-stream")
+        .header("Authorization", authorization)
+        .header("x-oss-security-token", &token.security_token)
+        .header("x-oss-callback", &callback_b64)
+        .header("x-oss-callback-var", &callback_var_b64)
+        .timeout(OSS_REQUEST_TIMEOUT)
+        .body(body)
+        .send()
+        .await
+        .map_err(|_| CoreError::NETWORK)?;
+
+    if !response.status().is_success() {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    task.set_progress(sink, task.bytes_total, UploadStatus::Uploading)
+        .await;
+    Ok(())
+}
+
+async fn oss_multipart_upload(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    task: &Arc<UploadTask>,
+    sink: &UploadSink,
+) -> Result<(), CoreError> {
+    let host = oss_host(token, &session.bucket)?;
+    let upload_id = oss_initiate_multipart(http, token, session, &host).await?;
+    let part_size = cal_part_size(task.bytes_total);
+    let part_count = task.bytes_total.div_ceil(part_size);
+    let mut etags = Vec::with_capacity(part_count as usize);
+    let mut file = File::open(&task.local_path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    let mut offset = 0u64;
+    let mut last_emit = Instant::now() - PROGRESS_INTERVAL;
+
+    for part_number in 1..=part_count {
+        ensure_not_cancelled(task)?;
+        let this_size = (task.bytes_total - offset).min(part_size);
+        let mut buf = vec![0u8; this_size as usize];
+        file.read_exact(&mut buf)
+            .await
+            .map_err(|_| CoreError::LOCAL_FILE)?;
+        let etag = oss_upload_part(
+            http,
+            token,
+            session,
+            &host,
+            &upload_id,
+            part_number as i32,
+            &buf,
+        )
+        .await?;
+        etags.push((part_number as i32, etag));
+        offset += this_size;
+        if last_emit.elapsed() >= PROGRESS_INTERVAL || offset == task.bytes_total {
+            last_emit = Instant::now();
+            task.set_progress(sink, offset, UploadStatus::Uploading).await;
+        }
+    }
+
+    ensure_not_cancelled(task)?;
+    oss_complete_multipart(http, token, session, &host, &upload_id, &etags).await
+}
+
+async fn oss_initiate_multipart(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    host: &str,
+) -> Result<String, CoreError> {
+    let url = format!("https://{host}/{}?uploads", session.object);
+    let date = gmt_now();
+    let canonical_headers = format!("x-oss-security-token:{}\n", token.security_token);
+    let resource = format!("/{}/{}?uploads", session.bucket, session.object);
+    let signature = oss_sign(
+        &token.access_key_secret,
+        "POST",
+        "",
+        "",
+        &date,
+        &canonical_headers,
+        &resource,
+    )?;
+    let authorization = format!("OSS {}:{}", token.access_key_id, signature);
+    let response = http
+        .raw_client()
+        .post(&url)
+        .header("Date", &date)
+        .header("Authorization", authorization)
+        .header("x-oss-security-token", &token.security_token)
+        .timeout(OSS_REQUEST_TIMEOUT)
+        .send()
+        .await
+        .map_err(|_| CoreError::NETWORK)?;
+    if !response.status().is_success() {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    let text = response.text().await.map_err(|_| CoreError::NETWORK)?;
+    extract_xml_tag(&text, "UploadId").ok_or(CoreError::INVALID_RESPONSE)
+}
+
+async fn oss_upload_part(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    host: &str,
+    upload_id: &str,
+    part_number: i32,
+    body: &[u8],
+) -> Result<String, CoreError> {
+    let url = format!(
+        "https://{host}/{}?partNumber={part_number}&uploadId={upload_id}",
+        session.object
+    );
+    let date = gmt_now();
+    let canonical_headers = format!("x-oss-security-token:{}\n", token.security_token);
+    let resource = format!(
+        "/{}/{}?partNumber={part_number}&uploadId={upload_id}",
+        session.bucket, session.object
+    );
+    let signature = oss_sign(
+        &token.access_key_secret,
+        "PUT",
+        "",
+        "application/octet-stream",
+        &date,
+        &canonical_headers,
+        &resource,
+    )?;
+    let authorization = format!("OSS {}:{}", token.access_key_id, signature);
+    let response = http
+        .raw_client()
+        .put(&url)
+        .header("Date", &date)
+        .header("Content-Type", "application/octet-stream")
+        .header("Authorization", authorization)
+        .header("x-oss-security-token", &token.security_token)
+        .timeout(OSS_REQUEST_TIMEOUT)
+        .body(body.to_vec())
+        .send()
+        .await
+        .map_err(|_| CoreError::NETWORK)?;
+    if !response.status().is_success() {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    let etag = response
+        .headers()
+        .get("etag")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .ok_or(CoreError::INVALID_RESPONSE)?;
+    Ok(etag)
+}
+
+async fn oss_complete_multipart(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    host: &str,
+    upload_id: &str,
+    etags: &[(i32, String)],
+) -> Result<(), CoreError> {
+    let url = format!("https://{host}/{}?uploadId={upload_id}", session.object);
+    let date = gmt_now();
+    let callback_b64 = b64(&session.callback);
+    let callback_var_b64 = b64(&session.callback_var);
+    let canonical_headers = format!(
+        "x-oss-callback:{callback_b64}\nx-oss-callback-var:{callback_var_b64}\nx-oss-security-token:{}\n",
+        token.security_token
+    );
+    let resource = format!(
+        "/{}/{}?uploadId={upload_id}",
+        session.bucket, session.object
+    );
+    let signature = oss_sign(
+        &token.access_key_secret,
+        "POST",
+        "",
+        "application/xml",
+        &date,
+        &canonical_headers,
+        &resource,
+    )?;
+    let authorization = format!("OSS {}:{}", token.access_key_id, signature);
+    let mut xml = String::from("<CompleteMultipartUpload>");
+    for (number, etag) in etags {
+        xml.push_str(&format!(
+            "<Part><PartNumber>{number}</PartNumber><ETag>{etag}</ETag></Part>"
+        ));
+    }
+    xml.push_str("</CompleteMultipartUpload>");
+
+    let response = http
+        .raw_client()
+        .post(&url)
+        .header("Date", &date)
+        .header("Content-Type", "application/xml")
+        .header("Authorization", authorization)
+        .header("x-oss-security-token", &token.security_token)
+        .header("x-oss-callback", &callback_b64)
+        .header("x-oss-callback-var", &callback_var_b64)
+        .timeout(OSS_REQUEST_TIMEOUT)
+        .body(xml)
+        .send()
+        .await
+        .map_err(|_| CoreError::NETWORK)?;
+    if !response.status().is_success() {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    Ok(())
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)? + start;
+    let value = xml[start..end].trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_init_instant_and_upload() {
+        let instant = json!({
+            "state": 1,
+            "data": {
+                "status": 2,
+                "pick_code": "",
+                "file_id": "123",
+                "target": "U_1_0"
+            }
+        });
+        let parsed = parse_upload_init(&instant).unwrap();
+        assert_eq!(parsed.status, 2);
+
+        let need_upload = json!({
+            "state": true,
+            "data": {
+                "status": 1,
+                "pick_code": "abc",
+                "bucket": "bucket",
+                "object": "obj/key",
+                "callback": {
+                    "callback": "{\"foo\":1}",
+                    "callback_var": "{\"bar\":2}"
+                }
+            }
+        });
+        let parsed = parse_upload_init(&need_upload).unwrap();
+        assert_eq!(parsed.status, 1);
+        assert_eq!(parsed.pick_code.as_deref(), Some("abc"));
+        assert_eq!(parsed.bucket.as_deref(), Some("bucket"));
+        assert_eq!(parsed.callback.as_deref(), Some("{\"foo\":1}"));
+    }
+
+    #[test]
+    fn parses_sign_check_and_token() {
+        assert_eq!(parse_sign_check("10-20").unwrap(), (10, 20));
+        let token = json!({
+            "state": 1,
+            "data": {
+                "endpoint": "https://oss-cn-shenzhen.aliyuncs.com",
+                "AccessKeyId": "id",
+                "AccessKeySecret": "secret",
+                "SecurityToken": "sts",
+                "expiration": "2026-01-01T00:00:00Z"
+            }
+        });
+        let parsed = parse_upload_token(&token).unwrap();
+        assert_eq!(parsed.access_key_id, "id");
+        assert_eq!(
+            oss_host(&parsed, "mybucket").unwrap(),
+            "mybucket.oss-cn-shenzhen.aliyuncs.com"
+        );
+    }
+
+    #[test]
+    fn target_and_part_size_helpers() {
+        assert_eq!(target_param("0"), "U_1_0");
+        assert_eq!(cal_part_size(1024), DEFAULT_PART_SIZE);
+        assert!(cal_part_size(200 * 1024 * 1024) >= DEFAULT_PART_SIZE);
+    }
+
+    #[test]
+    fn rejects_bad_folder_id() {
+        assert_eq!(
+            normalize_folder_id("abc").unwrap_err(),
+            CoreError::INVALID_TARGET
+        );
+        assert_eq!(normalize_folder_id("").unwrap(), "0");
+    }
+}

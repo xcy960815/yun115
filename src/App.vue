@@ -3,6 +3,7 @@ import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useConfirm } from './composables/useConfirm'
 import { useDownloadListenerLifecycle } from './composables/useDownloads'
+import { useUploadListenerLifecycle } from './composables/useUploads'
 import { useSession } from './composables/useSession'
 
 const route = useRoute()
@@ -21,6 +22,7 @@ const {
   signOut
 } = useSession()
 const { initDownloads } = useDownloadListenerLifecycle()
+const { initUploads } = useUploadListenerLifecycle()
 const {
   confirmDialog,
   confirmBusy,
@@ -49,6 +51,7 @@ const navItems = [
 
 onMounted(() => {
   void initDownloads()
+  void initUploads()
   void loadBootstrap().then(() => {
     void router.replace(route.fullPath)
   })

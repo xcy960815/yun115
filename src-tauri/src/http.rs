@@ -27,6 +27,9 @@ pub const OFFLINE_LIST_URL: &str = "https://proapi.115.com/open/offline/get_task
 pub const OFFLINE_QUOTA_URL: &str = "https://proapi.115.com/open/offline/get_quota_info";
 pub const OFFLINE_DELETE_URL: &str = "https://proapi.115.com/open/offline/del_task";
 pub const OFFLINE_CLEAR_URL: &str = "https://proapi.115.com/open/offline/clear_task";
+pub const UPLOAD_INIT_URL: &str = "https://proapi.115.com/open/upload/init";
+pub const UPLOAD_GET_TOKEN_URL: &str = "https://proapi.115.com/open/upload/get_token";
+pub const UPLOAD_RESUME_URL: &str = "https://proapi.115.com/open/upload/resume";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const STATUS_TIMEOUT: Duration = Duration::from_secs(65);
@@ -157,6 +160,11 @@ impl HttpClient {
             request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
         }
         request.send().await.map_err(|_| CoreError::NETWORK)
+    }
+
+    /// 供 OSS 直传等非 115 Bearer 请求复用同一连接池。
+    pub(crate) fn raw_client(&self) -> &Client {
+        &self.client
     }
 
     async fn send(&self, request: RequestBuilder) -> Result<Value, CoreError> {

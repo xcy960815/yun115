@@ -43,6 +43,12 @@ impl CoreError {
         Self::new("DOWNLOAD_INCOMPLETE", "下载未完成，数据不完整");
     pub const SHA1_MISMATCH: Self = Self::new("SHA1_MISMATCH", "下载内容与官方记录不一致");
     pub const LOCAL_FILE: Self = Self::new("LOCAL_FILE", "本机文件写入失败");
+    pub const UPLOAD_TASK_UNKNOWN: Self = Self::new("UPLOAD_TASK_UNKNOWN", "上传任务不存在");
+    pub const UPLOAD_BUSY: Self = Self::new("UPLOAD_BUSY", "上传仍在进行，不能重试");
+    pub const UPLOAD_CANCELLED: Self = Self::new("UPLOAD_CANCELLED", "上传已取消");
+    pub const UPLOAD_PATH_INVALID: Self = Self::new("UPLOAD_PATH_INVALID", "本地文件不可用");
+    pub const UPLOAD_BATCH_TOO_LARGE: Self =
+        Self::new("UPLOAD_BATCH_TOO_LARGE", "单次最多上传 100 个文件");
 }
 
 impl fmt::Display for CoreError {

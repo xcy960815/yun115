@@ -435,3 +435,69 @@ export function deleteOfflineTask(
 export function clearOfflineTasks(flag: OfflineClearFlag): Promise<void> {
   return invoke<void>('clear_offline_tasks', { flag })
 }
+
+export type UploadStatus =
+  | 'queued'
+  | 'hashing'
+  | 'uploading'
+  | 'completed'
+  | 'cancelled'
+  | 'failed'
+
+export interface UploadTaskView {
+  id: string
+  fileName: string
+  localPath: string
+  targetFolderId: string
+  status: UploadStatus
+  bytesDone: number
+  bytesTotal: number
+  instant: boolean
+  error: DesktopError | null
+}
+
+export interface UploadEnqueueOutcome {
+  path: string
+  task: UploadTaskView | null
+  error: DesktopError | null
+}
+
+export function pickUploadFiles(): Promise<string[] | null> {
+  return openDialog({
+    multiple: true,
+    directory: false,
+    title: '选择要上传的文件'
+  }).then((result) => {
+    if (result === null) return null
+    return Array.isArray(result) ? result : [result]
+  })
+}
+
+export function enqueueUploads(
+  targetFolderId: string,
+  paths: string[]
+): Promise<UploadEnqueueOutcome[]> {
+  return invoke<UploadEnqueueOutcome[]>('upload_enqueue', {
+    targetFolderId,
+    paths
+  })
+}
+
+export function fetchUploadSnapshot(): Promise<UploadTaskView[]> {
+  return invoke<UploadTaskView[]>('upload_snapshot')
+}
+
+export function cancelUpload(taskId: string): Promise<UploadTaskView> {
+  return invoke<UploadTaskView>('upload_cancel', { taskId })
+}
+
+export function retryUpload(taskId: string): Promise<UploadTaskView> {
+  return invoke<UploadTaskView>('upload_retry', { taskId })
+}
+
+export function listenUploadProgress(
+  onEvent: (task: UploadTaskView) => void
+): Promise<UnlistenFn> {
+  return listen<UploadTaskView>('upload:progress', (event) => onEvent(event.payload))
+}
+

@@ -1043,11 +1043,14 @@ button {
 }
 
 .download-status.status--downloading,
+.download-status.status--uploading,
+.download-status.status--hashing,
 .download-status.status--queued {
   color: var(--accent);
 }
 
-.download-status.status--paused {
+.download-status.status--paused,
+.download-status.status--cancelled {
   color: var(--muted);
 }
 
