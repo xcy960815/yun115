@@ -21,13 +21,12 @@ const gate = computed(() => liveAccessError())
 
     <section class="panel file-panel">
       <div class="empty-state">
-        <strong>{{ previewMode && !authenticated ? '界面预览 · 云下载' : '暂无云下载任务' }}</strong>
+        <strong>{{ previewMode && !authenticated ? '界面预览 · 云下载' : '尚未实现' }}</strong>
         <span v-if="previewMode && !authenticated">
-          示例空态：此处将展示离线下载 / 云下载任务列表。需填写 app_id 并登录后使用；当前不会调用 115
-          接口。
+          离线 / 云下载尚未实现，范围待确认（M6）。预览仅示意页面布局，不会调用 115 接口。
         </span>
         <span v-else-if="gate">{{ gate.message }}</span>
-        <span v-else>添加链接后，云下载任务会出现在这里。</span>
+        <span v-else>离线 / 云下载尚未实现，范围待确认（M6）。</span>
       </div>
     </section>
 

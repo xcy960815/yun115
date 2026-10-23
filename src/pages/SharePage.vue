@@ -21,13 +21,12 @@ const gate = computed(() => liveAccessError())
 
     <section class="panel file-panel">
       <div class="empty-state">
-        <strong>{{ previewMode && !authenticated ? '界面预览 · 分享' : '暂无分享' }}</strong>
+        <strong>{{ previewMode && !authenticated ? '界面预览 · 分享' : '不支持分享' }}</strong>
         <span v-if="previewMode && !authenticated">
-          示例空态：此处将展示已创建的分享链接与接收记录。需填写 app_id 并登录后使用；当前不会调用 115
-          接口。
+          官方 Open API 不支持分享，故本客户端不实现。预览仅示意页面布局，不会调用 115 接口。
         </span>
         <span v-else-if="gate">{{ gate.message }}</span>
-        <span v-else>创建的分享会出现在这里。</span>
+        <span v-else>官方 Open API 不支持分享，故本客户端不实现。</span>
       </div>
     </section>
 
