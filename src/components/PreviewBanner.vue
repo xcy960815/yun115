@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NButton } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useSession } from '../composables/useSession'
 
@@ -24,17 +25,10 @@ function goSetup() {
       </span>
     </div>
     <div class="preview-banner-actions">
-      <button
-        v-if="!configured"
-        type="button"
-        class="button button--ghost button--small"
-        @click="goSetup"
-      >
-        返回设置
-      </button>
-      <button type="button" class="button button--small" @click="goSettings">
+      <n-button v-if="!configured" secondary size="small" @click="goSetup">返回设置</n-button>
+      <n-button type="primary" size="small" @click="goSettings">
         {{ configured ? '去设置' : '填写 app_id' }}
-      </button>
+      </n-button>
     </div>
   </aside>
 </template>

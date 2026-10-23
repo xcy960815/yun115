@@ -268,46 +268,6 @@ button {
   white-space: nowrap;
 }
 
-.button {
-  padding: 10px 16px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    filter 120ms ease,
-    background 120ms ease,
-    opacity 120ms ease;
-}
-
-.button:hover:not(:disabled) {
-  filter: brightness(1.07);
-}
-
-.button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.button--ghost {
-  border: 1px solid var(--panel-border);
-  background: transparent;
-  color: var(--text);
-}
-
-.button--ghost:hover:not(:disabled) {
-  background: var(--hover);
-  filter: none;
-}
-
-.button--small {
-  padding: 7px 11px;
-  font-size: 12px;
-}
-
 .state-page {
   display: grid;
   flex: 1;
@@ -366,37 +326,6 @@ button {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-}
-
-.setup-form input,
-.setup-form textarea,
-.toolbar select {
-  width: 100%;
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
-  background: var(--panel-solid);
-  color: var(--text);
-  padding: 11px 12px;
-  outline: none;
-}
-
-.setup-form textarea {
-  resize: vertical;
-  min-height: 110px;
-  font: inherit;
-  line-height: 1.45;
-}
-
-.setup-form input:focus,
-.setup-form textarea:focus,
-.toolbar select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.setup-form input:disabled,
-.setup-form textarea:disabled {
-  opacity: 0.6;
 }
 
 .form-actions {
@@ -515,22 +444,6 @@ button {
   line-height: 1.55;
 }
 
-.inline-action {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.inline-action:disabled {
-  cursor: default;
-  opacity: 0.45;
-  text-decoration: none;
-}
-
 .browser-view {
   position: relative;
   display: flex;
@@ -599,13 +512,6 @@ button {
   font-size: 12px;
 }
 
-.toolbar select {
-  width: auto;
-  min-width: 92px;
-  padding: 7px 9px;
-  font-size: 12px;
-}
-
 .count-label {
   margin-left: auto;
   color: var(--muted);
@@ -628,19 +534,8 @@ button {
   font-size: 12px;
 }
 
-.search-label input[type='search'] {
+.search-label .n-input {
   width: min(220px, 42vw);
-  padding: 7px 10px;
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
-  background: var(--panel-solid);
-  color: var(--text);
-  font-size: 12px;
-}
-
-.search-label input[type='search']:focus {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: 1px;
 }
 
 .search-scope {
@@ -672,10 +567,6 @@ button {
 .batch-bar strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
-}
-
-.batch-bar .button {
-  margin-left: 2px;
 }
 
 .browser-body {
@@ -943,39 +834,6 @@ button {
   font-weight: 600;
 }
 
-.download-settings input {
-  width: 100%;
-  border: 1px solid var(--panel-border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  padding: 8px 10px;
-  outline: none;
-}
-
-.download-settings input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.download-settings input:disabled {
-  opacity: 0.6;
-}
-
-.download-settings-check {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: var(--text);
-}
-.download-settings-check input[type='checkbox'] {
-  width: auto;
-  margin: 0;
-  accent-color: var(--accent);
-}
 .download-settings-actions {
   display: flex;
   gap: 8px;
@@ -1053,20 +911,6 @@ button {
 .download-status.status--paused,
 .download-status.status--cancelled {
   color: var(--muted);
-}
-
-.progress-track {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 180ms ease;
 }
 
 .download-meta {
@@ -1196,22 +1040,6 @@ button {
   }
 }
 
-.button--active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--panel-border));
-}
-
-.button--danger {
-  background: #b42318;
-  border-color: #b42318;
-  color: #fff;
-}
-
-.button--danger:hover:not(:disabled) {
-  background: #912018;
-  border-color: #912018;
-}
-
 .inline-form-bar,
 .batch-bar--transfer {
   display: flex;
@@ -1250,30 +1078,6 @@ button {
 
 .recycle-panel {
   margin-top: 4px;
-}
-
-.confirm-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: color-mix(in srgb, #0b1220 55%, transparent);
-}
-
-.confirm-panel {
-  width: min(440px, 100%);
-  display: grid;
-  gap: 12px;
-}
-
-.topbar-actions .button,
-.topbar-actions a.button,
-.sidebar-action.button {
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
 }
 
 .preview-banner {

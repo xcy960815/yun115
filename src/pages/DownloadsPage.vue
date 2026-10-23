@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NButton, NProgress } from 'naive-ui'
 import { computed, onMounted } from 'vue'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useDownloads } from '../composables/useDownloads'
@@ -55,9 +56,7 @@ function refreshAll() {
         <h2>传输任务</h2>
       </div>
       <div class="browser-actions">
-        <button type="button" class="button button--ghost button--small" @click="refreshAll">
-          刷新
-        </button>
+        <n-button secondary size="small" @click="refreshAll">刷新</n-button>
       </div>
     </section>
 
@@ -77,13 +76,13 @@ function refreshAll() {
               {{ uploadStatusText(task) }}
             </span>
           </div>
-          <div
+          <n-progress
             v-if="task.bytesTotal > 0 && task.status !== 'completed'"
-            class="progress-track"
-            aria-hidden="true"
-          >
-            <div class="progress-fill" :style="{ width: `${uploadPercent(task)}%` }"></div>
-          </div>
+            type="line"
+            :percentage="uploadPercent(task)"
+            :show-indicator="false"
+            status="success"
+          />
           <p v-if="task.bytesTotal > 0" class="download-meta muted">
             {{ formatBytes(task.bytesDone) }} / {{ formatBytes(task.bytesTotal) }}
             <template v-if="task.instant"> · 秒传</template>
@@ -93,26 +92,24 @@ function refreshAll() {
             {{ task.error.message }}
           </p>
           <div class="download-actions">
-            <button
+            <n-button
               v-if="
-                task.status === 'queued' ||
-                task.status === 'hashing' ||
-                task.status === 'uploading'
+                task.status === 'queued' || task.status === 'hashing' || task.status === 'uploading'
               "
-              type="button"
-              class="button button--ghost button--small"
+              secondary
+              size="small"
               @click="cancelUploadFlow(task)"
             >
               取消
-            </button>
-            <button
+            </n-button>
+            <n-button
               v-if="task.status === 'cancelled' || task.status === 'failed'"
-              type="button"
-              class="button button--ghost button--small"
+              secondary
+              size="small"
               @click="retryUploadFlow(task)"
             >
               重试
-            </button>
+            </n-button>
           </div>
         </li>
       </ul>
@@ -126,7 +123,8 @@ function refreshAll() {
 
       <div v-if="!downloads.length" class="download-empty muted">
         <template v-if="previewMode && !authenticated && !hasAnyTask">
-          界面预览 · 传输：此处为上传/下载任务列表空态示意。真实传输需填写 app_id 并登录后，从主页发起。
+          界面预览 · 传输：此处为上传/下载任务列表空态示意。真实传输需填写 app_id
+          并登录后，从主页发起。
         </template>
         <template v-else>
           暂无下载任务。单个下载、批量下载与文件夹递归下载都会显示在这里。
@@ -140,13 +138,13 @@ function refreshAll() {
               {{ downloadStatusText(task) }}
             </span>
           </div>
-          <div
+          <n-progress
             v-if="task.bytesTotal > 0 && task.status !== 'completed'"
-            class="progress-track"
-            aria-hidden="true"
-          >
-            <div class="progress-fill" :style="{ width: `${downloadPercent(task)}%` }"></div>
-          </div>
+            type="line"
+            :percentage="downloadPercent(task)"
+            :show-indicator="false"
+            status="success"
+          />
           <p v-if="task.bytesTotal > 0" class="download-meta muted">
             {{ formatBytes(task.bytesDone) }} / {{ formatBytes(task.bytesTotal) }}
           </p>
@@ -158,57 +156,47 @@ function refreshAll() {
             {{ task.error.message }}
           </p>
           <div class="download-actions">
-            <button
+            <n-button
               v-if="task.status === 'queued' || task.status === 'downloading'"
-              type="button"
-              class="button button--ghost button--small"
+              secondary
+              size="small"
               @click="pauseDownloadFlow(task)"
             >
               暂停
-            </button>
-            <button
+            </n-button>
+            <n-button
               v-if="task.status === 'paused'"
-              type="button"
-              class="button button--ghost button--small"
+              secondary
+              size="small"
               @click="resumeDownloadFlow(task)"
             >
               继续
-            </button>
-            <button
+            </n-button>
+            <n-button
               v-if="
                 task.status === 'queued' ||
                 task.status === 'downloading' ||
                 task.status === 'paused'
               "
-              type="button"
-              class="button button--ghost button--small"
+              secondary
+              size="small"
               @click="cancelDownloadFlow(task)"
             >
               取消
-            </button>
-            <button
+            </n-button>
+            <n-button
               v-if="task.status === 'cancelled' || task.status === 'failed'"
-              type="button"
-              class="button button--ghost button--small"
+              secondary
+              size="small"
               @click="retryDownloadFlow(task)"
             >
               重试
-            </button>
+            </n-button>
             <template v-if="task.status === 'completed'">
-              <button
-                type="button"
-                class="button button--ghost button--small"
-                @click="openDownloadedFile(task)"
-              >
-                打开文件
-              </button>
-              <button
-                type="button"
-                class="button button--ghost button--small"
-                @click="revealDownloadedFile(task)"
-              >
+              <n-button secondary size="small" @click="openDownloadedFile(task)">打开文件</n-button>
+              <n-button secondary size="small" @click="revealDownloadedFile(task)">
                 所在文件夹
-              </button>
+              </n-button>
             </template>
           </div>
         </li>

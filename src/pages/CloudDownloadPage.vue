@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NButton, NCheckbox, NInput } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
@@ -430,38 +431,38 @@ function requestClear(flag: OfflineClearFlag) {
         <p v-else-if="quotaError" class="hint">配额：{{ quotaError.message }}</p>
       </div>
       <div class="browser-actions">
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        <n-button
+          secondary
+          size="small"
           :disabled="loading || writing || previewLayout"
           @click="refreshAll"
         >
           刷新
-        </button>
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        </n-button>
+        <n-button
+          secondary
+          size="small"
           :disabled="writing || previewLayout"
           @click="requestClear('done')"
         >
           清空已完成…
-        </button>
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        </n-button>
+        <n-button
+          secondary
+          size="small"
           :disabled="writing || previewLayout"
           @click="requestClear('failed')"
         >
           清空失败…
-        </button>
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        </n-button>
+        <n-button
+          secondary
+          size="small"
           :disabled="writing || previewLayout"
           @click="requestClear('all')"
         >
           清空全部…
-        </button>
+        </n-button>
       </div>
     </section>
 
@@ -475,31 +476,32 @@ function requestClear(flag: OfflineClearFlag) {
       <form class="setup-form" @submit.prevent="submitUrls">
         <label>
           下载链接
-          <textarea
-            v-model="urlInput"
-            rows="5"
+          <n-input
+            v-model:value="urlInput"
+            type="textarea"
+            :rows="5"
             :disabled="writing || previewLayout"
             placeholder="每行一个链接，含 magnet / ed2k"
           />
         </label>
         <label>
           保存到文件夹 ID
-          <input
-            v-model="wpPathId"
-            type="text"
+          <n-input
+            v-model:value="wpPathId"
             inputmode="numeric"
             :disabled="writing || previewLayout"
             placeholder="0"
           />
         </label>
         <div class="form-actions">
-          <button
-            type="submit"
-            class="button button--small"
+          <n-button
+            type="primary"
+            size="small"
+            attr-type="submit"
             :disabled="writing || previewLayout || !urlInput.trim()"
           >
             添加链接任务
-          </button>
+          </n-button>
         </div>
       </form>
       <p v-if="writeError && !torrentLocalOutcomes?.length && !btResult" class="error-banner">
@@ -524,30 +526,30 @@ function requestClear(flag: OfflineClearFlag) {
       <form class="setup-form" @submit.prevent="previewBtFromCloud">
         <label>
           网盘种子文件 ID
-          <input
-            v-model="torrentFileId"
-            type="text"
+          <n-input
+            v-model:value="torrentFileId"
             inputmode="numeric"
             :disabled="writing || previewingTorrent || previewLayout"
             placeholder="云盘中 .torrent 的文件 ID"
           />
         </label>
         <div class="form-actions">
-          <button
-            type="submit"
-            class="button button--small"
+          <n-button
+            type="primary"
+            size="small"
+            attr-type="submit"
             :disabled="writing || previewingTorrent || previewLayout || !torrentFileId.trim()"
           >
             {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
-          </button>
-          <button
-            type="button"
-            class="button button--ghost button--small"
+          </n-button>
+          <n-button
+            secondary
+            size="small"
             :disabled="writing || previewingTorrent || previewLayout"
             @click="previewBtFromLocal"
           >
             选择本地 .torrent…
-          </button>
+          </n-button>
         </div>
       </form>
 
@@ -562,22 +564,17 @@ function requestClear(flag: OfflineClearFlag) {
             </p>
           </div>
           <div class="form-actions">
-            <button
-              type="button"
-              class="button button--ghost button--small"
-              :disabled="writing"
-              @click="clearTorrentPreview"
-            >
+            <n-button secondary size="small" :disabled="writing" @click="clearTorrentPreview">
               取消
-            </button>
-            <button
-              type="button"
-              class="button button--small"
+            </n-button>
+            <n-button
+              type="primary"
+              size="small"
               :disabled="writing || torrentWantedCount === 0"
               @click="confirmTorrentAdd"
             >
               {{ writing ? '正在添加…' : '添加所选（' + torrentWantedCount + '）' }}
-            </button>
+            </n-button>
           </div>
         </header>
         <p class="hint">
@@ -585,24 +582,22 @@ function requestClear(flag: OfflineClearFlag) {
           <template v-if="torrentWantedSize > 0"> · {{ formatBytes(torrentWantedSize) }} </template>
         </p>
         <div class="torrent-preview__toolbar">
-          <label class="torrent-preview__all">
-            <input
-              type="checkbox"
-              :checked="torrentAllSelected"
-              :disabled="writing"
-              @change="toggleTorrentSelectAll"
-            />
+          <n-checkbox
+            class="torrent-preview__all"
+            :checked="torrentAllSelected"
+            :disabled="writing"
+            @update:checked="toggleTorrentSelectAll"
+          >
             全选
-          </label>
+          </n-checkbox>
         </div>
         <ul class="torrent-file-list">
           <li v-for="file in torrentPreview.files" :key="file.index">
             <label>
-              <input
-                type="checkbox"
+              <n-checkbox
                 :checked="torrentWanted.has(file.index)"
                 :disabled="writing"
-                @change="toggleTorrentFile(file.index)"
+                @update:checked="() => toggleTorrentFile(file.index)"
               />
               <span class="torrent-file-list__name">{{
                 file.path || `文件 #${file.index + 1}`
@@ -632,35 +627,25 @@ function requestClear(flag: OfflineClearFlag) {
       <span
         >已选 <strong>{{ selectedTasks.length }}</strong> 项</span
       >
-      <button
-        type="button"
-        class="button button--small"
+      <n-button
+        type="primary"
+        size="small"
         :disabled="writing"
         @click="requestDeleteSelected(false)"
       >
         删除任务…
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
-        :disabled="writing"
-        @click="requestDeleteSelected(true)"
-      >
+      </n-button>
+      <n-button secondary size="small" :disabled="writing" @click="requestDeleteSelected(true)">
         删除任务并删源文件…
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
-        :disabled="writing"
-        @click="selectedHashes = new Set()"
-      >
+      </n-button>
+      <n-button secondary size="small" :disabled="writing" @click="selectedHashes = new Set()">
         取消选择
-      </button>
+      </n-button>
     </section>
 
     <p v-if="listError" class="error-banner">
       {{ listError.message }}
-      <button type="button" class="inline-action" @click="loadTasks(1)">重试</button>
+      <n-button text type="primary" @click="loadTasks(1)">重试</n-button>
     </p>
 
     <section class="panel file-panel">
@@ -670,11 +655,10 @@ function requestClear(flag: OfflineClearFlag) {
         <thead>
           <tr>
             <th scope="col" class="select-col">
-              <input
-                type="checkbox"
+              <n-checkbox
                 :checked="allSelected"
                 aria-label="选择本页任务"
-                @change="toggleSelectAll"
+                @update:checked="toggleSelectAll"
               />
             </th>
             <th scope="col">名称</th>
@@ -687,11 +671,10 @@ function requestClear(flag: OfflineClearFlag) {
         <tbody>
           <tr v-for="task in tasks" :key="task.infoHash">
             <td class="select-col">
-              <input
-                type="checkbox"
+              <n-checkbox
                 :checked="selectedHashes.has(task.infoHash)"
                 :aria-label="`选择 ${task.name || task.infoHash}`"
-                @change="toggleSelection(task)"
+                @update:checked="() => toggleSelection(task)"
               />
             </td>
             <td>
@@ -723,25 +706,25 @@ function requestClear(flag: OfflineClearFlag) {
       </div>
 
       <footer class="pager">
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        <n-button
+          secondary
+          size="small"
           :disabled="page <= 1 || loading || previewLayout"
           @click="loadTasks(page - 1)"
         >
           上一页
-        </button>
+        </n-button>
         <span class="muted">{{
           count === 0 ? '共 0 项' : `第 ${page} / ${Math.max(pageCount, 1)} 页，共 ${count} 项`
         }}</span>
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        <n-button
+          secondary
+          size="small"
           :disabled="!hasMore || loading || previewLayout"
           @click="loadTasks(page + 1)"
         >
           下一页
-        </button>
+        </n-button>
       </footer>
     </section>
   </main>

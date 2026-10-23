@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NButton, NCheckbox, NInput, NSelect } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
@@ -68,6 +69,17 @@ const { downloadStartError, savingPath, mergeDownloadView } = useDownloads()
 const { uploadStartError, mergeUploadView } = useUploads()
 const { askConfirm } = useConfirm()
 
+const orderOptions = [
+  { label: '名称', value: 'file_name' },
+  { label: '大小', value: 'file_size' },
+  { label: '修改时间', value: 'user_utime' }
+]
+const pageSizeOptions = [
+  { label: '20', value: 20 },
+  { label: '50', value: 50 },
+  { label: '100', value: 100 }
+]
+
 const files = ref<CloudFile[]>([])
 const path = ref<CloudPath[]>([])
 const count = ref(0)
@@ -82,6 +94,17 @@ const searchInput = ref('')
 const searchKeyword = ref('')
 const searchActive = ref(false)
 const searchInCurrentFolder = ref(true)
+
+const filterOptions = computed(() => {
+  const base = [
+    { label: '全部', value: 'all' },
+    { label: '文档', value: 'document' },
+    { label: '图片', value: 'image' },
+    { label: '视频', value: 'video' }
+  ]
+  if (!searchActive.value) base.push({ label: '星标', value: 'starred' })
+  return base
+})
 const filesLoading = ref(false)
 const filesError = ref<DesktopError | null>(null)
 let filesRequest = 0
@@ -747,40 +770,30 @@ function typeLabel(file: CloudFile) {
         <h2>{{ currentFolderName }}</h2>
       </div>
       <div class="browser-actions">
-        <button
-          type="button"
-          class="button button--ghost button--small"
-          :disabled="!canGoUp || filesLoading"
-          @click="goUp"
-        >
+        <n-button secondary size="small" :disabled="!canGoUp || filesLoading" @click="goUp">
           上一级
-        </button>
-        <button
-          type="button"
-          class="button button--ghost button--small"
-          :disabled="filesLoading"
-          @click="reloadFirstPage"
-        >
+        </n-button>
+        <n-button secondary size="small" :disabled="filesLoading" @click="reloadFirstPage">
           刷新
-        </button>
-        <button
+        </n-button>
+        <n-button
+          type="primary"
+          size="small"
           v-if="!searchActive"
-          type="button"
-          class="button button--small"
           :disabled="writing || filesLoading || uploadRunning"
           @click="uploadLocalFiles"
         >
           {{ uploadRunning ? '加入上传…' : '上传文件' }}
-        </button>
-        <button
+        </n-button>
+        <n-button
+          type="primary"
+          size="small"
           v-if="!searchActive"
-          type="button"
-          class="button button--small"
           :disabled="writing || filesLoading"
           @click="openNewFolderForm"
         >
           新建文件夹
-        </button>
+        </n-button>
       </div>
     </section>
 
@@ -800,71 +813,69 @@ function typeLabel(file: CloudFile) {
       <form class="search-form" @submit.prevent="submitSearch">
         <label class="search-label">
           <span>搜索</span>
-          <input
-            v-model="searchInput"
-            type="search"
-            enterkeyhint="search"
+          <n-input
+            v-model:value="searchInput"
+            type="text"
+            clearable
             autocomplete="off"
             spellcheck="false"
             placeholder="按文件名搜索…"
             :disabled="filesLoading"
           />
         </label>
-        <button type="submit" class="button button--ghost button--small" :disabled="filesLoading">
+        <n-button secondary size="small" attr-type="submit" :disabled="filesLoading">
           搜索
-        </button>
-        <button
+        </n-button>
+        <n-button
+          secondary
+          size="small"
           v-if="searchActive"
-          type="button"
-          class="button button--ghost button--small"
           :disabled="filesLoading"
           @click="clearSearch"
         >
           清除
-        </button>
+        </n-button>
       </form>
-      <label class="search-scope">
-        <input
-          v-model="searchInCurrentFolder"
-          type="checkbox"
-          :disabled="filesLoading"
-          @change="searchActive && reloadFirstPage()"
-        />
-        <span>仅当前目录</span>
-      </label>
+      <n-checkbox
+        v-model:checked="searchInCurrentFolder"
+        class="search-scope"
+        :disabled="filesLoading"
+        @update:checked="() => searchActive && reloadFirstPage()"
+      >
+        仅当前目录
+      </n-checkbox>
       <label v-if="!searchActive">
         <span>排序</span>
-        <select v-model="order" @change="reloadFirstPage">
-          <option value="file_name">名称</option>
-          <option value="file_size">大小</option>
-          <option value="user_utime">修改时间</option>
-        </select>
+        <n-select
+          v-model:value="order"
+          :options="orderOptions"
+          size="small"
+          style="width: 120px"
+          @update:value="reloadFirstPage"
+        />
       </label>
-      <button
-        v-if="!searchActive"
-        type="button"
-        class="button button--ghost button--small"
-        @click="toggleOrder"
-      >
+      <n-button secondary size="small" v-if="!searchActive" @click="toggleOrder">
         {{ ascending ? '升序 ↑' : '降序 ↓' }}
-      </button>
+      </n-button>
       <label>
         <span>筛选</span>
-        <select v-model="filter" @change="reloadFirstPage">
-          <option value="all">全部</option>
-          <option value="document">文档</option>
-          <option value="image">图片</option>
-          <option value="video">视频</option>
-          <option v-if="!searchActive" value="starred">星标</option>
-        </select>
+        <n-select
+          v-model:value="filter"
+          :options="filterOptions"
+          size="small"
+          style="width: 100px"
+          @update:value="reloadFirstPage"
+        />
       </label>
       <label>
         <span>每页</span>
-        <select v-model.number="pageSize" @change="reloadFirstPage">
-          <option :value="20">20</option>
-          <option :value="50">50</option>
-          <option :value="100">100</option>
-        </select>
+        <n-select
+          v-model:value="pageSize"
+          :options="pageSizeOptions"
+          size="small"
+          style="width: 80px"
+          @update:value="reloadFirstPage"
+        />
       </label>
       <span class="count-label">{{ rangeLabel }}</span>
     </section>
@@ -872,9 +883,8 @@ function typeLabel(file: CloudFile) {
     <section v-if="newFolderOpen" class="inline-form-bar" aria-label="新建文件夹">
       <label>
         <span>文件夹名称</span>
-        <input
-          v-model="newFolderName"
-          type="text"
+        <n-input
+          v-model:value="newFolderName"
           maxlength="255"
           autocomplete="off"
           spellcheck="false"
@@ -882,22 +892,12 @@ function typeLabel(file: CloudFile) {
           @keydown.enter.prevent="submitNewFolder"
         />
       </label>
-      <button
-        type="button"
-        class="button button--small"
-        :disabled="writing"
-        @click="submitNewFolder"
-      >
+      <n-button type="primary" size="small" :disabled="writing" @click="submitNewFolder">
         {{ writing ? '创建中…' : '创建' }}
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
-        :disabled="writing"
-        @click="newFolderOpen = false"
-      >
+      </n-button>
+      <n-button secondary size="small" :disabled="writing" @click="newFolderOpen = false">
         取消
-      </button>
+      </n-button>
     </section>
 
     <section v-if="pendingTransfer" class="batch-bar batch-bar--transfer" aria-label="选择目标目录">
@@ -905,22 +905,15 @@ function typeLabel(file: CloudFile) {
         >正在{{ pendingTransfer.mode === 'move' ? '移动' : '复制' }}
         <strong>{{ pendingTransfer.ids.length }}</strong> 项。导航到目标目录后点「放到这里」。</span
       >
-      <button
-        type="button"
-        class="button button--small"
+      <n-button
+        type="primary"
+        size="small"
         :disabled="writing || searchActive"
         @click="commitTransferHere"
       >
         {{ writing ? '处理中…' : '放到这里' }}
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
-        :disabled="writing"
-        @click="cancelTransfer"
-      >
-        取消
-      </button>
+      </n-button>
+      <n-button secondary size="small" :disabled="writing" @click="cancelTransfer"> 取消 </n-button>
     </section>
 
     <section
@@ -934,56 +927,56 @@ function typeLabel(file: CloudFile) {
           >（其中 {{ downloadableSelected.length }} 个文件可下载）</template
         ></span
       >
-      <button
+      <n-button
+        type="primary"
+        size="small"
         v-if="downloadableSelected.length"
-        type="button"
-        class="button button--small"
         :disabled="batchRunning || planningFolderId !== null || writing"
         @click="startBatchDownloadFlow"
       >
         {{ batchRunning ? '正在加入…' : '下载所选到…' }}
-      </button>
-      <button
+      </n-button>
+      <n-button
+        secondary
+        size="small"
         v-if="!searchActive"
-        type="button"
-        class="button button--ghost button--small"
         :disabled="writing"
         @click="beginTransfer('move')"
       >
         移动…
-      </button>
-      <button
+      </n-button>
+      <n-button
+        secondary
+        size="small"
         v-if="!searchActive"
-        type="button"
-        class="button button--ghost button--small"
         :disabled="writing"
         @click="beginTransfer('copy')"
       >
         复制…
-      </button>
-      <button
+      </n-button>
+      <n-button
+        secondary
+        size="small"
         v-if="!searchActive"
-        type="button"
-        class="button button--ghost button--small"
         :disabled="writing"
         @click="requestDeleteSelected"
       >
         删除…
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
+      </n-button>
+      <n-button
+        secondary
+        size="small"
         :disabled="batchRunning || writing"
         @click="clearFileSelection"
       >
         取消选择
-      </button>
+      </n-button>
     </section>
 
     <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
     <p v-if="filesError" class="error-banner">
       {{ filesError.message }}
-      <button type="button" class="inline-action" @click="reloadFirstPage">重试</button>
+      <n-button text type="primary" @click="reloadFirstPage">重试</n-button>
     </p>
 
     <div class="browser-body" :class="{ 'browser-body--detail': selected }">
@@ -994,12 +987,11 @@ function typeLabel(file: CloudFile) {
           <thead>
             <tr>
               <th scope="col" class="select-col">
-                <input
-                  type="checkbox"
+                <n-checkbox
                   :checked="allPageItemsSelected"
                   :disabled="files.length === 0"
                   aria-label="选择本页项目"
-                  @change="toggleSelectAllFiles"
+                  @update:checked="toggleSelectAllFiles"
                 />
               </th>
               <th scope="col">名称</th>
@@ -1019,11 +1011,10 @@ function typeLabel(file: CloudFile) {
               @keydown.enter.self="activateFile(file)"
             >
               <td class="select-col" @click.stop>
-                <input
-                  type="checkbox"
+                <n-checkbox
                   :checked="selectedIds.has(file.id)"
                   :aria-label="`选择 ${file.name}`"
-                  @change="toggleFileSelection(file)"
+                  @update:checked="() => toggleFileSelection(file)"
                 />
               </td>
               <td>
@@ -1037,15 +1028,15 @@ function typeLabel(file: CloudFile) {
               <td class="numeric">{{ formatSize(file) }}</td>
               <td class="muted">{{ formatDate(file.modifiedAt) }}</td>
               <td class="action-col" @click.stop>
-                <button
+                <n-button
+                  text
+                  type="primary"
                   v-if="file.isDirectory"
-                  type="button"
-                  class="inline-action"
                   :disabled="planningFolderId !== null || batchRunning"
                   @click="startFolderDownloadFlow(file)"
                 >
                   {{ planningFolderId === file.id ? '分析中…' : '递归下载…' }}
-                </button>
+                </n-button>
               </td>
             </tr>
           </tbody>
@@ -1068,30 +1059,28 @@ function typeLabel(file: CloudFile) {
         </div>
 
         <footer class="pager">
-          <button
-            type="button"
-            class="button button--ghost button--small"
+          <n-button
+            secondary
+            size="small"
             :disabled="offset === 0 || filesLoading"
             @click="loadFiles(Math.max(0, offset - pageSize))"
           >
             上一页
-          </button>
+          </n-button>
           <span class="muted">{{ rangeLabel }}</span>
-          <button
-            type="button"
-            class="button button--ghost button--small"
+          <n-button
+            secondary
+            size="small"
             :disabled="!hasMore || filesLoading"
             @click="loadFiles(offset + pageSize)"
           >
             下一页
-          </button>
+          </n-button>
         </footer>
       </section>
 
       <aside v-if="selected" class="panel detail-panel">
-        <button type="button" class="close-button" aria-label="关闭详情" @click="closeDetail">
-          ×
-        </button>
+        <button type="button" class="close-button" aria-label="关闭详情" @click="closeDetail">×</button>
         <p class="eyebrow">文件详情</p>
         <h3>{{ selected.name }}</h3>
         <dl class="detail-list">
@@ -1118,50 +1107,50 @@ function typeLabel(file: CloudFile) {
         <form class="inline-form" @submit.prevent="submitRename">
           <label>
             <span>重命名</span>
-            <input
-              v-model="renameDraft"
-              type="text"
+            <n-input
+              v-model:value="renameDraft"
               maxlength="255"
               autocomplete="off"
               spellcheck="false"
               :disabled="writing || searchActive"
             />
           </label>
-          <button
-            type="submit"
-            class="button button--ghost button--small"
+          <n-button
+            secondary
+            size="small"
+            attr-type="submit"
             :disabled="writing || searchActive || renameDraft.trim() === selected.name"
           >
             保存名称
-          </button>
+          </n-button>
         </form>
         <div class="detail-actions">
-          <button
-            type="button"
-            class="button button--ghost button--small"
+          <n-button
+            secondary
+            size="small"
             :disabled="writing || searchActive"
             @click="toggleStarFlow"
           >
             {{ selected.starred ? '取消星标' : '加星标' }}
-          </button>
-          <button
+          </n-button>
+          <n-button
+            secondary
+            size="small"
             v-if="!selected.isDirectory"
-            type="button"
-            class="button button--ghost button--small"
             :disabled="savingPath"
             @click="startDownloadFlow(selected)"
           >
             {{ savingPath ? '选择保存位置…' : '下载到…' }}
-          </button>
-          <button
+          </n-button>
+          <n-button
+            secondary
+            size="small"
             v-if="!searchActive"
-            type="button"
-            class="button button--ghost button--small"
             :disabled="writing"
             @click="requestDeleteCurrent"
           >
             删除…
-          </button>
+          </n-button>
         </div>
         <p v-if="downloadStartError" class="error-banner">
           {{ downloadStartError.message }}
@@ -1175,7 +1164,7 @@ function typeLabel(file: CloudFile) {
     <section v-if="mutationNotice" class="panel batch-panel" aria-label="写操作结果">
       <header class="download-head">
         <p class="eyebrow">{{ mutationNotice.title }}结果</p>
-        <button type="button" class="inline-action" @click="closeMutationNotice">关闭</button>
+        <n-button text type="primary" @click="closeMutationNotice">关闭</n-button>
       </header>
       <p class="muted batch-summary">
         成功 {{ mutationNotice.succeeded }} 项<template v-if="mutationNotice.failures.length"
@@ -1196,7 +1185,7 @@ function typeLabel(file: CloudFile) {
     <section v-if="batchNotice || batchError" class="panel batch-panel" aria-label="批量下载结果">
       <header class="download-head">
         <p class="eyebrow">批量下载</p>
-        <button type="button" class="inline-action" @click="closeBatchNotice">关闭</button>
+        <n-button text type="primary" @click="closeBatchNotice">关闭</n-button>
       </header>
       <p v-if="batchError" class="error-banner">{{ batchError.message }}</p>
       <template v-if="batchNotice">

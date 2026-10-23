@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NButton } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useSession } from '../composables/useSession'
 
@@ -27,30 +28,30 @@ function onEditAppId() {
         <p class="eyebrow">PKCE 扫码登录</p>
         <h2>用 115 手机客户端扫码。</h2>
         <p class="muted">
-          二维码由 Rust 主进程在本机生成。扫码内容不会传给页面，授权后的 token
-          只会写入系统钥匙串。
+          二维码由 Rust 主进程在本机生成。扫码内容不会传给页面，授权后的 token 只会写入系统钥匙串。
         </p>
 
         <p v-if="loginError" class="error-banner">
           {{ loginError.message }}
-          <button type="button" class="inline-action" @click="startLoginFlow">重试</button>
+          <n-button text type="primary" @click="startLoginFlow">重试</n-button>
         </p>
 
         <div v-if="!login" class="form-actions">
-          <button type="button" class="button" :disabled="loginStarting" @click="startLoginFlow">
+          <n-button
+            type="primary"
+            :loading="loginStarting"
+            :disabled="loginStarting"
+            @click="startLoginFlow"
+          >
             {{ loginStarting ? '正在生成二维码…' : '生成登录二维码' }}
-          </button>
-          <button type="button" class="button button--ghost" @click="onEditAppId">
-            更换 app_id
-          </button>
+          </n-button>
+          <n-button secondary @click="onEditAppId">更换 app_id</n-button>
         </div>
 
         <div v-else class="qr-panel">
           <img class="qr-image" :src="login.qrDataUrl" alt="登录二维码" />
           <p class="qr-status">{{ loginStatusText }}</p>
-          <button type="button" class="button button--ghost" @click="cancelLoginFlow">
-            取消登录
-          </button>
+          <n-button secondary @click="cancelLoginFlow">取消登录</n-button>
         </div>
       </div>
 

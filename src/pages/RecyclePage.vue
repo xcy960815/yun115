@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NButton, NCheckbox } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   emptyRecycle,
@@ -240,63 +241,39 @@ function requestEmptyRecycle() {
         <h2>回收站</h2>
       </div>
       <div class="browser-actions">
-        <button
-          type="button"
-          class="button button--ghost button--small"
-          :disabled="recycleLoading"
-          @click="loadRecycle(0)"
-        >
+        <n-button secondary size="small" :disabled="recycleLoading" @click="loadRecycle(0)">
           刷新
-        </button>
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        </n-button>
+        <n-button
+          secondary
+          size="small"
           :disabled="writing || recycleLoading || recycleCount === 0"
           @click="requestEmptyRecycle"
         >
           清空回收站…
-        </button>
+        </n-button>
       </div>
     </section>
 
-    <section
-      v-if="recycleSelectedItems.length"
-      class="batch-bar"
-      aria-label="回收站批量操作"
-    >
+    <section v-if="recycleSelectedItems.length" class="batch-bar" aria-label="回收站批量操作">
       <span
         >已选 <strong>{{ recycleSelectedItems.length }}</strong> 项</span
       >
-      <button
-        type="button"
-        class="button button--small"
-        :disabled="writing"
-        @click="requestRestoreSelected"
-      >
+      <n-button type="primary" size="small" :disabled="writing" @click="requestRestoreSelected">
         还原…
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
-        :disabled="writing"
-        @click="requestPurgeSelected"
-      >
+      </n-button>
+      <n-button secondary size="small" :disabled="writing" @click="requestPurgeSelected">
         永久删除…
-      </button>
-      <button
-        type="button"
-        class="button button--ghost button--small"
-        :disabled="writing"
-        @click="recycleSelectedIds = new Set()"
-      >
+      </n-button>
+      <n-button secondary size="small" :disabled="writing" @click="recycleSelectedIds = new Set()">
         取消选择
-      </button>
+      </n-button>
     </section>
 
     <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
     <p v-if="recycleError" class="error-banner">
       {{ recycleError.message }}
-      <button type="button" class="inline-action" @click="loadRecycle(0)">重试</button>
+      <n-button text type="primary" @click="loadRecycle(0)">重试</n-button>
     </p>
 
     <section class="panel file-panel recycle-panel">
@@ -315,11 +292,10 @@ function requestEmptyRecycle() {
         <thead>
           <tr>
             <th scope="col" class="select-col">
-              <input
-                type="checkbox"
+              <n-checkbox
                 :checked="allRecycleSelected"
                 aria-label="选择本页回收站项目"
-                @change="toggleSelectAllRecycle"
+                @update:checked="toggleSelectAllRecycle"
               />
             </th>
             <th scope="col">名称</th>
@@ -333,11 +309,10 @@ function requestEmptyRecycle() {
         <tbody>
           <tr v-for="item in recycleItems" :key="item.id">
             <td class="select-col">
-              <input
-                type="checkbox"
+              <n-checkbox
                 :checked="recycleSelectedIds.has(item.id)"
                 :aria-label="`选择 ${item.name}`"
-                @change="toggleRecycleSelection(item)"
+                @update:checked="() => toggleRecycleSelection(item)"
               />
             </td>
             <td>
@@ -365,34 +340,34 @@ function requestEmptyRecycle() {
       </div>
 
       <footer class="pager">
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        <n-button
+          secondary
+          size="small"
           :disabled="recycleOffset === 0 || recycleLoading"
           @click="loadRecycle(Math.max(0, recycleOffset - recyclePageSize))"
         >
           上一页
-        </button>
+        </n-button>
         <span class="muted">{{
           recycleCount === 0
             ? '共 0 项'
             : `第 ${recycleOffset + 1}–${recycleOffset + recycleItems.length} 项，共 ${recycleCount} 项`
         }}</span>
-        <button
-          type="button"
-          class="button button--ghost button--small"
+        <n-button
+          secondary
+          size="small"
           :disabled="!recycleHasMore || recycleLoading"
           @click="loadRecycle(recycleOffset + recyclePageSize)"
         >
           下一页
-        </button>
+        </n-button>
       </footer>
     </section>
 
     <section v-if="mutationNotice" class="panel batch-panel" aria-label="写操作结果">
       <header class="download-head">
         <p class="eyebrow">{{ mutationNotice.title }}结果</p>
-        <button type="button" class="inline-action" @click="closeMutationNotice">关闭</button>
+        <n-button text type="primary" @click="closeMutationNotice">关闭</n-button>
       </header>
       <p class="muted batch-summary">
         成功 {{ mutationNotice.succeeded }} 项<template v-if="mutationNotice.failures.length"
@@ -403,10 +378,7 @@ function requestEmptyRecycle() {
       </p>
       <p v-if="mutationNotice.note" class="hint">{{ mutationNotice.note }}</p>
       <ul v-if="mutationNotice.failures.length" class="batch-failure-list">
-        <li
-          v-for="(failure, index) in mutationNotice.failures"
-          :key="`${failure.name}-${index}`"
-        >
+        <li v-for="(failure, index) in mutationNotice.failures" :key="`${failure.name}-${index}`">
           <span class="batch-failure-name">{{ failure.name }}</span>
           <span class="muted">{{ failure.message }}</span>
         </li>

@@ -1,11 +1,7 @@
 <script setup lang="ts">
+import { NButton, NCheckbox, NInput, NInputNumber } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
-import {
-  fetchUserInfo,
-  toDesktopError,
-  type DesktopError,
-  type UserInfo
-} from '../api/desktop'
+import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api/desktop'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
@@ -125,17 +121,20 @@ async function loadUserInfo() {
           <h3>账号信息</h3>
         </div>
         <div v-if="authenticated" class="download-head-actions">
-          <button
-            type="button"
-            class="button button--ghost button--small"
+          <n-button
+            secondary
+            size="small"
+            :loading="userInfoLoading"
             :disabled="userInfoLoading"
             @click="loadUserInfo"
           >
             {{ userInfoLoading ? '正在刷新…' : '刷新' }}
-          </button>
+          </n-button>
         </div>
       </header>
-      <p class="muted">来自官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。</p>
+      <p class="muted">
+        来自官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。
+      </p>
 
       <div v-if="userInfoLoading && !userInfo" class="empty-state">正在读取账号信息…</div>
       <p v-else-if="userInfoError" class="error-banner">{{ userInfoError.message }}</p>
@@ -175,18 +174,15 @@ async function loadUserInfo() {
       <template v-if="!showAppIdForm">
         <code class="app-id">{{ bootstrap?.appId }}</code>
         <div class="form-actions">
-          <button type="button" class="button button--ghost" @click="beginAppIdEdit">
-            更换 app_id
-          </button>
+          <n-button secondary @click="beginAppIdEdit">更换 app_id</n-button>
         </div>
       </template>
 
       <form v-else class="setup-form" @submit.prevent="saveAppIdHandler">
         <label for="settings-app-id">app_id</label>
-        <input
+        <n-input
           id="settings-app-id"
-          v-model="appIdInput"
-          type="text"
+          v-model:value="appIdInput"
           autocomplete="off"
           spellcheck="false"
           placeholder="请输入你自己的开放平台 app_id"
@@ -194,18 +190,17 @@ async function loadUserInfo() {
         />
         <p v-if="settingsError" class="error-banner">{{ settingsError.message }}</p>
         <div class="form-actions">
-          <button type="submit" class="button" :disabled="savingAppId">
-            {{ savingAppId ? '正在保存…' : '保存' }}
-          </button>
-          <button
-            v-if="configured"
-            type="button"
-            class="button button--ghost"
+          <n-button
+            type="primary"
+            attr-type="submit"
+            :loading="savingAppId"
             :disabled="savingAppId"
-            @click="cancelAppIdEdit"
           >
+            {{ savingAppId ? '正在保存…' : '保存' }}
+          </n-button>
+          <n-button v-if="configured" secondary :disabled="savingAppId" @click="cancelAppIdEdit">
             取消
-          </button>
+          </n-button>
         </div>
       </form>
       <p v-if="previewMode && !authenticated" class="hint">
@@ -220,41 +215,41 @@ async function loadUserInfo() {
       <form class="download-settings" @submit.prevent="saveDownloadSettingsFlow">
         <label>
           <span>并发任务数</span>
-          <input
-            v-model.number="downloadConcurrencyInput"
-            type="number"
-            min="1"
-            max="5"
-            step="1"
+          <n-input-number
+            v-model:value="downloadConcurrencyInput"
+            :min="1"
+            :max="5"
+            :step="1"
             :disabled="savingDownloadSettings"
           />
         </label>
         <label>
           <span>限速（KiB/s）</span>
-          <input
-            v-model.number="downloadRateLimitInput"
-            type="number"
-            min="0"
-            max="1048576"
-            step="1"
+          <n-input-number
+            v-model:value="downloadRateLimitInput"
+            :min="0"
+            :max="1048576"
+            :step="1"
             :disabled="savingDownloadSettings"
           />
         </label>
-        <label class="download-settings-check">
-          <input
-            v-model="closeToTrayInput"
-            type="checkbox"
-            :disabled="savingDownloadSettings"
-          />
-          <span>关闭时最小化到托盘</span>
-        </label>
+        <n-checkbox v-model:checked="closeToTrayInput" :disabled="savingDownloadSettings">
+          关闭时最小化到托盘
+        </n-checkbox>
         <div class="download-settings-actions">
-          <button type="submit" class="button button--small" :disabled="savingDownloadSettings">
+          <n-button
+            type="primary"
+            size="small"
+            attr-type="submit"
+            :loading="savingDownloadSettings"
+            :disabled="savingDownloadSettings"
+          >
             {{ savingDownloadSettings ? '正在保存…' : '保存设置' }}
-          </button>
+          </n-button>
         </div>
         <p class="hint download-settings-hint">
-          并发 1–5；限速填 0 表示不限速，否则 128–1,048,576 KiB/s。开启「关闭时最小化到托盘」后，点窗口关闭会隐藏到菜单栏托盘，可再打开；关闭该选项则退出应用。设置立即生效并保存到本机。
+          并发 1–5；限速填 0 表示不限速，否则 128–1,048,576
+          KiB/s。开启「关闭时最小化到托盘」后，点窗口关闭会隐藏到菜单栏托盘，可再打开；关闭该选项则退出应用。设置立即生效并保存到本机。
         </p>
         <p v-if="downloadSettingsError" class="error-banner download-settings-hint">
           {{ downloadSettingsError.message }}

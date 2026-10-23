@@ -129,11 +129,7 @@ export function useDownloads() {
     savingDownloadSettings.value = true
     downloadSettingsError.value = null
     try {
-      const next = await saveDownloadSettings(
-        concurrency,
-        rateLimitKib,
-        closeToTrayInput.value
-      )
+      const next = await saveDownloadSettings(concurrency, rateLimitKib, closeToTrayInput.value)
       applyBootstrap(next)
       downloadConcurrencyInput.value = next.downloadConcurrency
       downloadRateLimitInput.value = next.downloadRateLimitKib
