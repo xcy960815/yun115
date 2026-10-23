@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import {
+  fetchUserInfo,
+  toDesktopError,
+  type DesktopError,
+  type UserInfo
+} from '../api/desktop'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
+import { formatBytes } from '../utils/format'
 
 const {
   bootstrap,
@@ -13,6 +20,8 @@ const {
   configured,
   previewMode,
   authenticated,
+  liveAccessError,
+  handleAuthError,
   beginAppIdEdit,
   cancelAppIdEdit,
   saveAppIdHandler
@@ -33,12 +42,69 @@ const showAppIdForm = computed(
   () => !configured.value || editingAppId.value || (previewMode.value && !bootstrap.value?.appId)
 )
 
+const userInfo = ref<UserInfo | null>(null)
+const userInfoLoading = ref(false)
+const userInfoError = ref<DesktopError | null>(null)
+let userInfoRequest = 0
+
+const spaceLabel = computed(() => {
+  const info = userInfo.value
+  if (!info) return null
+  if (info.spaceUsed === null || info.spaceTotal === null) return null
+  return `${formatBytes(info.spaceUsed)} / ${formatBytes(info.spaceTotal)}`
+})
+
+const displayName = computed(() => {
+  const info = userInfo.value
+  if (!info) return null
+  if (info.userName) return info.userName
+  return null
+})
+
 onMounted(() => {
   void loadDownloadSettings()
   if (!configured.value && !editingAppId.value) {
     beginAppIdEdit()
   }
+  if (authenticated.value) void loadUserInfo()
 })
+
+watch(authenticated, (value) => {
+  if (value) {
+    void loadUserInfo()
+  } else {
+    userInfoRequest += 1
+    userInfo.value = null
+    userInfoError.value = null
+    userInfoLoading.value = false
+  }
+})
+
+async function loadUserInfo() {
+  const gate = liveAccessError()
+  if (gate) {
+    userInfo.value = null
+    userInfoError.value = gate
+    return
+  }
+
+  const request = ++userInfoRequest
+  userInfoLoading.value = true
+  userInfoError.value = null
+  try {
+    const next = await fetchUserInfo()
+    if (request !== userInfoRequest) return
+    userInfo.value = next
+  } catch (error) {
+    if (request !== userInfoRequest) return
+    const normalized = toDesktopError(error)
+    userInfo.value = null
+    userInfoError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    if (request === userInfoRequest) userInfoLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -49,6 +115,55 @@ onMounted(() => {
       <div>
         <p class="eyebrow">设置</p>
         <h2>应用与下载</h2>
+      </div>
+    </section>
+
+    <section class="panel setup-panel" aria-label="账号信息">
+      <header class="download-head">
+        <div>
+          <p class="eyebrow">账号</p>
+          <h3>账号信息</h3>
+        </div>
+        <div v-if="authenticated" class="download-head-actions">
+          <button
+            type="button"
+            class="button button--ghost button--small"
+            :disabled="userInfoLoading"
+            @click="loadUserInfo"
+          >
+            {{ userInfoLoading ? '正在刷新…' : '刷新' }}
+          </button>
+        </div>
+      </header>
+      <p class="muted">来自官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。</p>
+
+      <div v-if="userInfoLoading && !userInfo" class="empty-state">正在读取账号信息…</div>
+      <p v-else-if="userInfoError" class="error-banner">{{ userInfoError.message }}</p>
+      <dl v-else-if="userInfo" class="user-info-list">
+        <div v-if="displayName">
+          <dt>昵称</dt>
+          <dd>{{ displayName }}</dd>
+        </div>
+        <div>
+          <dt>用户 ID</dt>
+          <dd>{{ userInfo.userId }}</dd>
+        </div>
+        <div v-if="spaceLabel">
+          <dt>已用 / 总空间</dt>
+          <dd>{{ spaceLabel }}</dd>
+        </div>
+        <div v-if="userInfo.vipLevelName">
+          <dt>会员</dt>
+          <dd>{{ userInfo.vipLevelName }}</dd>
+        </div>
+      </dl>
+      <div v-else class="empty-state">
+        <strong v-if="previewMode && !authenticated">界面预览 · 账号</strong>
+        <strong v-else>未登录</strong>
+        <span v-if="previewMode && !authenticated">
+          预览仅示意布局。登录后将调用官方接口显示昵称、用户 ID、空间与会员信息。
+        </span>
+        <span v-else>登录后可查看昵称、用户 ID、空间用量与会员等级。</span>
       </div>
     </section>
 

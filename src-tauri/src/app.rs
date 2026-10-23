@@ -13,6 +13,7 @@ use crate::files::{
     restore_recycle, search_files, set_star,
 };
 use crate::http::HttpClient;
+use crate::user::{UserInfo, get_user_info};
 use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
 
 struct SettingsState {
@@ -360,6 +361,18 @@ impl AppCore {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match empty_recycle(&self.http, &access_token).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn user_info(&self) -> Result<UserInfo, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match get_user_info(&self.http, &access_token).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
                 self.auth.invalidate()?;
                 Err(error)

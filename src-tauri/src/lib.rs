@@ -11,6 +11,7 @@ pub mod keychain;
 mod plan;
 mod storage;
 mod tray;
+mod user;
 
 pub use app::{AppCore, AppSnapshot};
 pub use auth::{AuthStatus, LoginChallenge, LoginStatus};
@@ -25,6 +26,7 @@ pub use files::{
     UpdatedFile,
 };
 pub use plan::{FolderDownloadPlan, FolderPlanFile};
+pub use user::UserInfo;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -105,6 +107,7 @@ pub fn run() {
             commands::restore_recycle,
             commands::purge_recycle,
             commands::empty_recycle,
+            commands::user_info,
             commands::plan_folder_download,
             commands::download_file,
             commands::download_batch,

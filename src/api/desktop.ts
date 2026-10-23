@@ -345,3 +345,17 @@ export function purgeRecycle(tids: string[]): Promise<BatchMutationResult> {
 export function emptyRecycle(): Promise<void> {
   return invoke<void>('empty_recycle')
 }
+
+
+export interface UserInfo {
+  userId: string
+  userName: string | null
+  spaceUsed: number | null
+  spaceTotal: number | null
+  vipLevelName: string | null
+}
+
+export function fetchUserInfo(): Promise<UserInfo> {
+  return invoke<UserInfo>('user_info')
+}
+

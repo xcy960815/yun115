@@ -2,6 +2,7 @@ use crate::{
     AppCore, BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage, CoreError,
     CreatedFolder, DownloadManager, DownloadTaskView, FileDetail, FilesQuery, FolderDownloadPlan,
     LoginChallenge, LoginStatus, RecyclePage, RecycleQuery, SearchQuery, UpdatedFile,
+    UserInfo,
 };
 use serde::Serialize;
 use tauri::State;
@@ -268,4 +269,9 @@ pub async fn purge_recycle(
 #[tauri::command]
 pub async fn empty_recycle(core: State<'_, AppCore>) -> Result<(), CommandError> {
     Ok(core.empty_recycle().await?)
+}
+
+#[tauri::command]
+pub async fn user_info(core: State<'_, AppCore>) -> Result<UserInfo, CommandError> {
+    Ok(core.user_info().await?)
 }

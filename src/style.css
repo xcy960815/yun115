@@ -1286,3 +1286,34 @@ button {
   flex-shrink: 0;
   gap: 8px;
 }
+
+.user-info-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.user-info-list > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-solid);
+}
+
+.user-info-list dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.user-info-list dd {
+  margin: 0;
+  font-size: 14px;
+  word-break: break-all;
+}
