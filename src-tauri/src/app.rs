@@ -13,6 +13,11 @@ use crate::files::{
     restore_recycle, search_files, set_star,
 };
 use crate::http::HttpClient;
+use crate::offline::{
+    AddOfflineUrlsRequest, AddOfflineUrlsResult, DeleteOfflineTaskRequest, OfflineClearFlag,
+    OfflineListQuery, OfflineQuota, OfflineTaskPage, add_offline_urls, clear_offline_tasks,
+    delete_offline_task, get_offline_quota, list_offline_tasks,
+};
 use crate::user::{UserInfo, get_user_info};
 use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
 
@@ -361,6 +366,79 @@ impl AppCore {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match empty_recycle(&self.http, &access_token).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+
+    pub async fn list_offline_tasks(
+        &self,
+        query: &OfflineListQuery,
+    ) -> Result<OfflineTaskPage, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match list_offline_tasks(&self.http, &access_token, query).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn offline_quota(&self) -> Result<OfflineQuota, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match get_offline_quota(&self.http, &access_token).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn add_offline_urls(
+        &self,
+        request: &AddOfflineUrlsRequest,
+    ) -> Result<AddOfflineUrlsResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match add_offline_urls(&self.http, &access_token, request).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn delete_offline_task(
+        &self,
+        request: &DeleteOfflineTaskRequest,
+    ) -> Result<(), CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match delete_offline_task(&self.http, &access_token, request).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn clear_offline_tasks(
+        &self,
+        flag: OfflineClearFlag,
+    ) -> Result<(), CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match clear_offline_tasks(&self.http, &access_token, flag).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
                 self.auth.invalidate()?;
                 Err(error)

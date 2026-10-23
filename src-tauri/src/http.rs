@@ -22,6 +22,11 @@ pub const RECYCLE_LIST_URL: &str = "https://proapi.115.com/open/rb/list";
 pub const RECYCLE_REVERT_URL: &str = "https://proapi.115.com/open/rb/revert";
 pub const RECYCLE_DELETE_URL: &str = "https://proapi.115.com/open/rb/del";
 pub const USER_INFO_URL: &str = "https://proapi.115.com/open/user/info";
+pub const OFFLINE_ADD_URLS_URL: &str = "https://proapi.115.com/open/offline/add_task_urls";
+pub const OFFLINE_LIST_URL: &str = "https://proapi.115.com/open/offline/get_task_list";
+pub const OFFLINE_QUOTA_URL: &str = "https://proapi.115.com/open/offline/get_quota_info";
+pub const OFFLINE_DELETE_URL: &str = "https://proapi.115.com/open/offline/del_task";
+pub const OFFLINE_CLEAR_URL: &str = "https://proapi.115.com/open/offline/clear_task";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const STATUS_TIMEOUT: Duration = Duration::from_secs(65);

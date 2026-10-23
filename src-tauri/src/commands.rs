@@ -1,8 +1,9 @@
 use crate::{
-    AppCore, BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage, CoreError,
-    CreatedFolder, DownloadManager, DownloadTaskView, FileDetail, FilesQuery, FolderDownloadPlan,
-    LoginChallenge, LoginStatus, RecyclePage, RecycleQuery, SearchQuery, UpdatedFile,
-    UserInfo,
+    AddOfflineUrlsRequest, AddOfflineUrlsResult, AppCore, BatchDownloadItem, BatchDownloadOutcome,
+    BatchMutationResult, CloudPage, CoreError, CreatedFolder, DeleteOfflineTaskRequest,
+    DownloadManager, DownloadTaskView, FileDetail, FilesQuery, FolderDownloadPlan, LoginChallenge,
+    LoginStatus, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTaskPage, RecyclePage,
+    RecycleQuery, SearchQuery, UpdatedFile, UserInfo,
 };
 use serde::Serialize;
 use tauri::State;
@@ -274,4 +275,41 @@ pub async fn empty_recycle(core: State<'_, AppCore>) -> Result<(), CommandError>
 #[tauri::command]
 pub async fn user_info(core: State<'_, AppCore>) -> Result<UserInfo, CommandError> {
     Ok(core.user_info().await?)
+}
+
+#[tauri::command]
+pub async fn list_offline_tasks(
+    core: State<'_, AppCore>,
+    query: OfflineListQuery,
+) -> Result<OfflineTaskPage, CommandError> {
+    Ok(core.list_offline_tasks(&query).await?)
+}
+
+#[tauri::command]
+pub async fn offline_quota(core: State<'_, AppCore>) -> Result<OfflineQuota, CommandError> {
+    Ok(core.offline_quota().await?)
+}
+
+#[tauri::command]
+pub async fn add_offline_urls(
+    core: State<'_, AppCore>,
+    request: AddOfflineUrlsRequest,
+) -> Result<AddOfflineUrlsResult, CommandError> {
+    Ok(core.add_offline_urls(&request).await?)
+}
+
+#[tauri::command]
+pub async fn delete_offline_task(
+    core: State<'_, AppCore>,
+    request: DeleteOfflineTaskRequest,
+) -> Result<(), CommandError> {
+    Ok(core.delete_offline_task(&request).await?)
+}
+
+#[tauri::command]
+pub async fn clear_offline_tasks(
+    core: State<'_, AppCore>,
+    flag: OfflineClearFlag,
+) -> Result<(), CommandError> {
+    Ok(core.clear_offline_tasks(flag).await?)
 }

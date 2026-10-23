@@ -369,6 +369,7 @@ button {
 }
 
 .setup-form input,
+.setup-form textarea,
 .toolbar select {
   width: 100%;
   border: 1px solid var(--panel-border);
@@ -379,13 +380,22 @@ button {
   outline: none;
 }
 
+.setup-form textarea {
+  resize: vertical;
+  min-height: 110px;
+  font: inherit;
+  line-height: 1.45;
+}
+
 .setup-form input:focus,
+.setup-form textarea:focus,
 .toolbar select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.setup-form input:disabled {
+.setup-form input:disabled,
+.setup-form textarea:disabled {
   opacity: 0.6;
 }
 

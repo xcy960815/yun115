@@ -359,3 +359,79 @@ export function fetchUserInfo(): Promise<UserInfo> {
   return invoke<UserInfo>('user_info')
 }
 
+export type OfflineClearFlag = 'done' | 'all' | 'failed'
+
+export interface OfflineTask {
+  infoHash: string
+  name: string
+  size: number
+  percentDone: number
+  /** -1 失败；0 分配中；1 下载中；2 成功 */
+  status: number
+  url: string
+  addTime: number | null
+  lastUpdate: number | null
+  fileId: string | null
+  wpPathId: string | null
+}
+
+export interface OfflineTaskPage {
+  page: number
+  pageCount: number
+  count: number
+  tasks: OfflineTask[]
+  hasMore: boolean
+}
+
+export interface OfflineListQuery {
+  page: number
+}
+
+export interface OfflineQuota {
+  count: number
+  used: number
+  surplus: number | null
+}
+
+export interface AddOfflineUrlOutcome {
+  url: string
+  ok: boolean
+  infoHash: string | null
+}
+
+export interface AddOfflineUrlsResult {
+  outcomes: AddOfflineUrlOutcome[]
+}
+
+export function listOfflineTasks(query: OfflineListQuery): Promise<OfflineTaskPage> {
+  return invoke<OfflineTaskPage>('list_offline_tasks', { query })
+}
+
+export function fetchOfflineQuota(): Promise<OfflineQuota> {
+  return invoke<OfflineQuota>('offline_quota')
+}
+
+export function addOfflineUrls(
+  urls: string[],
+  wpPathId?: string
+): Promise<AddOfflineUrlsResult> {
+  return invoke<AddOfflineUrlsResult>('add_offline_urls', {
+    request: {
+      urls,
+      wpPathId: wpPathId ?? null
+    }
+  })
+}
+
+export function deleteOfflineTask(
+  infoHash: string,
+  deleteSourceFile: boolean
+): Promise<void> {
+  return invoke<void>('delete_offline_task', {
+    request: { infoHash, deleteSourceFile }
+  })
+}
+
+export function clearOfflineTasks(flag: OfflineClearFlag): Promise<void> {
+  return invoke<void>('clear_offline_tasks', { flag })
+}

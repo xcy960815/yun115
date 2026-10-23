@@ -1,0 +1,555 @@
+//! 官方 Open API 云下载 / 离线任务。
+//!
+//! 端点与字段以 OpenListTeam/115-sdk-go `offline.go` / `const.go` 为准；
+//! `clear_task` 的 `flag` 取值对齐 deadblue/elevengo `OfflineClearFlag`
+//!（语雀开放文档页不可公开抓取，不臆造未核对语义）。
+//! 本模块不实现 BT/种子解析（需网盘内种子的 pick_code，MVP 范围外）。
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::CoreError;
+use crate::http::{
+    OFFLINE_ADD_URLS_URL, OFFLINE_CLEAR_URL, OFFLINE_DELETE_URL, OFFLINE_LIST_URL,
+    OFFLINE_QUOTA_URL, HttpClient, read_envelope, unwrap_envelope,
+};
+use crate::json;
+
+/// 单页最多展示任务数由服务端决定；客户端只校验页码。
+const MAX_OFFLINE_PAGE: u32 = 1000;
+/// 单次添加链接上限（开放接口未写死；取保守上限避免失控批量）。
+const MAX_ADD_URLS: usize = 50;
+
+/// `POST /open/offline/clear_task` 的 `flag`（elevengo OfflineClearFlag）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OfflineClearFlag {
+    /// 0：清空已完成
+    Done = 0,
+    /// 1：清空全部
+    All = 1,
+    /// 2：清空失败
+    Failed = 2,
+}
+
+impl OfflineClearFlag {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Done => "0",
+            Self::All => "1",
+            Self::Failed => "2",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineListQuery {
+    pub page: u32,
+}
+
+impl OfflineListQuery {
+    fn validate(&self) -> Result<(), CoreError> {
+        if self.page == 0 || self.page > MAX_OFFLINE_PAGE {
+            return Err(CoreError::INVALID_QUERY);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineTask {
+    pub info_hash: String,
+    pub name: String,
+    pub size: u64,
+    /// 下载进度 0–100；服务端字段名 `percentDone`。
+    pub percent_done: f64,
+    /// -1 失败；0 分配中；1 下载中；2 成功。
+    pub status: i32,
+    pub url: String,
+    pub add_time: Option<i64>,
+    pub last_update: Option<i64>,
+    pub file_id: Option<String>,
+    pub wp_path_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineTaskPage {
+    pub page: u32,
+    pub page_count: u32,
+    pub count: u64,
+    pub tasks: Vec<OfflineTask>,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineQuota {
+    pub count: u64,
+    pub used: u64,
+    pub surplus: Option<u64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineUrlsRequest {
+    pub urls: Vec<String>,
+    /// 保存目录 ID；空或省略时用根目录 `"0"`。
+    pub wp_path_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineUrlOutcome {
+    pub url: String,
+    pub ok: bool,
+    pub info_hash: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineUrlsResult {
+    pub outcomes: Vec<AddOfflineUrlOutcome>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteOfflineTaskRequest {
+    pub info_hash: String,
+    pub delete_source_file: bool,
+}
+
+pub async fn list_offline_tasks(
+    http: &HttpClient,
+    access_token: &str,
+    query: &OfflineListQuery,
+) -> Result<OfflineTaskPage, CoreError> {
+    query.validate()?;
+    let response = http
+        .get_authorized(
+            OFFLINE_LIST_URL,
+            &[("page", query.page.to_string())],
+            access_token,
+        )
+        .await?;
+    parse_task_page(&response, query.page)
+}
+
+pub async fn get_offline_quota(
+    http: &HttpClient,
+    access_token: &str,
+) -> Result<OfflineQuota, CoreError> {
+    let response = http
+        .get_authorized(OFFLINE_QUOTA_URL, &[], access_token)
+        .await?;
+    parse_quota(&response)
+}
+
+pub async fn add_offline_urls(
+    http: &HttpClient,
+    access_token: &str,
+    request: &AddOfflineUrlsRequest,
+) -> Result<AddOfflineUrlsResult, CoreError> {
+    let urls = normalize_urls(&request.urls)?;
+    let wp_path_id = normalize_wp_path_id(request.wp_path_id.as_deref())?;
+    let urls_joined = urls.join("\n");
+    let response = http
+        .post_form_authorized(
+            OFFLINE_ADD_URLS_URL,
+            &[("urls", urls_joined.as_str()), ("wp_path_id", wp_path_id)],
+            access_token,
+        )
+        .await?;
+    parse_add_urls(&response, &urls)
+}
+
+pub async fn delete_offline_task(
+    http: &HttpClient,
+    access_token: &str,
+    request: &DeleteOfflineTaskRequest,
+) -> Result<(), CoreError> {
+    let info_hash = normalize_info_hash(&request.info_hash)?;
+    let del_source = if request.delete_source_file { "1" } else { "0" };
+    let response = http
+        .post_form_authorized(
+            OFFLINE_DELETE_URL,
+            &[
+                ("info_hash", info_hash.as_str()),
+                ("del_source_file", del_source),
+            ],
+            access_token,
+        )
+        .await?;
+    let _ = unwrap_envelope(read_envelope(&response)?)?;
+    Ok(())
+}
+
+pub async fn clear_offline_tasks(
+    http: &HttpClient,
+    access_token: &str,
+    flag: OfflineClearFlag,
+) -> Result<(), CoreError> {
+    let response = http
+        .post_form_authorized(
+            OFFLINE_CLEAR_URL,
+            &[("flag", flag.as_str())],
+            access_token,
+        )
+        .await?;
+    let _ = unwrap_envelope(read_envelope(&response)?)?;
+    Ok(())
+}
+
+fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
+    let mut cleaned = Vec::new();
+    for raw in urls {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.len() > 4096 || trimmed.contains('\0') {
+            return Err(CoreError::INVALID_QUERY);
+        }
+        // 允许 http(s)/ftp/magnet/ed2k 等链接；不做协议白名单臆造，仅排除明显空白。
+        cleaned.push(trimmed.to_string());
+        if cleaned.len() > MAX_ADD_URLS {
+            return Err(CoreError::INVALID_QUERY);
+        }
+    }
+    if cleaned.is_empty() {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    Ok(cleaned)
+}
+
+fn normalize_wp_path_id(value: Option<&str>) -> Result<&str, CoreError> {
+    match value {
+        None | Some("") => Ok("0"),
+        Some(id) if is_folder_id(id) => Ok(id),
+        Some(_) => Err(CoreError::INVALID_TARGET),
+    }
+}
+
+fn is_folder_id(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn normalize_info_hash(value: &str) -> Result<String, CoreError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    if !trimmed
+        .bytes()
+        .all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+fn parse_task_page(value: &Value, requested_page: u32) -> Result<OfflineTaskPage, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+
+    let page = json::u64(object.get("page").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
+    let page_count =
+        json::u64(object.get("page_count").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
+    let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    if page != requested_page {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+
+    let tasks = match object.get("tasks") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut tasks = Vec::with_capacity(items.len());
+            for item in items {
+                tasks.push(parse_task(item)?);
+            }
+            tasks
+        }
+        Some(_) => return Err(CoreError::INVALID_RESPONSE),
+    };
+
+    let has_more = page_count > 0 && page < page_count;
+    Ok(OfflineTaskPage {
+        page,
+        page_count,
+        count,
+        tasks,
+        has_more,
+    })
+}
+
+fn parse_task(value: &Value) -> Result<OfflineTask, CoreError> {
+    let object = json::object(value)?;
+    let info_hash = optional_info_hash(object.get("info_hash"))?
+        .ok_or(CoreError::INVALID_RESPONSE)?;
+    let name = match object.get("name") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(_) => return Err(CoreError::INVALID_RESPONSE),
+    };
+    let size = match object.get("size") {
+        None | Some(Value::Null) => 0,
+        Some(v) => json::u64(v)?,
+    };
+    let percent_done = parse_percent(object.get("percentDone"))?;
+    let status = match object.get("status") {
+        Some(v) => json::i64(v)? as i32,
+        None => return Err(CoreError::INVALID_RESPONSE),
+    };
+    let url = json::optional_text(object.get("url"))?;
+    let add_time = json::optional_i64(object.get("add_time"))?;
+    let last_update = json::optional_i64(object.get("last_update"))?;
+    let file_id = optional_folder_id(object.get("file_id"))?;
+    let wp_path_id = optional_folder_id(object.get("wp_path_id"))?;
+
+    Ok(OfflineTask {
+        info_hash,
+        name,
+        size,
+        percent_done,
+        status,
+        url,
+        add_time,
+        last_update,
+        file_id,
+        wp_path_id,
+    })
+}
+
+fn parse_percent(value: Option<&Value>) -> Result<f64, CoreError> {
+    match value {
+        None | Some(Value::Null) => Ok(0.0),
+        Some(Value::Number(number)) => number
+            .as_f64()
+            .ok_or(CoreError::INVALID_RESPONSE)
+            .map(|n| n.clamp(0.0, 100.0)),
+        Some(Value::String(text)) if !text.is_empty() => text
+            .parse::<f64>()
+            .map(|n| n.clamp(0.0, 100.0))
+            .map_err(|_| CoreError::INVALID_RESPONSE),
+        Some(_) => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
+fn optional_info_hash(value: Option<&Value>) -> Result<Option<String>, CoreError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(text)) => {
+            if text.len() > 128 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(CoreError::INVALID_RESPONSE);
+            }
+            Ok(Some(text.to_ascii_lowercase()))
+        }
+        Some(_) => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
+fn optional_folder_id(value: Option<&Value>) -> Result<Option<String>, CoreError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.is_empty() || text == "0" => {
+            if text.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(text.clone()))
+            }
+        }
+        Some(v) => match json::id(v) {
+            Ok(id) => Ok(Some(id)),
+            Err(_) => {
+                // 部分任务在未完成时 file_id 可能为空字符串以外的占位；拒绝非数字。
+                match v {
+                    Value::String(text) if text.is_empty() => Ok(None),
+                    _ => Err(CoreError::INVALID_RESPONSE),
+                }
+            }
+        },
+    }
+}
+
+fn parse_quota(value: &Value) -> Result<OfflineQuota, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    let used = json::u64(object.get("used").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    let surplus = match object.get("surplus") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(json::u64(v)?),
+    };
+    Ok(OfflineQuota {
+        count,
+        used,
+        surplus,
+    })
+}
+
+fn parse_add_urls(value: &Value, submitted: &[String]) -> Result<AddOfflineUrlsResult, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let items = match data {
+        Value::Array(items) => items,
+        // 部分成功场景仍可能包在对象里；未核验到则拒绝臆造。
+        _ => return Err(CoreError::INVALID_RESPONSE),
+    };
+
+    let mut outcomes = Vec::with_capacity(items.len());
+    for item in items {
+        let object = json::object(&item)?;
+        let url = json::optional_text(object.get("url"))?;
+        let state = json::flag(object.get("state"))?;
+        let info_hash = optional_info_hash(object.get("info_hash"))?;
+        outcomes.push(AddOfflineUrlOutcome {
+            url: if url.is_empty() {
+                String::new()
+            } else {
+                url
+            },
+            ok: state && info_hash.is_some(),
+            info_hash,
+        });
+    }
+
+    // 若服务端未回传 url，按提交顺序回填展示用链接（不发明成功状态）。
+    if outcomes.len() == submitted.len() {
+        for (outcome, submitted_url) in outcomes.iter_mut().zip(submitted.iter()) {
+            if outcome.url.is_empty() {
+                outcome.url = submitted_url.clone();
+            }
+        }
+    }
+
+    Ok(AddOfflineUrlsResult { outcomes })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn parses_task_list_page() {
+        let value = json!({
+            "state": 1,
+            "data": {
+                "page": 1,
+                "page_count": 2,
+                "count": 3,
+                "tasks": [
+                    {
+                        "info_hash": "ABCDEF1234567890ABCDEF1234567890ABCDEF12",
+                        "name": "示例任务",
+                        "size": 1024,
+                        "percentDone": 42.5,
+                        "status": 1,
+                        "url": "magnet:?xt=urn:btih:abc",
+                        "add_time": 1700000000,
+                        "last_update": 1700000100,
+                        "file_id": "",
+                        "wp_path_id": "0"
+                    },
+                    {
+                        "info_hash": "1111111111111111111111111111111111111111",
+                        "name": "完成",
+                        "size": "2048",
+                        "percentDone": 100,
+                        "status": 2,
+                        "url": "https://example.invalid/a.zip",
+                        "file_id": "12345678901234567890",
+                        "wp_path_id": "99"
+                    }
+                ]
+            }
+        });
+        let page = parse_task_page(&value, 1).unwrap();
+        assert_eq!(page.page, 1);
+        assert_eq!(page.page_count, 2);
+        assert_eq!(page.count, 3);
+        assert!(page.has_more);
+        assert_eq!(page.tasks.len(), 2);
+        assert_eq!(
+            page.tasks[0].info_hash,
+            "abcdef1234567890abcdef1234567890abcdef12"
+        );
+        assert!((page.tasks[0].percent_done - 42.5).abs() < f64::EPSILON);
+        assert_eq!(page.tasks[1].file_id.as_deref(), Some("12345678901234567890"));
+        assert_eq!(page.tasks[1].size, 2048);
+    }
+
+    #[test]
+    fn parses_quota_with_optional_surplus() {
+        let value = json!({
+            "state": true,
+            "data": {
+                "count": 1000,
+                "used": 12,
+                "surplus": 988
+            }
+        });
+        let quota = parse_quota(&value).unwrap();
+        assert_eq!(quota.count, 1000);
+        assert_eq!(quota.used, 12);
+        assert_eq!(quota.surplus, Some(988));
+    }
+
+    #[test]
+    fn parses_add_urls_itemized_results() {
+        let value = json!({
+            "state": 1,
+            "data": [
+                {
+                    "state": true,
+                    "code": 0,
+                    "message": "",
+                    "info_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "url": "https://example.invalid/a.bin"
+                },
+                {
+                    "state": false,
+                    "code": 10008,
+                    "message": "ignored",
+                    "info_hash": "",
+                    "url": "https://example.invalid/bad"
+                }
+            ]
+        });
+        let submitted = vec![
+            "https://example.invalid/a.bin".to_string(),
+            "https://example.invalid/bad".to_string(),
+        ];
+        let result = parse_add_urls(&value, &submitted).unwrap();
+        assert_eq!(result.outcomes.len(), 2);
+        assert!(result.outcomes[0].ok);
+        assert_eq!(
+            result.outcomes[0].info_hash.as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
+        assert!(!result.outcomes[1].ok);
+        assert_eq!(result.outcomes[1].info_hash, None);
+    }
+
+    #[test]
+    fn rejects_empty_url_batch() {
+        assert_eq!(
+            normalize_urls(&[]).unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+        assert_eq!(
+            normalize_urls(&[String::new(), "  ".to_string()]).unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+    }
+
+    #[test]
+    fn clear_flag_serializes_expected_values() {
+        assert_eq!(OfflineClearFlag::Done.as_str(), "0");
+        assert_eq!(OfflineClearFlag::All.as_str(), "1");
+        assert_eq!(OfflineClearFlag::Failed.as_str(), "2");
+    }
+}

@@ -6,6 +6,7 @@ mod download;
 mod error;
 pub mod files;
 mod http;
+mod offline;
 mod json;
 pub mod keychain;
 mod plan;
@@ -26,6 +27,10 @@ pub use files::{
     UpdatedFile,
 };
 pub use plan::{FolderDownloadPlan, FolderPlanFile};
+pub use offline::{
+    AddOfflineUrlOutcome, AddOfflineUrlsRequest, AddOfflineUrlsResult, DeleteOfflineTaskRequest,
+    OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask, OfflineTaskPage,
+};
 pub use user::UserInfo;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -108,6 +113,11 @@ pub fn run() {
             commands::purge_recycle,
             commands::empty_recycle,
             commands::user_info,
+            commands::list_offline_tasks,
+            commands::offline_quota,
+            commands::add_offline_urls,
+            commands::delete_offline_task,
+            commands::clear_offline_tasks,
             commands::plan_folder_download,
             commands::download_file,
             commands::download_batch,
