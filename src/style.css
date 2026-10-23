@@ -1363,3 +1363,65 @@ button {
   pointer-events: none;
   box-shadow: 0 10px 30px color-mix(in srgb, #0b1220 25%, transparent);
 }
+
+.torrent-preview {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--panel-border);
+  background: color-mix(in srgb, var(--panel-solid) 92%, var(--accent));
+}
+
+.torrent-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.torrent-preview__head .muted {
+  margin: 4px 0 0;
+}
+
+.torrent-preview__toolbar {
+  margin: 8px 0;
+}
+
+.torrent-preview__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.torrent-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 80%, transparent);
+  background: color-mix(in srgb, var(--panel-solid) 96%, transparent);
+}
+
+.torrent-file-list li + li {
+  border-top: 1px solid color-mix(in srgb, var(--panel-border) 70%, transparent);
+}
+
+.torrent-file-list label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.torrent-file-list__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

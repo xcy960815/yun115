@@ -12,9 +12,8 @@ use serde_json::Value;
 use crate::error::CoreError;
 use crate::files::{self, DownloadSource};
 use crate::http::{
-    OFFLINE_ADD_BT_URL, OFFLINE_ADD_URLS_URL, OFFLINE_CLEAR_URL, OFFLINE_DELETE_URL,
-    OFFLINE_LIST_URL, OFFLINE_QUOTA_URL, OFFLINE_TORRENT_URL, HttpClient, read_envelope,
-    unwrap_envelope,
+    HttpClient, OFFLINE_ADD_BT_URL, OFFLINE_ADD_URLS_URL, OFFLINE_CLEAR_URL, OFFLINE_DELETE_URL,
+    OFFLINE_LIST_URL, OFFLINE_QUOTA_URL, OFFLINE_TORRENT_URL, read_envelope, unwrap_envelope,
 };
 use crate::json;
 
@@ -195,11 +194,7 @@ pub async fn clear_offline_tasks(
     flag: OfflineClearFlag,
 ) -> Result<(), CoreError> {
     let response = http
-        .post_form_authorized(
-            OFFLINE_CLEAR_URL,
-            &[("flag", flag.as_str())],
-            access_token,
-        )
+        .post_form_authorized(OFFLINE_CLEAR_URL, &[("flag", flag.as_str())], access_token)
         .await?;
     let _ = unwrap_envelope(read_envelope(&response)?)?;
     Ok(())
@@ -233,6 +228,8 @@ pub struct AddOfflineTorrentLocalRequest {
     /// 本地 `.torrent` 绝对路径。
     pub local_path: String,
     pub wp_path_id: Option<String>,
+    /// 可选：要下载的种子内文件下标（0-based）。空则按解析默认勾选。
+    pub wanted: Option<Vec<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -244,14 +241,77 @@ pub struct AddOfflineTorrentLocalOutcome {
     pub error: Option<CoreError>,
 }
 
+/// 种子内单个文件（展示用；不含 pick_code / SHA-1）。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentFileEntry {
+    pub index: u32,
+    pub path: String,
+    pub size: u64,
+    /// 开放接口默认是否勾选（`wanted != 0`）。
+    pub selected: bool,
+}
+
+/// `/open/offline/torrent` 解析结果的安全投影，供勾选 UI 使用。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentPreview {
+    pub info_hash: String,
+    pub torrent_name: String,
+    pub file_count: u32,
+    pub file_size: u64,
+    pub files: Vec<TorrentFileEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewOfflineBtRequest {
+    pub torrent_file_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewOfflineTorrentLocalRequest {
+    pub local_path: String,
+    pub wp_path_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewOfflineTorrentLocalResult {
+    pub session_id: String,
+    pub path: String,
+    pub preview: TorrentPreview,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmOfflineTorrentLocalRequest {
+    pub session_id: String,
+    pub wanted: Option<Vec<u32>>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct TorrentInfo {
     info_hash: String,
     torrent_name: String,
     file_count: u32,
     file_size: u64,
-    /// 0-based 下标列表，来自解析结果或 file_count 推得。
+    /// 0-based 下标列表，来自解析结果或 file_count 推得（默认勾选）。
     file_indices: Vec<u32>,
+    files: Vec<TorrentFileEntry>,
+}
+
+impl TorrentInfo {
+    fn into_preview(self) -> TorrentPreview {
+        TorrentPreview {
+            info_hash: self.info_hash,
+            torrent_name: self.torrent_name,
+            file_count: self.file_count,
+            file_size: self.file_size,
+            files: self.files,
+        }
+    }
 }
 
 pub async fn add_offline_bt(
@@ -262,8 +322,37 @@ pub async fn add_offline_bt(
     let file_id = normalize_torrent_file_id(&request.torrent_file_id)?;
     let wp_path_id = normalize_wp_path_id(request.wp_path_id.as_deref())?;
     let source = files::get_download_source(http, access_token, &file_id).await?;
-    add_offline_bt_from_source(http, access_token, &source, wp_path_id, request.wanted.as_deref())
-        .await
+    add_offline_bt_from_source(
+        http,
+        access_token,
+        &source,
+        wp_path_id,
+        request.wanted.as_deref(),
+    )
+    .await
+}
+
+/// 仅解析种子文件列表，不添加任务；不向调用方回传 pick_code / SHA-1。
+pub async fn preview_offline_bt(
+    http: &HttpClient,
+    access_token: &str,
+    request: &PreviewOfflineBtRequest,
+) -> Result<TorrentPreview, CoreError> {
+    let file_id = normalize_torrent_file_id(&request.torrent_file_id)?;
+    let source = files::get_download_source(http, access_token, &file_id).await?;
+    let torrent_sha1 = sha1_hex_upper(&source.sha1);
+    let info = parse_torrent(http, access_token, &torrent_sha1, &source.pick_code).await?;
+    Ok(info.into_preview())
+}
+
+pub async fn preview_offline_bt_with_pick(
+    http: &HttpClient,
+    access_token: &str,
+    pick_code: &str,
+    torrent_sha1: &str,
+) -> Result<TorrentPreview, CoreError> {
+    let info = parse_torrent(http, access_token, torrent_sha1, pick_code).await?;
+    Ok(info.into_preview())
 }
 
 pub async fn add_offline_bt_from_source(
@@ -334,10 +423,7 @@ async fn parse_torrent(
     let response = http
         .post_form_authorized(
             OFFLINE_TORRENT_URL,
-            &[
-                ("torrent_sha1", torrent_sha1),
-                ("pick_code", pick_code),
-            ],
+            &[("torrent_sha1", torrent_sha1), ("pick_code", pick_code)],
             access_token,
         )
         .await?;
@@ -347,53 +433,86 @@ async fn parse_torrent(
 fn parse_torrent_info(value: &Value) -> Result<TorrentInfo, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = json::object(&data)?;
-    let info_hash = optional_info_hash(object.get("info_hash"))?
-        .ok_or(CoreError::INVALID_RESPONSE)?;
+    let info_hash =
+        optional_info_hash(object.get("info_hash"))?.ok_or(CoreError::INVALID_RESPONSE)?;
     let torrent_name = match object.get("torrent_name") {
         Some(Value::String(text)) => text.clone(),
         Some(Value::Null) | None => String::new(),
         Some(_) => return Err(CoreError::INVALID_RESPONSE),
     };
-    let file_count =
-        json::u64(object.get("file_count").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
+    let file_count = json::u64(
+        object
+            .get("file_count")
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    )? as u32;
     let file_size = match object.get("file_size") {
         None | Some(Value::Null) => 0,
         Some(v) => json::u64(v)?,
     };
+    let mut files = Vec::new();
     let mut file_indices = Vec::new();
     match object.get("torrent_filelist") {
         None | Some(Value::Null) => {}
         Some(Value::Array(items)) => {
             for (index, item) in items.iter().enumerate() {
                 let item_obj = json::object(item)?;
+                let path = match item_obj.get("path") {
+                    Some(Value::String(text)) => text.clone(),
+                    Some(Value::Null) | None => String::new(),
+                    Some(_) => return Err(CoreError::INVALID_RESPONSE),
+                };
+                let size = match item_obj.get("size") {
+                    None | Some(Value::Null) => 0,
+                    Some(v) => json::u64(v)?,
+                };
                 // wanted==0 表示默认不选；其它（含缺省）视为可选中。
                 let selected = match item_obj.get("wanted") {
                     None | Some(Value::Null) => true,
                     Some(v) => json::i64(v)? != 0,
                 };
+                let index = index as u32;
                 if selected {
-                    file_indices.push(index as u32);
+                    file_indices.push(index);
                 }
+                files.push(TorrentFileEntry {
+                    index,
+                    path,
+                    size,
+                    selected,
+                });
             }
         }
         Some(_) => return Err(CoreError::INVALID_RESPONSE),
     }
-    if file_indices.is_empty() {
-        if file_count == 0 {
+    let resolved_count = if file_count == 0 {
+        if files.is_empty() {
             return Err(CoreError::INVALID_RESPONSE);
         }
-        file_indices = (0..file_count).collect();
+        files.len() as u32
+    } else {
+        file_count
+    };
+    if files.is_empty() {
+        files = (0..resolved_count)
+            .map(|index| TorrentFileEntry {
+                index,
+                path: format!("文件 {}", index + 1),
+                size: 0,
+                selected: true,
+            })
+            .collect();
+        file_indices = (0..resolved_count).collect();
+    } else if file_indices.is_empty() {
+        // 列表存在但全部默认不选时，仍允许用户在 UI 勾选；默认勾选为空由前端/build_wanted 拦截。
+        file_indices = Vec::new();
     }
     Ok(TorrentInfo {
         info_hash,
         torrent_name,
-        file_count: if file_count == 0 {
-            file_indices.len() as u32
-        } else {
-            file_count
-        },
+        file_count: resolved_count,
         file_size,
         file_indices,
+        files,
     })
 }
 
@@ -475,10 +594,7 @@ fn normalize_info_hash(value: &str) -> Result<String, CoreError> {
     if trimmed.is_empty() || trimmed.len() > 128 {
         return Err(CoreError::INVALID_QUERY);
     }
-    if !trimmed
-        .bytes()
-        .all(|byte| byte.is_ascii_hexdigit())
-    {
+    if !trimmed.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(CoreError::INVALID_QUERY);
     }
     Ok(trimmed.to_ascii_lowercase())
@@ -489,8 +605,11 @@ fn parse_task_page(value: &Value, requested_page: u32) -> Result<OfflineTaskPage
     let object = json::object(&data)?;
 
     let page = json::u64(object.get("page").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
-    let page_count =
-        json::u64(object.get("page_count").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
+    let page_count = json::u64(
+        object
+            .get("page_count")
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    )? as u32;
     let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
     if page != requested_page {
         return Err(CoreError::INVALID_RESPONSE);
@@ -520,8 +639,8 @@ fn parse_task_page(value: &Value, requested_page: u32) -> Result<OfflineTaskPage
 
 fn parse_task(value: &Value) -> Result<OfflineTask, CoreError> {
     let object = json::object(value)?;
-    let info_hash = optional_info_hash(object.get("info_hash"))?
-        .ok_or(CoreError::INVALID_RESPONSE)?;
+    let info_hash =
+        optional_info_hash(object.get("info_hash"))?.ok_or(CoreError::INVALID_RESPONSE)?;
     let name = match object.get("name") {
         Some(Value::String(text)) => text.clone(),
         Some(Value::Null) | None => String::new(),
@@ -639,11 +758,7 @@ fn parse_add_urls(value: &Value, submitted: &[String]) -> Result<AddOfflineUrlsR
         let state = json::flag(object.get("state"))?;
         let info_hash = optional_info_hash(object.get("info_hash"))?;
         outcomes.push(AddOfflineUrlOutcome {
-            url: if url.is_empty() {
-                String::new()
-            } else {
-                url
-            },
+            url: if url.is_empty() { String::new() } else { url },
             ok: state && info_hash.is_some(),
             info_hash,
         });
@@ -712,7 +827,10 @@ mod tests {
             "abcdef1234567890abcdef1234567890abcdef12"
         );
         assert!((page.tasks[0].percent_done - 42.5).abs() < f64::EPSILON);
-        assert_eq!(page.tasks[1].file_id.as_deref(), Some("12345678901234567890"));
+        assert_eq!(
+            page.tasks[1].file_id.as_deref(),
+            Some("12345678901234567890")
+        );
         assert_eq!(page.tasks[1].size, 2048);
     }
 
@@ -770,10 +888,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_url_batch() {
-        assert_eq!(
-            normalize_urls(&[]).unwrap_err(),
-            CoreError::INVALID_QUERY
-        );
+        assert_eq!(normalize_urls(&[]).unwrap_err(), CoreError::INVALID_QUERY);
         assert_eq!(
             normalize_urls(&[String::new(), "  ".to_string()]).unwrap_err(),
             CoreError::INVALID_QUERY
@@ -808,6 +923,11 @@ mod tests {
         assert_eq!(info.file_count, 2);
         assert_eq!(info.file_size, 4096);
         assert_eq!(info.file_indices, vec![0]);
+        assert_eq!(info.files.len(), 2);
+        assert_eq!(info.files[0].path, "a.bin");
+        assert!(info.files[0].selected);
+        assert_eq!(info.files[1].path, "b.bin");
+        assert!(!info.files[1].selected);
         assert_eq!(build_wanted(None, &info).unwrap(), "0");
         assert_eq!(build_wanted(Some(&[0, 1]), &info).unwrap(), "0,1");
         assert_eq!(
@@ -830,6 +950,8 @@ mod tests {
         });
         let info = parse_torrent_info(&value).unwrap();
         assert_eq!(info.file_indices, vec![0, 1, 2]);
+        assert_eq!(info.files.len(), 3);
+        assert_eq!(info.files[0].path, "文件 1");
         assert_eq!(build_wanted(None, &info).unwrap(), "0,1,2");
     }
 }

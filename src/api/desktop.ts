@@ -430,6 +430,27 @@ export interface AddOfflineBtResult {
   fileSize: number
 }
 
+export interface TorrentFileEntry {
+  index: number
+  path: string
+  size: number
+  selected: boolean
+}
+
+export interface TorrentPreview {
+  infoHash: string
+  torrentName: string
+  fileCount: number
+  fileSize: number
+  files: TorrentFileEntry[]
+}
+
+export interface PreviewOfflineTorrentLocalResult {
+  sessionId: string
+  path: string
+  preview: TorrentPreview
+}
+
 export interface AddOfflineTorrentLocalOutcome {
   path: string
   ok: boolean
@@ -451,11 +472,17 @@ export function addOfflineBt(
   })
 }
 
-export function addOfflineTorrentLocal(
+export function previewOfflineBt(torrentFileId: string): Promise<TorrentPreview> {
+  return invoke<TorrentPreview>('preview_offline_bt', {
+    request: { torrentFileId }
+  })
+}
+
+export function previewOfflineTorrentLocal(
   localPath: string,
   wpPathId?: string
-): Promise<AddOfflineTorrentLocalOutcome> {
-  return invoke<AddOfflineTorrentLocalOutcome>('add_offline_torrent_local', {
+): Promise<PreviewOfflineTorrentLocalResult> {
+  return invoke<PreviewOfflineTorrentLocalResult>('preview_offline_torrent_local', {
     request: {
       localPath,
       wpPathId: wpPathId ?? null
@@ -463,9 +490,39 @@ export function addOfflineTorrentLocal(
   })
 }
 
+export function confirmOfflineTorrentLocal(
+  sessionId: string,
+  wanted?: number[]
+): Promise<AddOfflineTorrentLocalOutcome> {
+  return invoke<AddOfflineTorrentLocalOutcome>('confirm_offline_torrent_local', {
+    request: {
+      sessionId,
+      wanted: wanted ?? null
+    }
+  })
+}
+
+export function cancelOfflineTorrentPreview(): Promise<void> {
+  return invoke<void>('cancel_offline_torrent_preview')
+}
+
+export function addOfflineTorrentLocal(
+  localPath: string,
+  wpPathId?: string,
+  wanted?: number[]
+): Promise<AddOfflineTorrentLocalOutcome> {
+  return invoke<AddOfflineTorrentLocalOutcome>('add_offline_torrent_local', {
+    request: {
+      localPath,
+      wpPathId: wpPathId ?? null,
+      wanted: wanted ?? null
+    }
+  })
+}
+
 export function pickTorrentFiles(): Promise<string[] | null> {
   return openDialog({
-    multiple: true,
+    multiple: false,
     directory: false,
     title: '选择种子文件',
     filters: [{ name: 'Torrent', extensions: ['torrent'] }]
@@ -473,6 +530,17 @@ export function pickTorrentFiles(): Promise<string[] | null> {
     if (result === null) return null
     return Array.isArray(result) ? result : [result]
   })
+}
+
+export interface ExpandLocalPathsResult {
+  paths: string[]
+  truncated: boolean
+  scannedDirs: number
+  skipped: number
+}
+
+export function expandUploadPaths(paths: string[]): Promise<ExpandLocalPathsResult> {
+  return invoke<ExpandLocalPathsResult>('upload_expand_paths', { paths })
 }
 
 export type UploadStatus = 'queued' | 'hashing' | 'uploading' | 'completed' | 'cancelled' | 'failed'

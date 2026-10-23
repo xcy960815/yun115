@@ -1,7 +1,7 @@
 use tauri::{
+    AppHandle, Manager,
     menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager,
 };
 
 use crate::AppCore;
@@ -31,10 +31,10 @@ pub fn create_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 /// 按当前设置刷新托盘菜单勾选状态。
 pub fn update_tray_menu(app: &AppHandle) {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        if let Ok(menu) = create_tray_menu(app) {
-            let _ = tray.set_menu(Some(menu));
-        }
+    if let Some(tray) = app.tray_by_id(TRAY_ID)
+        && let Ok(menu) = create_tray_menu(app)
+    {
+        let _ = tray.set_menu(Some(menu));
     }
 }
 

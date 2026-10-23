@@ -451,10 +451,8 @@ impl AuthManager {
             .pending
             .as_ref()
             .is_some_and(|pending| pending.id == login_id);
-        if should_clear {
-            if let Some(pending) = state.pending.take() {
-                let _ = pending.cancel.send(true);
-            }
+        if should_clear && let Some(pending) = state.pending.take() {
+            let _ = pending.cancel.send(true);
         }
     }
 

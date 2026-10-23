@@ -756,7 +756,11 @@ pub async fn restore_recycle(
     let ids = validate_id_batch(tids)?;
     let joined = ids.join(",");
     let response = http
-        .post_form_authorized(RECYCLE_REVERT_URL, &[("tid", joined.as_str())], access_token)
+        .post_form_authorized(
+            RECYCLE_REVERT_URL,
+            &[("tid", joined.as_str())],
+            access_token,
+        )
         .await?;
     parse_recycle_revert(&response, &ids)
 }
@@ -769,16 +773,17 @@ pub async fn purge_recycle(
     let ids = validate_id_batch(tids)?;
     let joined = ids.join(",");
     let response = http
-        .post_form_authorized(RECYCLE_DELETE_URL, &[("tid", joined.as_str())], access_token)
+        .post_form_authorized(
+            RECYCLE_DELETE_URL,
+            &[("tid", joined.as_str())],
+            access_token,
+        )
         .await?;
     parse_batch_mutation(&response, &ids)
 }
 
 /// 官方 `/open/rb/del` 在不传 `tid` 时清空回收站（蓝图与语雀开放文档一致；未实测）。
-pub async fn empty_recycle(
-    http: &HttpClient,
-    access_token: &str,
-) -> Result<(), CoreError> {
+pub async fn empty_recycle(http: &HttpClient, access_token: &str) -> Result<(), CoreError> {
     let response = http
         .post_form_authorized(RECYCLE_DELETE_URL, &[], access_token)
         .await?;
@@ -826,8 +831,7 @@ fn parse_created_folder(value: &Value) -> Result<CreatedFolder, CoreError> {
     let object = json::object(&data)?;
     Ok(CreatedFolder {
         id: json::id(object.get("file_id").ok_or(CoreError::INVALID_RESPONSE)?)?,
-        name: json::string(object.get("file_name").ok_or(CoreError::INVALID_RESPONSE)?)?
-            .to_owned(),
+        name: json::string(object.get("file_name").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned(),
     })
 }
 
@@ -842,7 +846,10 @@ fn parse_updated_file(value: &Value) -> Result<UpdatedFile, CoreError> {
     Ok(UpdatedFile { name, starred })
 }
 
-fn parse_batch_mutation(value: &Value, requested: &[String]) -> Result<BatchMutationResult, CoreError> {
+fn parse_batch_mutation(
+    value: &Value,
+    requested: &[String],
+) -> Result<BatchMutationResult, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     match data {
         Value::Array(items) if items.is_empty() => Ok(BatchMutationResult {
@@ -922,7 +929,10 @@ fn itemized_from_success_ids(requested: &[String], succeeded: &[String]) -> Batc
     }
 }
 
-fn parse_recycle_revert(value: &Value, requested: &[String]) -> Result<BatchMutationResult, CoreError> {
+fn parse_recycle_revert(
+    value: &Value,
+    requested: &[String],
+) -> Result<BatchMutationResult, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = match data {
         Value::Object(object) => object,
@@ -987,10 +997,7 @@ fn parse_recycle_page(value: &Value, query: &RecycleQuery) -> Result<RecyclePage
     let limit = json::u64(object.get("limit").ok_or(CoreError::INVALID_RESPONSE)?)?;
     let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
     let password_protected = json::flag(object.get("rb_pass"))?;
-    if offset != query.offset
-        || limit == 0
-        || limit > u64::from(MAX_RECYCLE_PAGE_SIZE)
-    {
+    if offset != query.offset || limit == 0 || limit > u64::from(MAX_RECYCLE_PAGE_SIZE) {
         return Err(CoreError::INVALID_RESPONSE);
     }
 
@@ -1004,7 +1011,12 @@ fn parse_recycle_page(value: &Value, query: &RecycleQuery) -> Result<RecyclePage
         }
         items.push(parse_recycle_item(key, entry)?);
     }
-    items.sort_by(|left, right| right.deleted_at.cmp(&left.deleted_at).then(left.id.cmp(&right.id)));
+    items.sort_by(|left, right| {
+        right
+            .deleted_at
+            .cmp(&left.deleted_at)
+            .then(left.id.cmp(&right.id))
+    });
     if items.len() as u64 > limit || offset.saturating_add(items.len() as u64) > count {
         return Err(CoreError::INVALID_RESPONSE);
     }
@@ -1058,7 +1070,6 @@ fn parse_recycle_item(key: &str, value: &Value) -> Result<RecycleItem, CoreError
         status,
     })
 }
-
 
 fn is_id(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
@@ -1453,7 +1464,10 @@ mod tests {
         assert_eq!(validate_name(""), Err(CoreError::INVALID_NAME));
         assert_eq!(validate_name("a/b"), Err(CoreError::INVALID_NAME));
         assert_eq!(validate_name("a\\b"), Err(CoreError::INVALID_NAME));
-        assert_eq!(validate_name(&"a".repeat(256)), Err(CoreError::INVALID_NAME));
+        assert_eq!(
+            validate_name(&"a".repeat(256)),
+            Err(CoreError::INVALID_NAME)
+        );
         assert_eq!(validate_id_batch(&[]), Err(CoreError::INVALID_QUERY));
         assert_eq!(
             validate_id_batch(&(0..1151).map(|n| n.to_string()).collect::<Vec<_>>()),
@@ -1487,33 +1501,27 @@ mod tests {
     #[test]
     fn parses_batch_mutation_itemized_and_unverified() {
         let requested = vec!["11".to_owned(), "22".to_owned(), "33".to_owned()];
-        let result = parse_batch_mutation(
-            &json!({"state": true, "data": ["11", "33"]}),
-            &requested,
-        )
-        .unwrap();
+        let result =
+            parse_batch_mutation(&json!({"state": true, "data": ["11", "33"]}), &requested)
+                .unwrap();
         assert!(result.itemized);
         assert!(result.outcomes[0].ok);
         assert!(!result.outcomes[1].ok);
-        assert_eq!(
-            result.outcomes[1].error,
-            Some(CoreError::UPSTREAM_REJECTED)
-        );
+        assert_eq!(result.outcomes[1].error, Some(CoreError::UPSTREAM_REJECTED));
         assert!(result.outcomes[2].ok);
 
-        let unverified = parse_batch_mutation(
-            &json!({"state": true, "data": []}),
-            &requested,
-        )
-        .unwrap();
+        let unverified =
+            parse_batch_mutation(&json!({"state": true, "data": []}), &requested).unwrap();
         assert!(!unverified.itemized);
-        assert!(unverified.outcomes.iter().all(|item| !item.ok && item.error.is_none()));
+        assert!(
+            unverified
+                .outcomes
+                .iter()
+                .all(|item| !item.ok && item.error.is_none())
+        );
 
-        let null_data = parse_batch_mutation(
-            &json!({"state": true, "data": null}),
-            &requested,
-        )
-        .unwrap();
+        let null_data =
+            parse_batch_mutation(&json!({"state": true, "data": null}), &requested).unwrap();
         assert!(!null_data.itemized);
     }
 
@@ -1619,10 +1627,7 @@ mod tests {
         assert!(result.itemized);
         assert!(result.outcomes[0].ok);
         assert!(!result.outcomes[1].ok);
-        assert_eq!(
-            result.outcomes[1].error,
-            Some(CoreError::UPSTREAM_REJECTED)
-        );
+        assert_eq!(result.outcomes[1].error, Some(CoreError::UPSTREAM_REJECTED));
         let serialized = serde_json::to_value(&result).unwrap();
         assert!(!serialized.to_string().contains("secret"));
     }

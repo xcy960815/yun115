@@ -1,11 +1,13 @@
 use crate::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
     AddOfflineTorrentLocalRequest, AddOfflineUrlsRequest, AddOfflineUrlsResult, AppCore,
-    BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage, CoreError,
-    CreatedFolder, DeleteOfflineTaskRequest, DownloadManager, DownloadTaskView, FileDetail,
-    FilesQuery, FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag,
-    OfflineListQuery, OfflineQuota, OfflineTaskPage, RecyclePage, RecycleQuery, SearchQuery,
-    UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView, UserInfo,
+    BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage,
+    ConfirmOfflineTorrentLocalRequest, CoreError, CreatedFolder, DeleteOfflineTaskRequest,
+    DownloadManager, DownloadTaskView, ExpandLocalPathsResult, FileDetail, FilesQuery,
+    FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag, OfflineListQuery,
+    OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
+    PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery, SearchQuery, TorrentPreview,
+    UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView, UserInfo, expand_local_paths,
 };
 use serde::Serialize;
 use tauri::State;
@@ -325,11 +327,46 @@ pub async fn add_offline_bt(
 }
 
 #[tauri::command]
+pub async fn preview_offline_bt(
+    core: State<'_, AppCore>,
+    request: PreviewOfflineBtRequest,
+) -> Result<TorrentPreview, CommandError> {
+    Ok(core.preview_offline_bt(&request).await?)
+}
+
+#[tauri::command]
+pub async fn preview_offline_torrent_local(
+    core: State<'_, AppCore>,
+    request: PreviewOfflineTorrentLocalRequest,
+) -> Result<PreviewOfflineTorrentLocalResult, CommandError> {
+    Ok(core.preview_offline_torrent_local(&request).await?)
+}
+
+#[tauri::command]
+pub async fn confirm_offline_torrent_local(
+    core: State<'_, AppCore>,
+    request: ConfirmOfflineTorrentLocalRequest,
+) -> Result<AddOfflineTorrentLocalOutcome, CommandError> {
+    Ok(core.confirm_offline_torrent_local(&request).await?)
+}
+
+#[tauri::command]
+pub fn cancel_offline_torrent_preview(core: State<'_, AppCore>) -> Result<(), CommandError> {
+    core.cancel_offline_torrent_preview();
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn add_offline_torrent_local(
     core: State<'_, AppCore>,
     request: AddOfflineTorrentLocalRequest,
 ) -> Result<AddOfflineTorrentLocalOutcome, CommandError> {
     Ok(core.add_offline_torrent_local(&request).await?)
+}
+
+#[tauri::command]
+pub fn upload_expand_paths(paths: Vec<String>) -> Result<ExpandLocalPathsResult, CommandError> {
+    Ok(expand_local_paths(paths)?)
 }
 
 #[tauri::command]

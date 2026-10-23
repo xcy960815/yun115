@@ -16,17 +16,29 @@ use crate::http::HttpClient;
 use crate::offline::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
     AddOfflineTorrentLocalRequest, AddOfflineUrlsRequest, AddOfflineUrlsResult,
-    DeleteOfflineTaskRequest, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTaskPage,
+    ConfirmOfflineTorrentLocalRequest, DeleteOfflineTaskRequest, OfflineClearFlag,
+    OfflineListQuery, OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest,
+    PreviewOfflineTorrentLocalRequest, PreviewOfflineTorrentLocalResult, TorrentPreview,
     add_offline_bt, add_offline_bt_with_pick, add_offline_urls, clear_offline_tasks,
-    delete_offline_task, get_offline_quota, list_offline_tasks,
+    delete_offline_task, get_offline_quota, list_offline_tasks, preview_offline_bt,
+    preview_offline_bt_with_pick,
 };
+use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
 use crate::upload::stage_local_file;
 use crate::user::{UserInfo, get_user_info};
-use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
+use uuid::Uuid;
 
 struct SettingsState {
     value: Settings,
     error: Option<CoreError>,
+}
+
+/// 本地种子预览后暂存的 BT 凭证；仅存于内存，不进入 IPC。
+struct PendingLocalTorrent {
+    pick_code: String,
+    sha1_hex: String,
+    wp_path_id: String,
+    local_path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,6 +58,7 @@ pub struct AppCore {
     http: HttpClient,
     auth: Arc<AuthManager>,
     download_limits: DownloadLimits,
+    pending_local_torrent: Mutex<Option<(String, PendingLocalTorrent)>>,
 }
 
 impl AppCore {
@@ -65,6 +78,7 @@ impl AppCore {
             http,
             auth,
             download_limits,
+            pending_local_torrent: Mutex::new(None),
         })
     }
 
@@ -217,7 +231,6 @@ impl AppCore {
         }
     }
 
-
     pub async fn create_folder(
         &self,
         parent_id: &str,
@@ -234,11 +247,7 @@ impl AppCore {
         }
     }
 
-    pub async fn rename_file(
-        &self,
-        file_id: &str,
-        name: &str,
-    ) -> Result<UpdatedFile, CoreError> {
+    pub async fn rename_file(&self, file_id: &str, name: &str) -> Result<UpdatedFile, CoreError> {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match rename_file(&self.http, &access_token, file_id, name).await {
@@ -250,11 +259,7 @@ impl AppCore {
         }
     }
 
-    pub async fn set_star(
-        &self,
-        file_id: &str,
-        starred: bool,
-    ) -> Result<UpdatedFile, CoreError> {
+    pub async fn set_star(&self, file_id: &str, starred: bool) -> Result<UpdatedFile, CoreError> {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match set_star(&self.http, &access_token, file_id, starred).await {
@@ -335,10 +340,7 @@ impl AppCore {
         }
     }
 
-    pub async fn restore_recycle(
-        &self,
-        tids: &[String],
-    ) -> Result<BatchMutationResult, CoreError> {
+    pub async fn restore_recycle(&self, tids: &[String]) -> Result<BatchMutationResult, CoreError> {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match restore_recycle(&self.http, &access_token, tids).await {
@@ -350,10 +352,7 @@ impl AppCore {
         }
     }
 
-    pub async fn purge_recycle(
-        &self,
-        tids: &[String],
-    ) -> Result<BatchMutationResult, CoreError> {
+    pub async fn purge_recycle(&self, tids: &[String]) -> Result<BatchMutationResult, CoreError> {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match purge_recycle(&self.http, &access_token, tids).await {
@@ -376,7 +375,6 @@ impl AppCore {
             result => result,
         }
     }
-
 
     pub async fn list_offline_tasks(
         &self,
@@ -435,10 +433,7 @@ impl AppCore {
         }
     }
 
-    pub async fn clear_offline_tasks(
-        &self,
-        flag: OfflineClearFlag,
-    ) -> Result<(), CoreError> {
+    pub async fn clear_offline_tasks(&self, flag: OfflineClearFlag) -> Result<(), CoreError> {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match clear_offline_tasks(&self.http, &access_token, flag).await {
@@ -463,6 +458,152 @@ impl AppCore {
             }
             result => result,
         }
+    }
+
+    pub async fn preview_offline_bt(
+        &self,
+        request: &PreviewOfflineBtRequest,
+    ) -> Result<TorrentPreview, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match preview_offline_bt(&self.http, &access_token, request).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn preview_offline_torrent_local(
+        &self,
+        request: &PreviewOfflineTorrentLocalRequest,
+    ) -> Result<PreviewOfflineTorrentLocalResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        let path = request.local_path.trim();
+        if path.is_empty() || path.contains('\0') {
+            return Err(CoreError::UPLOAD_PATH_INVALID);
+        }
+        let path_buf = std::path::PathBuf::from(path);
+        let is_torrent = path_buf
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("torrent"))
+            .unwrap_or(false);
+        if !is_torrent {
+            return Err(CoreError::INVALID_QUERY);
+        }
+        let wp_path_id = match request.wp_path_id.as_deref() {
+            None | Some("") => "0",
+            Some(id) => id,
+        };
+        let staged = match stage_local_file(&self.http, &access_token, &path_buf, wp_path_id).await
+        {
+            Ok(staged) => staged,
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        let preview = match preview_offline_bt_with_pick(
+            &self.http,
+            &access_token,
+            &staged.pick_code,
+            &staged.sha1_hex,
+        )
+        .await
+        {
+            Ok(preview) => preview,
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        let session_id = Uuid::new_v4().to_string();
+        {
+            let mut pending = self
+                .pending_local_torrent
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            *pending = Some((
+                session_id.clone(),
+                PendingLocalTorrent {
+                    pick_code: staged.pick_code,
+                    sha1_hex: staged.sha1_hex,
+                    wp_path_id: wp_path_id.to_owned(),
+                    local_path: path.to_owned(),
+                },
+            ));
+        }
+        Ok(PreviewOfflineTorrentLocalResult {
+            session_id,
+            path: path.to_owned(),
+            preview,
+        })
+    }
+
+    pub async fn confirm_offline_torrent_local(
+        &self,
+        request: &ConfirmOfflineTorrentLocalRequest,
+    ) -> Result<AddOfflineTorrentLocalOutcome, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        let session_id = request.session_id.trim();
+        if session_id.is_empty() {
+            return Err(CoreError::INVALID_QUERY);
+        }
+        let pending = {
+            let mut guard = self
+                .pending_local_torrent
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            match guard.as_ref() {
+                Some((id, _)) if id == session_id => guard.take(),
+                _ => None,
+            }
+        };
+        let Some((id, staged)) = pending else {
+            return Err(CoreError::INVALID_QUERY);
+        };
+        let _ = id;
+        match add_offline_bt_with_pick(
+            &self.http,
+            &access_token,
+            &staged.pick_code,
+            &staged.sha1_hex,
+            &staged.wp_path_id,
+            request.wanted.as_deref(),
+        )
+        .await
+        {
+            Ok(result) => Ok(AddOfflineTorrentLocalOutcome {
+                path: staged.local_path,
+                ok: true,
+                result: Some(result),
+                error: None,
+            }),
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            Err(error) => Ok(AddOfflineTorrentLocalOutcome {
+                path: staged.local_path,
+                ok: false,
+                result: None,
+                error: Some(error),
+            }),
+        }
+    }
+
+    pub fn cancel_offline_torrent_preview(&self) {
+        let mut guard = self
+            .pending_local_torrent
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = None;
     }
 
     pub async fn add_offline_torrent_local(
@@ -520,7 +661,7 @@ impl AppCore {
             &staged.pick_code,
             &staged.sha1_hex,
             wp_path_id,
-            None,
+            request.wanted.as_deref(),
         )
         .await
         {

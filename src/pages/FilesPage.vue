@@ -6,6 +6,7 @@ import {
   createFolder,
   deleteFiles,
   enqueueUploads,
+  expandUploadPaths,
   getFileDetail,
   listFiles,
   moveFiles,
@@ -628,7 +629,20 @@ async function enqueueLocalPaths(paths: string[]) {
   uploadStartError.value = null
   uploadRunning.value = true
   try {
-    const outcomes = await enqueueUploads(folderId.value, paths)
+    const expanded = await expandUploadPaths(paths)
+    if (expanded.paths.length === 0) {
+      batchNotice.value = {
+        added: 0,
+        failures: [],
+        truncated: expanded.truncated,
+        note:
+          expanded.skipped > 0
+            ? `未找到可上传的普通文件（已跳过 ${expanded.skipped} 项）。文件夹会递归展开，符号链接会被跳过。`
+            : '未找到可上传的普通文件。'
+      }
+      return
+    }
+    const outcomes = await enqueueUploads(folderId.value, expanded.paths)
     let added = 0
     const failures: BatchFailure[] = []
     for (const outcome of outcomes) {
@@ -643,16 +657,24 @@ async function enqueueLocalPaths(paths: string[]) {
         })
       }
     }
+    const notes: string[] = []
+    if (added > 0) {
+      notes.push(`已加入 ${added} 个上传任务，可在「传输」查看进度。`)
+    }
+    if (expanded.scannedDirs > 0) {
+      notes.push(`已展开 ${expanded.scannedDirs} 个文件夹（上传到当前目录，不保留子目录结构）。`)
+    }
+    if (expanded.truncated) {
+      notes.push('文件较多，本次最多加入 100 个，其余请分批拖放。')
+    }
+    if (expanded.skipped > 0) {
+      notes.push(`已跳过 ${expanded.skipped} 项（符号链接或不可读）。`)
+    }
     batchNotice.value = {
       added,
       failures,
-      truncated: false,
-      note:
-        added > 0
-          ? `已加入 ${added} 个上传任务，可在「传输」查看进度。文件夹拖放未展开，仅已识别的普通文件会入队。`
-          : failures.length > 0
-            ? '未能加入上传队列（文件夹拖放不支持，请只拖入文件）。'
-            : null
+      truncated: expanded.truncated,
+      note: notes.length > 0 ? notes.join(' ') : null
     }
     if (added > 0) {
       // 秒传可能瞬间完成；短暂后刷新当前目录。
@@ -715,7 +737,7 @@ function typeLabel(file: CloudFile) {
 <template>
   <main class="browser-view" :class="{ 'is-drop-target': dropActive }">
     <div v-if="dropActive" class="drop-overlay" aria-live="polite">
-      松开以上传到当前目录（仅文件；不支持整夹）
+      松开以上传到当前目录（文件夹将递归展开为文件）
     </div>
     <PreviewBanner />
 

@@ -6,13 +6,13 @@ mod download;
 mod error;
 pub mod files;
 mod http;
-mod offline;
-mod upload;
 mod json;
 pub mod keychain;
+mod offline;
 mod plan;
 mod storage;
 mod tray;
+mod upload;
 mod user;
 
 pub use app::{AppCore, AppSnapshot};
@@ -27,15 +27,18 @@ pub use files::{
     FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage, RecycleQuery, SearchQuery,
     UpdatedFile,
 };
-pub use plan::{FolderDownloadPlan, FolderPlanFile};
 pub use offline::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
     AddOfflineTorrentLocalRequest, AddOfflineUrlOutcome, AddOfflineUrlsRequest,
-    AddOfflineUrlsResult, DeleteOfflineTaskRequest, OfflineClearFlag, OfflineListQuery,
-    OfflineQuota, OfflineTask, OfflineTaskPage,
+    AddOfflineUrlsResult, ConfirmOfflineTorrentLocalRequest, DeleteOfflineTaskRequest,
+    OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask, OfflineTaskPage,
+    PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest, PreviewOfflineTorrentLocalResult,
+    TorrentFileEntry, TorrentPreview,
 };
+pub use plan::{FolderDownloadPlan, FolderPlanFile};
 pub use upload::{
-    StagedCloudFile, UploadEnqueueOutcome, UploadManager, UploadStatus, UploadTaskView,
+    ExpandLocalPathsResult, StagedCloudFile, UploadEnqueueOutcome, UploadManager, UploadStatus,
+    UploadTaskView, expand_local_paths,
 };
 pub use user::UserInfo;
 
@@ -134,7 +137,12 @@ pub fn run() {
             commands::delete_offline_task,
             commands::clear_offline_tasks,
             commands::add_offline_bt,
+            commands::preview_offline_bt,
+            commands::preview_offline_torrent_local,
+            commands::confirm_offline_torrent_local,
+            commands::cancel_offline_torrent_preview,
             commands::add_offline_torrent_local,
+            commands::upload_expand_paths,
             commands::upload_enqueue,
             commands::upload_snapshot,
             commands::upload_cancel,

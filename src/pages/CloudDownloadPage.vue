@@ -2,13 +2,16 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
-  addOfflineTorrentLocal,
   addOfflineUrls,
+  cancelOfflineTorrentPreview,
   clearOfflineTasks,
+  confirmOfflineTorrentLocal,
   deleteOfflineTask,
   fetchOfflineQuota,
   listOfflineTasks,
   pickTorrentFiles,
+  previewOfflineBt,
+  previewOfflineTorrentLocal,
   toDesktopError,
   type AddOfflineBtResult,
   type AddOfflineTorrentLocalOutcome,
@@ -16,7 +19,8 @@ import {
   type DesktopError,
   type OfflineClearFlag,
   type OfflineQuota,
-  type OfflineTask
+  type OfflineTask,
+  type TorrentPreview
 } from '../api/desktop'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useConfirm } from '../composables/useConfirm'
@@ -48,6 +52,14 @@ const torrentFileId = ref('')
 const btResult = ref<AddOfflineBtResult | null>(null)
 const torrentLocalOutcomes = ref<AddOfflineTorrentLocalOutcome[] | null>(null)
 
+type TorrentPreviewSource =
+  { kind: 'cloud'; torrentFileId: string } | { kind: 'local'; sessionId: string; path: string }
+
+const torrentPreview = ref<TorrentPreview | null>(null)
+const torrentPreviewSource = ref<TorrentPreviewSource | null>(null)
+const torrentWanted = ref<Set<number>>(new Set())
+const previewingTorrent = ref(false)
+
 const selectedHashes = ref<Set<string>>(new Set())
 
 const selectedTasks = computed(() =>
@@ -68,6 +80,20 @@ const quotaLabel = computed(() => {
 })
 
 const previewLayout = computed(() => previewMode.value && !authenticated.value)
+
+const torrentWantedCount = computed(() => torrentWanted.value.size)
+const torrentAllSelected = computed(() => {
+  const files = torrentPreview.value?.files ?? []
+  return files.length > 0 && files.every((file) => torrentWanted.value.has(file.index))
+})
+const torrentWantedSize = computed(() => {
+  const files = torrentPreview.value?.files ?? []
+  let total = 0
+  for (const file of files) {
+    if (torrentWanted.value.has(file.index)) total += file.size
+  }
+  return total
+})
 
 onMounted(() => {
   if (authenticated.value) {
@@ -185,7 +211,48 @@ async function submitUrls() {
   }
 }
 
-async function submitBtFromCloud() {
+function applyTorrentPreview(preview: TorrentPreview, source: TorrentPreviewSource) {
+  torrentPreview.value = preview
+  torrentPreviewSource.value = source
+  const next = new Set<number>()
+  for (const file of preview.files) {
+    if (file.selected) next.add(file.index)
+  }
+  // 若接口默认全不选，则预勾选全部，便于一键添加。
+  if (next.size === 0) {
+    for (const file of preview.files) next.add(file.index)
+  }
+  torrentWanted.value = next
+}
+
+async function clearTorrentPreview() {
+  const source = torrentPreviewSource.value
+  torrentPreview.value = null
+  torrentPreviewSource.value = null
+  torrentWanted.value = new Set()
+  if (source?.kind === 'local') {
+    try {
+      await cancelOfflineTorrentPreview()
+    } catch {
+      // 取消预览失败不影响主流程
+    }
+  }
+}
+
+function toggleTorrentFile(index: number) {
+  const next = new Set(torrentWanted.value)
+  if (next.has(index)) next.delete(index)
+  else next.add(index)
+  torrentWanted.value = next
+}
+
+function toggleTorrentSelectAll() {
+  const files = torrentPreview.value?.files ?? []
+  if (torrentAllSelected.value) torrentWanted.value = new Set()
+  else torrentWanted.value = new Set(files.map((file) => file.index))
+}
+
+async function previewBtFromCloud() {
   const gate = liveAccessError()
   if (gate) {
     writeError.value = gate
@@ -196,27 +263,68 @@ async function submitBtFromCloud() {
     writeError.value = { code: 'INVALID_QUERY', message: '请填写网盘中的种子文件 ID' }
     return
   }
-  writing.value = true
+  previewingTorrent.value = true
   writeError.value = null
   btResult.value = null
   torrentLocalOutcomes.value = null
+  await clearTorrentPreview()
   try {
-    btResult.value = await addOfflineBt(fileId, wpPathId.value.trim() || '0')
-    torrentFileId.value = ''
-    await refreshAll()
+    const preview = await previewOfflineBt(fileId)
+    applyTorrentPreview(preview, { kind: 'cloud', torrentFileId: fileId })
   } catch (error) {
     const normalized = toDesktopError(error)
     writeError.value = normalized
     await handleAuthError(normalized)
   } finally {
-    writing.value = false
+    previewingTorrent.value = false
   }
 }
 
-async function submitBtFromLocal() {
+async function previewBtFromLocal() {
   const gate = liveAccessError()
   if (gate) {
     writeError.value = gate
+    return
+  }
+  previewingTorrent.value = true
+  writeError.value = null
+  btResult.value = null
+  torrentLocalOutcomes.value = null
+  await clearTorrentPreview()
+  try {
+    const paths = await pickTorrentFiles()
+    const localPath = paths?.[0]
+    if (!localPath) return
+    const result = await previewOfflineTorrentLocal(localPath, wpPathId.value.trim() || '0')
+    applyTorrentPreview(result.preview, {
+      kind: 'local',
+      sessionId: result.sessionId,
+      path: result.path
+    })
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    writeError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    previewingTorrent.value = false
+  }
+}
+
+async function confirmTorrentAdd() {
+  const gate = liveAccessError()
+  if (gate) {
+    writeError.value = gate
+    return
+  }
+  const preview = torrentPreview.value
+  const source = torrentPreviewSource.value
+  if (!preview || !source) {
+    writeError.value = { code: 'INVALID_QUERY', message: '请先解析种子文件列表' }
+    return
+  }
+  const wanted = Array.from(torrentWanted.value).sort((a, b) => a - b)
+  if (wanted.length === 0) {
+    writeError.value = { code: 'INVALID_QUERY', message: '请至少勾选一个文件' }
     return
   }
   writing.value = true
@@ -224,17 +332,28 @@ async function submitBtFromLocal() {
   btResult.value = null
   torrentLocalOutcomes.value = null
   try {
-    const paths = await pickTorrentFiles()
-    if (!paths || paths.length === 0) return
-    const outcomes: AddOfflineTorrentLocalOutcome[] = []
-    let succeeded = 0
-    for (const path of paths) {
-      const outcome = await addOfflineTorrentLocal(path, wpPathId.value.trim() || '0')
-      outcomes.push(outcome)
-      if (outcome.ok) succeeded += 1
+    if (source.kind === 'cloud') {
+      btResult.value = await addOfflineBt(
+        source.torrentFileId,
+        wpPathId.value.trim() || '0',
+        wanted
+      )
+      torrentFileId.value = ''
+      await clearTorrentPreview()
+      await refreshAll()
+    } else {
+      const outcome = await confirmOfflineTorrentLocal(source.sessionId, wanted)
+      torrentLocalOutcomes.value = [outcome]
+      torrentPreviewSource.value = null
+      torrentPreview.value = null
+      torrentWanted.value = new Set()
+      if (outcome.ok) {
+        btResult.value = outcome.result
+        await refreshAll()
+      } else if (outcome.error) {
+        writeError.value = outcome.error
+      }
     }
-    torrentLocalOutcomes.value = outcomes
-    if (succeeded > 0) await refreshAll()
   } catch (error) {
     const normalized = toDesktopError(error)
     writeError.value = normalized
@@ -399,18 +518,17 @@ function requestClear(flag: OfflineClearFlag) {
         <p class="eyebrow">添加 BT / 种子任务</p>
       </header>
       <p class="hint">
-        开放接口需网盘内种子的凭证；选择本地 .torrent
-        时会先上传到上方保存目录再添加任务。也可直接填写已在网盘中的种子文件
-        ID。本页不提供种子内文件预览/勾选（全选下载）。
+        开放接口需网盘内种子的凭证。填写云盘种子文件 ID 或选择本地
+        .torrent（会先上传到上方保存目录）后，先解析文件列表并勾选，再添加离线任务。
       </p>
-      <form class="setup-form" @submit.prevent="submitBtFromCloud">
+      <form class="setup-form" @submit.prevent="previewBtFromCloud">
         <label>
           网盘种子文件 ID
           <input
             v-model="torrentFileId"
             type="text"
             inputmode="numeric"
-            :disabled="writing || previewLayout"
+            :disabled="writing || previewingTorrent || previewLayout"
             placeholder="云盘中 .torrent 的文件 ID"
           />
         </label>
@@ -418,20 +536,83 @@ function requestClear(flag: OfflineClearFlag) {
           <button
             type="submit"
             class="button button--small"
-            :disabled="writing || previewLayout || !torrentFileId.trim()"
+            :disabled="writing || previewingTorrent || previewLayout || !torrentFileId.trim()"
           >
-            用文件 ID 添加 BT
+            {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
           </button>
           <button
             type="button"
             class="button button--ghost button--small"
-            :disabled="writing || previewLayout"
-            @click="submitBtFromLocal"
+            :disabled="writing || previewingTorrent || previewLayout"
+            @click="previewBtFromLocal"
           >
             选择本地 .torrent…
           </button>
         </div>
       </form>
+
+      <div v-if="torrentPreview" class="torrent-preview" aria-label="种子文件列表">
+        <header class="torrent-preview__head">
+          <div>
+            <strong>{{ torrentPreview.torrentName || '未命名种子' }}</strong>
+            <p class="muted">
+              共 {{ torrentPreview.fileCount }} 个文件 ·
+              {{ torrentPreview.fileSize > 0 ? formatBytes(torrentPreview.fileSize) : '—' }}
+              <template v-if="torrentPreviewSource?.kind === 'local'"> · 本地已暂存 </template>
+            </p>
+          </div>
+          <div class="form-actions">
+            <button
+              type="button"
+              class="button button--ghost button--small"
+              :disabled="writing"
+              @click="clearTorrentPreview"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="button button--small"
+              :disabled="writing || torrentWantedCount === 0"
+              @click="confirmTorrentAdd"
+            >
+              {{ writing ? '正在添加…' : '添加所选（' + torrentWantedCount + '）' }}
+            </button>
+          </div>
+        </header>
+        <p class="hint">
+          已选 {{ torrentWantedCount }} 项
+          <template v-if="torrentWantedSize > 0"> · {{ formatBytes(torrentWantedSize) }} </template>
+        </p>
+        <div class="torrent-preview__toolbar">
+          <label class="torrent-preview__all">
+            <input
+              type="checkbox"
+              :checked="torrentAllSelected"
+              :disabled="writing"
+              @change="toggleTorrentSelectAll"
+            />
+            全选
+          </label>
+        </div>
+        <ul class="torrent-file-list">
+          <li v-for="file in torrentPreview.files" :key="file.index">
+            <label>
+              <input
+                type="checkbox"
+                :checked="torrentWanted.has(file.index)"
+                :disabled="writing"
+                @change="toggleTorrentFile(file.index)"
+              />
+              <span class="torrent-file-list__name">{{
+                file.path || `文件 #${file.index + 1}`
+              }}</span>
+              <span class="muted numeric">{{ file.size > 0 ? formatBytes(file.size) : '—' }}</span>
+            </label>
+          </li>
+        </ul>
+      </div>
+
       <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
       <p v-if="btResult" class="hint">
         已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }} 个文件）
@@ -532,7 +713,7 @@ function requestClear(flag: OfflineClearFlag) {
           <strong>界面预览 · 云下载</strong>
           <span
             >预览仅示意布局与操作入口，不会调用 115 接口。登录并配置 app_id 后可添加链接 / BT
-            任务、查看配额与列表。</span
+            任务（含种子内文件勾选）、查看配额与列表。</span
           >
         </template>
         <template v-else>

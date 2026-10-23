@@ -5,15 +5,16 @@
 //! OSS 落地使用 STS 临时凭证 + 经典 OSS HMAC-SHA1 签名（含回调头），
 //! 不引入 Cookie / 非开放接口。
 //!
-//! 已知差距（MVP）：不支持整夹上传与目录结构同步；任务仅内存队列，
-//! 进程退出后不恢复未完成分片；不实现暂停/断点续传 UI（重试会重新 init，
-//! 已秒传文件仍会走秒传成功路径；若仍有 pick_code 则先调 resume）。
+//! 已知差距（MVP）：拖放文件夹会在入队前展开为文件路径（扁平上传到目标目录，
+//! 不保留子目录结构）；任务仅内存队列，进程退出后不恢复未完成分片；不实现
+//! 暂停/断点续传 UI（重试会重新 init，已秒传文件仍会走秒传成功路径；若仍有
+//! pick_code 则先调 resume）。
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -40,6 +41,9 @@ const PRE_HASH_BYTES: u64 = 128 * 1024;
 const DEFAULT_PART_SIZE: u64 = 20 * 1024 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_UPLOAD_BATCH: usize = 100;
+/// 展开本地目录时额外扫描上限，避免在超大目录树上卡住。
+const MAX_UPLOAD_EXPAND_DIRS: usize = 500;
+const MAX_UPLOAD_EXPAND_DEPTH: usize = 32;
 const MAX_CONCURRENT_UPLOADS: usize = 1;
 const OSS_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -83,6 +87,15 @@ pub struct UploadEnqueueOutcome {
     pub path: String,
     pub task: Option<UploadTaskView>,
     pub error: Option<CoreError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpandLocalPathsResult {
+    pub paths: Vec<String>,
+    pub truncated: bool,
+    pub scanned_dirs: u32,
+    pub skipped: u32,
 }
 
 struct UploadTask {
@@ -351,10 +364,7 @@ impl UploadManager {
         let task = self.get_task(task_id).await?;
         {
             let mut state = task.state.lock().await;
-            if !matches!(
-                state.status,
-                UploadStatus::Failed | UploadStatus::Cancelled
-            ) {
+            if !matches!(state.status, UploadStatus::Failed | UploadStatus::Cancelled) {
                 return Err(CoreError::UPLOAD_BUSY);
             }
             state.status = UploadStatus::Queued;
@@ -376,6 +386,95 @@ impl UploadManager {
             .cloned()
             .ok_or(CoreError::UPLOAD_TASK_UNKNOWN)
     }
+}
+
+/// 将拖放路径中的目录递归展开为普通文件路径；跳过符号链接。
+/// 单次最多返回 [`MAX_UPLOAD_BATCH`] 个文件；超出时 `truncated=true`。
+pub fn expand_local_paths(raw_paths: Vec<String>) -> Result<ExpandLocalPathsResult, CoreError> {
+    if raw_paths.is_empty() {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let mut out = Vec::new();
+    let mut truncated = false;
+    let mut scanned_dirs = 0u32;
+    let mut skipped = 0u32;
+    let mut stack: Vec<(PathBuf, usize)> = Vec::new();
+
+    for raw in raw_paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.contains('\0') {
+            skipped = skipped.saturating_add(1);
+            continue;
+        }
+        stack.push((PathBuf::from(trimmed), 0));
+    }
+
+    while let Some((path, depth)) = stack.pop() {
+        if out.len() >= MAX_UPLOAD_BATCH {
+            truncated = true;
+            break;
+        }
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(_) => {
+                skipped = skipped.saturating_add(1);
+                continue;
+            }
+        };
+        if meta.file_type().is_symlink() {
+            skipped = skipped.saturating_add(1);
+            continue;
+        }
+        if meta.is_file() {
+            out.push(path.to_string_lossy().into_owned());
+            continue;
+        }
+        if !meta.is_dir() {
+            skipped = skipped.saturating_add(1);
+            continue;
+        }
+        if depth >= MAX_UPLOAD_EXPAND_DEPTH {
+            truncated = true;
+            skipped = skipped.saturating_add(1);
+            continue;
+        }
+        if scanned_dirs as usize >= MAX_UPLOAD_EXPAND_DIRS {
+            truncated = true;
+            break;
+        }
+        scanned_dirs = scanned_dirs.saturating_add(1);
+        let entries = match std::fs::read_dir(&path) {
+            Ok(entries) => entries,
+            Err(_) => {
+                skipped = skipped.saturating_add(1);
+                continue;
+            }
+        };
+        let mut children = Vec::new();
+        for entry in entries {
+            let Ok(entry) = entry else {
+                skipped = skipped.saturating_add(1);
+                continue;
+            };
+            children.push(entry.path());
+        }
+        // 稳定一点的展开顺序，便于测试与排错。
+        children.sort();
+        for child in children.into_iter().rev() {
+            stack.push((child, depth + 1));
+        }
+    }
+
+    if !stack.is_empty() {
+        truncated = true;
+    }
+
+    Ok(ExpandLocalPathsResult {
+        paths: out,
+        truncated,
+        scanned_dirs,
+        skipped,
+    })
 }
 
 fn prepare_local_file(raw_path: &str, folder_id: &str) -> Result<Arc<UploadTask>, CoreError> {
@@ -486,10 +585,7 @@ async fn upload_one(
     .await?;
 
     if matches!(init.status, 6..=8) {
-        let sign_check = init
-            .sign_check
-            .clone()
-            .ok_or(CoreError::INVALID_RESPONSE)?;
+        let sign_check = init.sign_check.clone().ok_or(CoreError::INVALID_RESPONSE)?;
         let sign_key = init.sign_key.clone().ok_or(CoreError::INVALID_RESPONSE)?;
         let sign_val = hash_sign_range(&task.local_path, &sign_check).await?;
         init = upload_init(
@@ -603,7 +699,10 @@ async fn hash_local_file(
     if read_total != total {
         return Err(CoreError::UPLOAD_PATH_INVALID);
     }
-    Ok((hex_upper(full.finalize().as_slice()), hex_upper(pre.finalize().as_slice())))
+    Ok((
+        hex_upper(full.finalize().as_slice()),
+        hex_upper(pre.finalize().as_slice()),
+    ))
 }
 
 async fn hash_sign_range(path: &Path, sign_check: &str) -> Result<String, CoreError> {
@@ -717,10 +816,7 @@ pub async fn stage_local_file(
     .await?;
 
     if matches!(init.status, 6..=8) {
-        let sign_check = init
-            .sign_check
-            .clone()
-            .ok_or(CoreError::INVALID_RESPONSE)?;
+        let sign_check = init.sign_check.clone().ok_or(CoreError::INVALID_RESPONSE)?;
         let sign_key = init.sign_key.clone().ok_or(CoreError::INVALID_RESPONSE)?;
         let sign_val = hash_sign_range(local_path, &sign_check).await?;
         init = upload_init(
@@ -741,10 +837,7 @@ pub async fn stage_local_file(
     }
 
     if init.status == 2 {
-        let file_id = init
-            .file_id
-            .clone()
-            .ok_or(CoreError::INVALID_RESPONSE)?;
+        let file_id = init.file_id.clone().ok_or(CoreError::INVALID_RESPONSE)?;
         let source = crate::files::get_download_source(http, access_token, &file_id).await?;
         return Ok(StagedCloudFile {
             pick_code: source.pick_code,
@@ -1013,19 +1106,26 @@ fn parse_upload_resume(value: &Value) -> Result<UploadResumeResult, CoreError> {
 fn parse_upload_token(value: &Value) -> Result<OssToken, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = json::object(&data)?;
-    let endpoint = json::string(object.get("endpoint").ok_or(CoreError::INVALID_RESPONSE)?)?
-        .to_owned();
-    let access_key_id =
-        json::string(object.get("AccessKeyId").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
+    let endpoint =
+        json::string(object.get("endpoint").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
+    let access_key_id = json::string(
+        object
+            .get("AccessKeyId")
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    )?
+    .to_owned();
     let access_key_secret = json::string(
         object
             .get("AccessKeySecret")
             .ok_or(CoreError::INVALID_RESPONSE)?,
     )?
     .to_owned();
-    let security_token =
-        json::string(object.get("SecurityToken").ok_or(CoreError::INVALID_RESPONSE)?)?
-            .to_owned();
+    let security_token = json::string(
+        object
+            .get("SecurityToken")
+            .ok_or(CoreError::INVALID_RESPONSE)?,
+    )?
+    .to_owned();
     Ok(OssToken {
         endpoint,
         access_key_id,
@@ -1043,9 +1143,7 @@ fn optional_nonempty(value: Option<&Value>) -> Result<Option<String>, CoreError>
     }
 }
 
-fn parse_callback(
-    value: Option<&Value>,
-) -> Result<(Option<String>, Option<String>), CoreError> {
+fn parse_callback(value: Option<&Value>) -> Result<(Option<String>, Option<String>), CoreError> {
     match value {
         None | Some(Value::Null) => Ok((None, None)),
         Some(Value::Array(items)) => {
@@ -1080,10 +1178,7 @@ fn oss_session_from_resume(resume: &UploadResumeResult) -> Result<OssSession, Co
     Ok(OssSession {
         bucket: resume.bucket.clone().ok_or(CoreError::INVALID_RESPONSE)?,
         object: resume.object.clone().ok_or(CoreError::INVALID_RESPONSE)?,
-        callback: resume
-            .callback
-            .clone()
-            .ok_or(CoreError::INVALID_RESPONSE)?,
+        callback: resume.callback.clone().ok_or(CoreError::INVALID_RESPONSE)?,
         callback_var: resume
             .callback_var
             .clone()
@@ -1267,7 +1362,8 @@ async fn oss_multipart_upload(
         offset += this_size;
         if last_emit.elapsed() >= PROGRESS_INTERVAL || offset == task.bytes_total {
             last_emit = Instant::now();
-            task.set_progress(sink, offset, UploadStatus::Uploading).await;
+            task.set_progress(sink, offset, UploadStatus::Uploading)
+                .await;
         }
     }
 
@@ -1511,5 +1607,32 @@ mod tests {
             CoreError::INVALID_TARGET
         );
         assert_eq!(normalize_folder_id("").unwrap(), "0");
+    }
+
+    #[test]
+    fn expands_nested_dirs_and_caps_batch() {
+        let root = std::env::temp_dir().join(format!("yun115-expand-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::write(root.join("root.txt"), b"1").unwrap();
+        std::fs::write(root.join("a/one.txt"), b"2").unwrap();
+        std::fs::write(root.join("a/b/two.txt"), b"3").unwrap();
+        let result = expand_local_paths(vec![root.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(result.paths.len(), 3);
+        assert!(!result.truncated);
+        assert!(result.scanned_dirs >= 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn truncates_when_over_batch() {
+        let root = std::env::temp_dir().join(format!("yun115-expand-cap-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        for i in 0..(MAX_UPLOAD_BATCH + 5) {
+            std::fs::write(root.join(format!("f{i}.txt")), b"x").unwrap();
+        }
+        let result = expand_local_paths(vec![root.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(result.paths.len(), MAX_UPLOAD_BATCH);
+        assert!(result.truncated);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
