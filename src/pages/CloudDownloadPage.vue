@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import {
+  addOfflineBt,
+  addOfflineTorrentLocal,
   addOfflineUrls,
   clearOfflineTasks,
   deleteOfflineTask,
   fetchOfflineQuota,
   listOfflineTasks,
+  pickTorrentFiles,
   toDesktopError,
+  type AddOfflineBtResult,
+  type AddOfflineTorrentLocalOutcome,
   type AddOfflineUrlOutcome,
   type DesktopError,
   type OfflineClearFlag,
@@ -39,6 +44,10 @@ const writing = ref(false)
 const writeError = ref<DesktopError | null>(null)
 const addOutcomes = ref<AddOfflineUrlOutcome[] | null>(null)
 
+const torrentFileId = ref('')
+const btResult = ref<AddOfflineBtResult | null>(null)
+const torrentLocalOutcomes = ref<AddOfflineTorrentLocalOutcome[] | null>(null)
+
 const selectedHashes = ref<Set<string>>(new Set())
 
 const selectedTasks = computed(() =>
@@ -46,8 +55,7 @@ const selectedTasks = computed(() =>
 )
 const allSelected = computed(
   () =>
-    tasks.value.length > 0 &&
-    tasks.value.every((task) => selectedHashes.value.has(task.infoHash))
+    tasks.value.length > 0 && tasks.value.every((task) => selectedHashes.value.has(task.infoHash))
 )
 
 const quotaLabel = computed(() => {
@@ -177,6 +185,65 @@ async function submitUrls() {
   }
 }
 
+async function submitBtFromCloud() {
+  const gate = liveAccessError()
+  if (gate) {
+    writeError.value = gate
+    return
+  }
+  const fileId = torrentFileId.value.trim()
+  if (!fileId) {
+    writeError.value = { code: 'INVALID_QUERY', message: '请填写网盘中的种子文件 ID' }
+    return
+  }
+  writing.value = true
+  writeError.value = null
+  btResult.value = null
+  torrentLocalOutcomes.value = null
+  try {
+    btResult.value = await addOfflineBt(fileId, wpPathId.value.trim() || '0')
+    torrentFileId.value = ''
+    await refreshAll()
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    writeError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    writing.value = false
+  }
+}
+
+async function submitBtFromLocal() {
+  const gate = liveAccessError()
+  if (gate) {
+    writeError.value = gate
+    return
+  }
+  writing.value = true
+  writeError.value = null
+  btResult.value = null
+  torrentLocalOutcomes.value = null
+  try {
+    const paths = await pickTorrentFiles()
+    if (!paths || paths.length === 0) return
+    const outcomes: AddOfflineTorrentLocalOutcome[] = []
+    let succeeded = 0
+    for (const path of paths) {
+      const outcome = await addOfflineTorrentLocal(path, wpPathId.value.trim() || '0')
+      outcomes.push(outcome)
+      if (outcome.ok) succeeded += 1
+    }
+    torrentLocalOutcomes.value = outcomes
+    if (succeeded > 0) await refreshAll()
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    writeError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    writing.value = false
+  }
+}
+
 function requestDeleteSelected(deleteSourceFile: boolean) {
   if (selectedTasks.value.length === 0) return
   const targets = selectedTasks.value.slice()
@@ -284,8 +351,7 @@ function requestClear(flag: OfflineClearFlag) {
         <p class="eyebrow">添加链接任务</p>
       </header>
       <p class="hint">
-        支持 HTTP(S)、FTP、磁力链、电驴链接；多条请换行分隔。保存目录填文件夹
-        ID，根目录为 0。本页不包含 BT/种子文件添加（需网盘内种子的 pick_code）。
+        支持 HTTP(S)、FTP、磁力链、电驴链接；多条请换行分隔。保存目录填文件夹 ID，根目录为 0。
       </p>
       <form class="setup-form" @submit.prevent="submitUrls">
         <label>
@@ -294,7 +360,7 @@ function requestClear(flag: OfflineClearFlag) {
             v-model="urlInput"
             rows="5"
             :disabled="writing || previewLayout"
-            placeholder="每行一个链接"
+            placeholder="每行一个链接，含 magnet / ed2k"
           />
         </label>
         <label>
@@ -313,12 +379,14 @@ function requestClear(flag: OfflineClearFlag) {
             class="button button--small"
             :disabled="writing || previewLayout || !urlInput.trim()"
           >
-            添加任务
+            添加链接任务
           </button>
         </div>
       </form>
-      <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
-      <ul v-if="addOutcomes?.length" class="batch-failure-list" aria-label="添加结果">
+      <p v-if="writeError && !torrentLocalOutcomes?.length && !btResult" class="error-banner">
+        {{ writeError.message }}
+      </p>
+      <ul v-if="addOutcomes?.length" class="batch-failure-list" aria-label="链接添加结果">
         <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
           <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
           <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
@@ -326,11 +394,60 @@ function requestClear(flag: OfflineClearFlag) {
       </ul>
     </section>
 
-    <section
-      v-if="selectedTasks.length"
-      class="batch-bar"
-      aria-label="云下载批量操作"
-    >
+    <section class="panel file-panel">
+      <header class="download-head">
+        <p class="eyebrow">添加 BT / 种子任务</p>
+      </header>
+      <p class="hint">
+        开放接口需网盘内种子的凭证；选择本地 .torrent
+        时会先上传到上方保存目录再添加任务。也可直接填写已在网盘中的种子文件
+        ID。本页不提供种子内文件预览/勾选（全选下载）。
+      </p>
+      <form class="setup-form" @submit.prevent="submitBtFromCloud">
+        <label>
+          网盘种子文件 ID
+          <input
+            v-model="torrentFileId"
+            type="text"
+            inputmode="numeric"
+            :disabled="writing || previewLayout"
+            placeholder="云盘中 .torrent 的文件 ID"
+          />
+        </label>
+        <div class="form-actions">
+          <button
+            type="submit"
+            class="button button--small"
+            :disabled="writing || previewLayout || !torrentFileId.trim()"
+          >
+            用文件 ID 添加 BT
+          </button>
+          <button
+            type="button"
+            class="button button--ghost button--small"
+            :disabled="writing || previewLayout"
+            @click="submitBtFromLocal"
+          >
+            选择本地 .torrent…
+          </button>
+        </div>
+      </form>
+      <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+      <p v-if="btResult" class="hint">
+        已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }} 个文件）
+      </p>
+      <ul v-if="torrentLocalOutcomes?.length" class="batch-failure-list" aria-label="种子添加结果">
+        <li v-for="(outcome, index) in torrentLocalOutcomes" :key="`${outcome.path}-${index}`">
+          <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+          <span class="muted">{{
+            outcome.result?.torrentName || outcome.path.split(/[/\\]/).pop() || outcome.path
+          }}</span>
+          <span v-if="outcome.error" class="muted"> — {{ outcome.error.message }}</span>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="selectedTasks.length" class="batch-bar" aria-label="云下载批量操作">
       <span
         >已选 <strong>{{ selectedTasks.length }}</strong> 项</span
       >
@@ -413,11 +530,14 @@ function requestClear(flag: OfflineClearFlag) {
       <div v-else class="empty-state">
         <template v-if="previewLayout">
           <strong>界面预览 · 云下载</strong>
-          <span>预览仅示意布局与操作入口，不会调用 115 接口。登录并配置 app_id 后可添加链接任务、查看配额与列表。</span>
+          <span
+            >预览仅示意布局与操作入口，不会调用 115 接口。登录并配置 app_id 后可添加链接 / BT
+            任务、查看配额与列表。</span
+          >
         </template>
         <template v-else>
           <strong>暂无云下载任务</strong>
-          <span>添加 HTTP(S) / FTP / 磁力 / 电驴链接后，任务会出现在这里。</span>
+          <span>添加 HTTP(S) / FTP / 磁力 / 电驴链接或 BT 种子后，任务会出现在这里。</span>
         </template>
       </div>
 
@@ -431,9 +551,7 @@ function requestClear(flag: OfflineClearFlag) {
           上一页
         </button>
         <span class="muted">{{
-          count === 0
-            ? '共 0 项'
-            : `第 ${page} / ${Math.max(pageCount, 1)} 页，共 ${count} 项`
+          count === 0 ? '共 0 项' : `第 ${page} / ${Math.max(pageCount, 1)} 页，共 ${count} 项`
         }}</span>
         <button
           type="button"

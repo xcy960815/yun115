@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   copyFiles,
   createFolder,
@@ -25,7 +26,7 @@ import {
   type DesktopError,
   type FileDetail,
   type FileFilter,
-  type FileOrder,
+  type FileOrder
 } from '../api/desktop'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useConfirm } from '../composables/useConfirm'
@@ -62,11 +63,7 @@ type PendingTransfer = {
 }
 
 const { authenticated, previewMode, liveAccessError, handleAuthError } = useSession()
-const {
-  downloadStartError,
-  savingPath,
-  mergeDownloadView
-} = useDownloads()
+const { downloadStartError, savingPath, mergeDownloadView } = useDownloads()
 const { uploadStartError, mergeUploadView } = useUploads()
 const { askConfirm } = useConfirm()
 
@@ -97,6 +94,8 @@ let detailRequest = 0
 const selectedIds = ref<Set<string>>(new Set())
 const batchRunning = ref(false)
 const uploadRunning = ref(false)
+const dropActive = ref(false)
+let dropUnlisten: (() => void) | null = null
 const batchError = ref<DesktopError | null>(null)
 const batchNotice = ref<BatchNotice | null>(null)
 const planningFolderId = ref<string | null>(null)
@@ -109,15 +108,10 @@ const mutationNotice = ref<MutationNotice | null>(null)
 const pendingTransfer = ref<PendingTransfer | null>(null)
 const renameDraft = ref('')
 
-const selectedItems = computed(() =>
-  files.value.filter((file) => selectedIds.value.has(file.id))
-)
-const downloadableSelected = computed(() =>
-  selectedItems.value.filter((file) => !file.isDirectory)
-)
+const selectedItems = computed(() => files.value.filter((file) => selectedIds.value.has(file.id)))
+const downloadableSelected = computed(() => selectedItems.value.filter((file) => !file.isDirectory))
 const allPageItemsSelected = computed(
-  () =>
-    files.value.length > 0 && files.value.every((file) => selectedIds.value.has(file.id))
+  () => files.value.length > 0 && files.value.every((file) => selectedIds.value.has(file.id))
 )
 const currentFolderName = computed(() => {
   if (searchActive.value) return `搜索「${searchKeyword.value}」`
@@ -132,6 +126,13 @@ const rangeLabel = computed(() => {
 
 onMounted(() => {
   if (authenticated.value) void loadFiles(0)
+  void setupDragDropUpload()
+})
+
+onUnmounted(() => {
+  dropUnlisten?.()
+  dropUnlisten = null
+  dropActive.value = false
 })
 
 watch(authenticated, (value) => {
@@ -610,8 +611,8 @@ function requestDeleteSelected() {
   })
 }
 
-
-async function uploadLocalFiles() {
+async function enqueueLocalPaths(paths: string[]) {
+  if (paths.length === 0) return
   const gate = liveAccessError()
   if (gate) {
     uploadStartError.value = gate
@@ -627,8 +628,6 @@ async function uploadLocalFiles() {
   uploadStartError.value = null
   uploadRunning.value = true
   try {
-    const paths = await pickUploadFiles()
-    if (!paths || paths.length === 0) return
     const outcomes = await enqueueUploads(folderId.value, paths)
     let added = 0
     const failures: BatchFailure[] = []
@@ -650,8 +649,10 @@ async function uploadLocalFiles() {
       truncated: false,
       note:
         added > 0
-          ? `已加入 ${added} 个上传任务，可在「传输」查看进度。`
-          : null
+          ? `已加入 ${added} 个上传任务，可在「传输」查看进度。文件夹拖放未展开，仅已识别的普通文件会入队。`
+          : failures.length > 0
+            ? '未能加入上传队列（文件夹拖放不支持，请只拖入文件）。'
+            : null
     }
     if (added > 0) {
       // 秒传可能瞬间完成；短暂后刷新当前目录。
@@ -668,6 +669,38 @@ async function uploadLocalFiles() {
   }
 }
 
+async function uploadLocalFiles() {
+  const paths = await pickUploadFiles()
+  if (!paths || paths.length === 0) return
+  await enqueueLocalPaths(paths)
+}
+
+async function setupDragDropUpload() {
+  dropUnlisten?.()
+  dropUnlisten = null
+  dropUnlisten = await getCurrentWebview().onDragDropEvent((event) => {
+    const kind = event.payload.type
+    if (kind === 'enter' || kind === 'over') {
+      if (!previewMode.value && authenticated.value && !searchActive.value) {
+        dropActive.value = true
+      }
+      return
+    }
+    if (kind === 'leave') {
+      dropActive.value = false
+      return
+    }
+    if (kind === 'drop') {
+      dropActive.value = false
+      if (previewMode.value || !authenticated.value || searchActive.value || uploadRunning.value) {
+        return
+      }
+      const paths = event.payload.paths.filter((item) => item.trim().length > 0)
+      void enqueueLocalPaths(paths)
+    }
+  })
+}
+
 function formatSize(file: CloudFile) {
   return file.isDirectory ? '—' : formatBytes(file.size)
 }
@@ -680,7 +713,10 @@ function typeLabel(file: CloudFile) {
 </script>
 
 <template>
-  <main class="browser-view">
+  <main class="browser-view" :class="{ 'is-drop-target': dropActive }">
+    <div v-if="dropActive" class="drop-overlay" aria-live="polite">
+      松开以上传到当前目录（仅文件；不支持整夹）
+    </div>
     <PreviewBanner />
 
     <section class="browser-header">
@@ -824,7 +860,12 @@ function typeLabel(file: CloudFile) {
           @keydown.enter.prevent="submitNewFolder"
         />
       </label>
-      <button type="button" class="button button--small" :disabled="writing" @click="submitNewFolder">
+      <button
+        type="button"
+        class="button button--small"
+        :disabled="writing"
+        @click="submitNewFolder"
+      >
         {{ writing ? '创建中…' : '创建' }}
       </button>
       <button
@@ -837,11 +878,7 @@ function typeLabel(file: CloudFile) {
       </button>
     </section>
 
-    <section
-      v-if="pendingTransfer"
-      class="batch-bar batch-bar--transfer"
-      aria-label="选择目标目录"
-    >
+    <section v-if="pendingTransfer" class="batch-bar batch-bar--transfer" aria-label="选择目标目录">
       <span
         >正在{{ pendingTransfer.mode === 'move' ? '移动' : '复制' }}
         <strong>{{ pendingTransfer.ids.length }}</strong> 项。导航到目标目录后点「放到这里」。</span
@@ -996,7 +1033,8 @@ function typeLabel(file: CloudFile) {
           <template v-if="previewMode && !authenticated">
             <strong>界面预览 · 文件</strong>
             <span
-              >示例空态：真实目录、搜索与下载需填写 app_id 并登录后可用。可先通过左侧菜单查看云下载、分享、回收站、传输与设置布局。</span
+              >示例空态：真实目录、搜索与下载需填写 app_id
+              并登录后可用。可先通过左侧菜单查看云下载、分享、回收站、传输与设置布局。</span
             >
           </template>
           <template v-else>
@@ -1126,10 +1164,7 @@ function typeLabel(file: CloudFile) {
       </p>
       <p v-if="mutationNotice.note" class="hint">{{ mutationNotice.note }}</p>
       <ul v-if="mutationNotice.failures.length" class="batch-failure-list">
-        <li
-          v-for="(failure, index) in mutationNotice.failures"
-          :key="`${failure.name}-${index}`"
-        >
+        <li v-for="(failure, index) in mutationNotice.failures" :key="`${failure.name}-${index}`">
           <span class="batch-failure-name">{{ failure.name }}</span>
           <span class="muted">{{ failure.message }}</span>
         </li>

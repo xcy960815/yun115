@@ -1,10 +1,11 @@
 use crate::{
-    AddOfflineUrlsRequest, AddOfflineUrlsResult, AppCore, BatchDownloadItem, BatchDownloadOutcome,
-    BatchMutationResult, CloudPage, CoreError, CreatedFolder, DeleteOfflineTaskRequest,
-    DownloadManager, DownloadTaskView, FileDetail, FilesQuery, FolderDownloadPlan, LoginChallenge,
-    LoginStatus, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTaskPage, RecyclePage,
-    RecycleQuery, SearchQuery, UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView,
-    UserInfo,
+    AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
+    AddOfflineTorrentLocalRequest, AddOfflineUrlsRequest, AddOfflineUrlsResult, AppCore,
+    BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage, CoreError,
+    CreatedFolder, DeleteOfflineTaskRequest, DownloadManager, DownloadTaskView, FileDetail,
+    FilesQuery, FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag,
+    OfflineListQuery, OfflineQuota, OfflineTaskPage, RecyclePage, RecycleQuery, SearchQuery,
+    UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView, UserInfo,
 };
 use serde::Serialize;
 use tauri::State;
@@ -313,6 +314,22 @@ pub async fn clear_offline_tasks(
     flag: OfflineClearFlag,
 ) -> Result<(), CommandError> {
     Ok(core.clear_offline_tasks(flag).await?)
+}
+
+#[tauri::command]
+pub async fn add_offline_bt(
+    core: State<'_, AppCore>,
+    request: AddOfflineBtRequest,
+) -> Result<AddOfflineBtResult, CommandError> {
+    Ok(core.add_offline_bt(&request).await?)
+}
+
+#[tauri::command]
+pub async fn add_offline_torrent_local(
+    core: State<'_, AppCore>,
+    request: AddOfflineTorrentLocalRequest,
+) -> Result<AddOfflineTorrentLocalOutcome, CommandError> {
+    Ok(core.add_offline_torrent_local(&request).await?)
 }
 
 #[tauri::command]

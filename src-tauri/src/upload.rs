@@ -665,6 +665,200 @@ fn hex_upper(bytes: &[u8]) -> String {
     out
 }
 
+/// 将本地文件上传（或秒传）到目标目录，返回 BT 离线所需的 pick_code + SHA-1。
+/// 仅用于小文件（如 `.torrent`）；不进入上传任务队列，不向展示层回传凭证。
+#[derive(Debug, Clone)]
+pub struct StagedCloudFile {
+    pub pick_code: String,
+    pub sha1_hex: String,
+}
+
+const MAX_STAGE_BYTES: u64 = 32 * 1024 * 1024;
+
+pub async fn stage_local_file(
+    http: &HttpClient,
+    access_token: &str,
+    local_path: &Path,
+    target_folder_id: &str,
+) -> Result<StagedCloudFile, CoreError> {
+    let folder_id = normalize_folder_id(target_folder_id)?;
+    let meta = std::fs::metadata(local_path).map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    if !meta.is_file() {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    let file_size = meta.len();
+    if file_size == 0 || file_size > MAX_STAGE_BYTES {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    let file_name = local_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or(CoreError::INVALID_NAME)?;
+    if file_name.len() > 255 {
+        return Err(CoreError::INVALID_NAME);
+    }
+
+    let (file_sha1, pre_sha1) = hash_local_file_plain(local_path, file_size).await?;
+    let mut init = upload_init(
+        http,
+        access_token,
+        &UploadInitParams {
+            file_name,
+            file_size,
+            target_folder_id: &folder_id,
+            file_sha1: &file_sha1,
+            pre_sha1: &pre_sha1,
+            pick_code: None,
+            sign_key: None,
+            sign_val: None,
+        },
+    )
+    .await?;
+
+    if matches!(init.status, 6..=8) {
+        let sign_check = init
+            .sign_check
+            .clone()
+            .ok_or(CoreError::INVALID_RESPONSE)?;
+        let sign_key = init.sign_key.clone().ok_or(CoreError::INVALID_RESPONSE)?;
+        let sign_val = hash_sign_range(local_path, &sign_check).await?;
+        init = upload_init(
+            http,
+            access_token,
+            &UploadInitParams {
+                file_name,
+                file_size,
+                target_folder_id: &folder_id,
+                file_sha1: &file_sha1,
+                pre_sha1: &pre_sha1,
+                pick_code: None,
+                sign_key: Some(&sign_key),
+                sign_val: Some(&sign_val),
+            },
+        )
+        .await?;
+    }
+
+    if init.status == 2 {
+        let file_id = init
+            .file_id
+            .clone()
+            .ok_or(CoreError::INVALID_RESPONSE)?;
+        let source = crate::files::get_download_source(http, access_token, &file_id).await?;
+        return Ok(StagedCloudFile {
+            pick_code: source.pick_code,
+            sha1_hex: hex_upper(&source.sha1),
+        });
+    }
+
+    let pick_code = init
+        .pick_code
+        .clone()
+        .filter(|value| !value.is_empty())
+        .ok_or(CoreError::INVALID_RESPONSE)?;
+    let session = oss_session_from_init(&init)?;
+    let token = upload_get_token(http, access_token).await?;
+    oss_put_object_plain(http, &token, &session, local_path, file_size).await?;
+    Ok(StagedCloudFile {
+        pick_code,
+        sha1_hex: file_sha1,
+    })
+}
+
+async fn hash_local_file_plain(path: &Path, total: u64) -> Result<(String, String), CoreError> {
+    let mut file = File::open(path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    let mut full = Sha1::new();
+    let mut pre = Sha1::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut read_total = 0u64;
+    loop {
+        let n = file
+            .read(&mut buf)
+            .await
+            .map_err(|_| CoreError::LOCAL_FILE)?;
+        if n == 0 {
+            break;
+        }
+        full.update(&buf[..n]);
+        let pre_remain = PRE_HASH_BYTES.saturating_sub(read_total);
+        if pre_remain > 0 {
+            let take = (n as u64).min(pre_remain) as usize;
+            pre.update(&buf[..take]);
+        }
+        read_total += n as u64;
+    }
+    if read_total != total {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    Ok((
+        hex_upper(full.finalize().as_slice()),
+        hex_upper(pre.finalize().as_slice()),
+    ))
+}
+
+async fn oss_put_object_plain(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    local_path: &Path,
+    file_size: u64,
+) -> Result<(), CoreError> {
+    let host = oss_host(token, &session.bucket)?;
+    let url = format!("https://{host}/{}", session.object);
+    let date = gmt_now();
+    let callback_b64 = b64(&session.callback);
+    let callback_var_b64 = b64(&session.callback_var);
+    let canonical_headers = format!(
+        "x-oss-callback:{callback_b64}\nx-oss-callback-var:{callback_var_b64}\nx-oss-security-token:{}\n",
+        token.security_token
+    );
+    let resource = format!("/{}/{}", session.bucket, session.object);
+    let signature = oss_sign(
+        &token.access_key_secret,
+        "PUT",
+        "",
+        "application/octet-stream",
+        &date,
+        &canonical_headers,
+        &resource,
+    )?;
+    let authorization = format!("OSS {}:{}", token.access_key_id, signature);
+
+    let mut file = File::open(local_path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    let mut body = Vec::with_capacity(file_size as usize);
+    file.read_to_end(&mut body)
+        .await
+        .map_err(|_| CoreError::LOCAL_FILE)?;
+    if body.len() as u64 != file_size {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+
+    let response = http
+        .raw_client()
+        .put(&url)
+        .header("Date", &date)
+        .header("Content-Type", "application/octet-stream")
+        .header("Authorization", authorization)
+        .header("x-oss-security-token", &token.security_token)
+        .header("x-oss-callback", &callback_b64)
+        .header("x-oss-callback-var", &callback_var_b64)
+        .timeout(OSS_REQUEST_TIMEOUT)
+        .body(body)
+        .send()
+        .await
+        .map_err(|_| CoreError::NETWORK)?;
+
+    if !response.status().is_success() {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    Ok(())
+}
+
 struct UploadInitParams<'a> {
     file_name: &'a str,
     file_size: u64,
@@ -680,6 +874,7 @@ struct UploadInitParams<'a> {
 struct UploadInitResult {
     status: i64,
     pick_code: Option<String>,
+    file_id: Option<String>,
     sign_key: Option<String>,
     sign_check: Option<String>,
     bucket: Option<String>,
@@ -785,9 +980,11 @@ fn parse_upload_init(value: &Value) -> Result<UploadInitResult, CoreError> {
     let bucket = optional_nonempty(object.get("bucket"))?;
     let object_key = optional_nonempty(object.get("object"))?;
     let (callback, callback_var) = parse_callback(object.get("callback"))?;
+    let file_id = optional_nonempty(object.get("file_id"))?;
     Ok(UploadInitResult {
         status,
         pick_code,
+        file_id,
         sign_key,
         sign_check,
         bucket,

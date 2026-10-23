@@ -14,10 +14,13 @@ use crate::files::{
 };
 use crate::http::HttpClient;
 use crate::offline::{
-    AddOfflineUrlsRequest, AddOfflineUrlsResult, DeleteOfflineTaskRequest, OfflineClearFlag,
-    OfflineListQuery, OfflineQuota, OfflineTaskPage, add_offline_urls, clear_offline_tasks,
+    AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
+    AddOfflineTorrentLocalRequest, AddOfflineUrlsRequest, AddOfflineUrlsResult,
+    DeleteOfflineTaskRequest, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTaskPage,
+    add_offline_bt, add_offline_bt_with_pick, add_offline_urls, clear_offline_tasks,
     delete_offline_task, get_offline_quota, list_offline_tasks,
 };
+use crate::upload::stage_local_file;
 use crate::user::{UserInfo, get_user_info};
 use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
 
@@ -444,6 +447,99 @@ impl AppCore {
                 Err(error)
             }
             result => result,
+        }
+    }
+
+    pub async fn add_offline_bt(
+        &self,
+        request: &AddOfflineBtRequest,
+    ) -> Result<AddOfflineBtResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match add_offline_bt(&self.http, &access_token, request).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn add_offline_torrent_local(
+        &self,
+        request: &AddOfflineTorrentLocalRequest,
+    ) -> Result<AddOfflineTorrentLocalOutcome, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        let path = request.local_path.trim();
+        if path.is_empty() || path.contains('\0') {
+            return Ok(AddOfflineTorrentLocalOutcome {
+                path: request.local_path.clone(),
+                ok: false,
+                result: None,
+                error: Some(CoreError::UPLOAD_PATH_INVALID),
+            });
+        }
+        let path_buf = std::path::PathBuf::from(path);
+        let lower = path_buf
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("torrent"))
+            .unwrap_or(false);
+        if !lower {
+            return Ok(AddOfflineTorrentLocalOutcome {
+                path: path.to_owned(),
+                ok: false,
+                result: None,
+                error: Some(CoreError::INVALID_QUERY),
+            });
+        }
+        let wp_path_id = match request.wp_path_id.as_deref() {
+            None | Some("") => "0",
+            Some(id) => id,
+        };
+        let staged = match stage_local_file(&self.http, &access_token, &path_buf, wp_path_id).await
+        {
+            Ok(staged) => staged,
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                return Err(error);
+            }
+            Err(error) => {
+                return Ok(AddOfflineTorrentLocalOutcome {
+                    path: path.to_owned(),
+                    ok: false,
+                    result: None,
+                    error: Some(error),
+                });
+            }
+        };
+        match add_offline_bt_with_pick(
+            &self.http,
+            &access_token,
+            &staged.pick_code,
+            &staged.sha1_hex,
+            wp_path_id,
+            None,
+        )
+        .await
+        {
+            Ok(result) => Ok(AddOfflineTorrentLocalOutcome {
+                path: path.to_owned(),
+                ok: true,
+                result: Some(result),
+                error: None,
+            }),
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            Err(error) => Ok(AddOfflineTorrentLocalOutcome {
+                path: path.to_owned(),
+                ok: false,
+                result: None,
+                error: Some(error),
+            }),
         }
     }
 

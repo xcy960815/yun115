@@ -29,11 +29,13 @@ pub use files::{
 };
 pub use plan::{FolderDownloadPlan, FolderPlanFile};
 pub use offline::{
-    AddOfflineUrlOutcome, AddOfflineUrlsRequest, AddOfflineUrlsResult, DeleteOfflineTaskRequest,
-    OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask, OfflineTaskPage,
+    AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
+    AddOfflineTorrentLocalRequest, AddOfflineUrlOutcome, AddOfflineUrlsRequest,
+    AddOfflineUrlsResult, DeleteOfflineTaskRequest, OfflineClearFlag, OfflineListQuery,
+    OfflineQuota, OfflineTask, OfflineTaskPage,
 };
 pub use upload::{
-    UploadEnqueueOutcome, UploadManager, UploadStatus, UploadTaskView,
+    StagedCloudFile, UploadEnqueueOutcome, UploadManager, UploadStatus, UploadTaskView,
 };
 pub use user::UserInfo;
 
@@ -131,6 +133,8 @@ pub fn run() {
             commands::add_offline_urls,
             commands::delete_offline_task,
             commands::clear_offline_tasks,
+            commands::add_offline_bt,
+            commands::add_offline_torrent_local,
             commands::upload_enqueue,
             commands::upload_snapshot,
             commands::upload_cancel,

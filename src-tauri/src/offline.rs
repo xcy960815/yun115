@@ -3,15 +3,18 @@
 //! 端点与字段以 OpenListTeam/115-sdk-go `offline.go` / `const.go` 为准；
 //! `clear_task` 的 `flag` 取值对齐 deadblue/elevengo `OfflineClearFlag`
 //!（语雀开放文档页不可公开抓取，不臆造未核对语义）。
-//! 本模块不实现 BT/种子解析（需网盘内种子的 pick_code，MVP 范围外）。
+//! BT/种子：`/open/offline/torrent` + `/open/offline/add_task_bt` 需要网盘内
+//! 种子文件的 `pick_code` 与 `torrent_sha1`；二者只在本 crate 内流转，不进入 IPC 展示层。
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::CoreError;
+use crate::files::{self, DownloadSource};
 use crate::http::{
-    OFFLINE_ADD_URLS_URL, OFFLINE_CLEAR_URL, OFFLINE_DELETE_URL, OFFLINE_LIST_URL,
-    OFFLINE_QUOTA_URL, HttpClient, read_envelope, unwrap_envelope,
+    OFFLINE_ADD_BT_URL, OFFLINE_ADD_URLS_URL, OFFLINE_CLEAR_URL, OFFLINE_DELETE_URL,
+    OFFLINE_LIST_URL, OFFLINE_QUOTA_URL, OFFLINE_TORRENT_URL, HttpClient, read_envelope,
+    unwrap_envelope,
 };
 use crate::json;
 
@@ -200,6 +203,237 @@ pub async fn clear_offline_tasks(
         .await?;
     let _ = unwrap_envelope(read_envelope(&response)?)?;
     Ok(())
+}
+
+/// 网盘内已有种子文件 → 解析并添加 BT 离线任务。
+/// `pick_code` / SHA-1 经 `get_download_source` 取得，不向调用方回传。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineBtRequest {
+    /// 网盘中 `.torrent` 文件的 file_id。
+    pub torrent_file_id: String,
+    /// 保存目录 ID；空或省略时用根目录 `"0"`。
+    pub wp_path_id: Option<String>,
+    /// 可选：要下载的种子内文件下标（0-based）。空则全选。
+    pub wanted: Option<Vec<u32>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineBtResult {
+    pub info_hash: String,
+    pub torrent_name: String,
+    pub file_count: u32,
+    pub file_size: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineTorrentLocalRequest {
+    /// 本地 `.torrent` 绝对路径。
+    pub local_path: String,
+    pub wp_path_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddOfflineTorrentLocalOutcome {
+    pub path: String,
+    pub ok: bool,
+    pub result: Option<AddOfflineBtResult>,
+    pub error: Option<CoreError>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct TorrentInfo {
+    info_hash: String,
+    torrent_name: String,
+    file_count: u32,
+    file_size: u64,
+    /// 0-based 下标列表，来自解析结果或 file_count 推得。
+    file_indices: Vec<u32>,
+}
+
+pub async fn add_offline_bt(
+    http: &HttpClient,
+    access_token: &str,
+    request: &AddOfflineBtRequest,
+) -> Result<AddOfflineBtResult, CoreError> {
+    let file_id = normalize_torrent_file_id(&request.torrent_file_id)?;
+    let wp_path_id = normalize_wp_path_id(request.wp_path_id.as_deref())?;
+    let source = files::get_download_source(http, access_token, &file_id).await?;
+    add_offline_bt_from_source(http, access_token, &source, wp_path_id, request.wanted.as_deref())
+        .await
+}
+
+pub async fn add_offline_bt_from_source(
+    http: &HttpClient,
+    access_token: &str,
+    source: &DownloadSource,
+    wp_path_id: &str,
+    wanted: Option<&[u32]>,
+) -> Result<AddOfflineBtResult, CoreError> {
+    let torrent_sha1 = sha1_hex_upper(&source.sha1);
+    add_offline_bt_with_pick(
+        http,
+        access_token,
+        &source.pick_code,
+        &torrent_sha1,
+        wp_path_id,
+        wanted,
+    )
+    .await
+}
+
+pub async fn add_offline_bt_with_pick(
+    http: &HttpClient,
+    access_token: &str,
+    pick_code: &str,
+    torrent_sha1: &str,
+    wp_path_id: &str,
+    wanted: Option<&[u32]>,
+) -> Result<AddOfflineBtResult, CoreError> {
+    let info = parse_torrent(http, access_token, torrent_sha1, pick_code).await?;
+    let wanted_str = build_wanted(wanted, &info)?;
+    let save_path = info.torrent_name.as_str();
+    let response = http
+        .post_form_authorized(
+            OFFLINE_ADD_BT_URL,
+            &[
+                ("info_hash", info.info_hash.as_str()),
+                ("wanted", wanted_str.as_str()),
+                ("save_path", save_path),
+                ("torrent_sha1", torrent_sha1),
+                ("pick_code", pick_code),
+                ("wp_path_id", wp_path_id),
+            ],
+            access_token,
+        )
+        .await?;
+    let _ = unwrap_envelope(read_envelope(&response)?)?;
+    Ok(AddOfflineBtResult {
+        info_hash: info.info_hash,
+        torrent_name: info.torrent_name,
+        file_count: info.file_count,
+        file_size: info.file_size,
+    })
+}
+
+async fn parse_torrent(
+    http: &HttpClient,
+    access_token: &str,
+    torrent_sha1: &str,
+    pick_code: &str,
+) -> Result<TorrentInfo, CoreError> {
+    if torrent_sha1.len() != 40 || !torrent_sha1.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    if pick_code.is_empty() || pick_code.len() > 128 || pick_code.contains('\0') {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let response = http
+        .post_form_authorized(
+            OFFLINE_TORRENT_URL,
+            &[
+                ("torrent_sha1", torrent_sha1),
+                ("pick_code", pick_code),
+            ],
+            access_token,
+        )
+        .await?;
+    parse_torrent_info(&response)
+}
+
+fn parse_torrent_info(value: &Value) -> Result<TorrentInfo, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let info_hash = optional_info_hash(object.get("info_hash"))?
+        .ok_or(CoreError::INVALID_RESPONSE)?;
+    let torrent_name = match object.get("torrent_name") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(_) => return Err(CoreError::INVALID_RESPONSE),
+    };
+    let file_count =
+        json::u64(object.get("file_count").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
+    let file_size = match object.get("file_size") {
+        None | Some(Value::Null) => 0,
+        Some(v) => json::u64(v)?,
+    };
+    let mut file_indices = Vec::new();
+    match object.get("torrent_filelist") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) => {
+            for (index, item) in items.iter().enumerate() {
+                let item_obj = json::object(item)?;
+                // wanted==0 表示默认不选；其它（含缺省）视为可选中。
+                let selected = match item_obj.get("wanted") {
+                    None | Some(Value::Null) => true,
+                    Some(v) => json::i64(v)? != 0,
+                };
+                if selected {
+                    file_indices.push(index as u32);
+                }
+            }
+        }
+        Some(_) => return Err(CoreError::INVALID_RESPONSE),
+    }
+    if file_indices.is_empty() {
+        if file_count == 0 {
+            return Err(CoreError::INVALID_RESPONSE);
+        }
+        file_indices = (0..file_count).collect();
+    }
+    Ok(TorrentInfo {
+        info_hash,
+        torrent_name,
+        file_count: if file_count == 0 {
+            file_indices.len() as u32
+        } else {
+            file_count
+        },
+        file_size,
+        file_indices,
+    })
+}
+
+fn build_wanted(wanted: Option<&[u32]>, info: &TorrentInfo) -> Result<String, CoreError> {
+    let indices: Vec<u32> = match wanted {
+        None | Some([]) => info.file_indices.clone(),
+        Some(list) => {
+            let max = info.file_count.saturating_sub(1);
+            for &idx in list {
+                if idx > max {
+                    return Err(CoreError::INVALID_QUERY);
+                }
+            }
+            list.to_vec()
+        }
+    };
+    if indices.is_empty() {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    Ok(indices
+        .iter()
+        .map(|idx| idx.to_string())
+        .collect::<Vec<_>>()
+        .join(","))
+}
+
+fn normalize_torrent_file_id(value: &str) -> Result<String, CoreError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || !is_folder_id(trimmed) {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn sha1_hex_upper(sha1: &[u8; 20]) -> String {
+    let mut out = String::with_capacity(40);
+    for byte in sha1 {
+        out.push_str(&format!("{byte:02X}"));
+    }
+    out
 }
 
 fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
@@ -551,5 +785,51 @@ mod tests {
         assert_eq!(OfflineClearFlag::Done.as_str(), "0");
         assert_eq!(OfflineClearFlag::All.as_str(), "1");
         assert_eq!(OfflineClearFlag::Failed.as_str(), "2");
+    }
+
+    #[test]
+    fn parses_torrent_info_and_defaults_wanted() {
+        let value = json!({
+            "state": 1,
+            "data": {
+                "file_size": 4096,
+                "torrent_name": "示例种子",
+                "file_count": 2,
+                "info_hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                "torrent_filelist": [
+                    {"size": 1024, "path": "a.bin", "wanted": 1},
+                    {"size": 3072, "path": "b.bin", "wanted": 0}
+                ]
+            }
+        });
+        let info = parse_torrent_info(&value).unwrap();
+        assert_eq!(info.info_hash, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        assert_eq!(info.torrent_name, "示例种子");
+        assert_eq!(info.file_count, 2);
+        assert_eq!(info.file_size, 4096);
+        assert_eq!(info.file_indices, vec![0]);
+        assert_eq!(build_wanted(None, &info).unwrap(), "0");
+        assert_eq!(build_wanted(Some(&[0, 1]), &info).unwrap(), "0,1");
+        assert_eq!(
+            build_wanted(Some(&[2]), &info).unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+    }
+
+    #[test]
+    fn parses_torrent_without_filelist_uses_file_count() {
+        let value = json!({
+            "state": true,
+            "data": {
+                "file_size": 10,
+                "torrent_name": "single",
+                "file_count": 3,
+                "info_hash": "cccccccccccccccccccccccccccccccccccccccc",
+                "torrent_filelist": null
+            }
+        });
+        let info = parse_torrent_info(&value).unwrap();
+        assert_eq!(info.file_indices, vec![0, 1, 2]);
+        assert_eq!(build_wanted(None, &info).unwrap(), "0,1,2");
     }
 }

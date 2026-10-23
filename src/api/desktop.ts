@@ -304,10 +304,7 @@ export function setStar(fileId: string, starred: boolean): Promise<UpdatedFile> 
   return invoke<UpdatedFile>('set_star', { fileId, starred })
 }
 
-export function moveFiles(
-  fileIds: string[],
-  targetFolderId: string
-): Promise<BatchMutationResult> {
+export function moveFiles(fileIds: string[], targetFolderId: string): Promise<BatchMutationResult> {
   return invoke<BatchMutationResult>('move_files', { fileIds, targetFolderId })
 }
 
@@ -323,10 +320,7 @@ export function copyFiles(
   })
 }
 
-export function deleteFiles(
-  fileIds: string[],
-  parentId: string
-): Promise<BatchMutationResult> {
+export function deleteFiles(fileIds: string[], parentId: string): Promise<BatchMutationResult> {
   return invoke<BatchMutationResult>('delete_files', { fileIds, parentId })
 }
 
@@ -345,7 +339,6 @@ export function purgeRecycle(tids: string[]): Promise<BatchMutationResult> {
 export function emptyRecycle(): Promise<void> {
   return invoke<void>('empty_recycle')
 }
-
 
 export interface UserInfo {
   userId: string
@@ -411,10 +404,7 @@ export function fetchOfflineQuota(): Promise<OfflineQuota> {
   return invoke<OfflineQuota>('offline_quota')
 }
 
-export function addOfflineUrls(
-  urls: string[],
-  wpPathId?: string
-): Promise<AddOfflineUrlsResult> {
+export function addOfflineUrls(urls: string[], wpPathId?: string): Promise<AddOfflineUrlsResult> {
   return invoke<AddOfflineUrlsResult>('add_offline_urls', {
     request: {
       urls,
@@ -423,10 +413,7 @@ export function addOfflineUrls(
   })
 }
 
-export function deleteOfflineTask(
-  infoHash: string,
-  deleteSourceFile: boolean
-): Promise<void> {
+export function deleteOfflineTask(infoHash: string, deleteSourceFile: boolean): Promise<void> {
   return invoke<void>('delete_offline_task', {
     request: { infoHash, deleteSourceFile }
   })
@@ -436,13 +423,59 @@ export function clearOfflineTasks(flag: OfflineClearFlag): Promise<void> {
   return invoke<void>('clear_offline_tasks', { flag })
 }
 
-export type UploadStatus =
-  | 'queued'
-  | 'hashing'
-  | 'uploading'
-  | 'completed'
-  | 'cancelled'
-  | 'failed'
+export interface AddOfflineBtResult {
+  infoHash: string
+  torrentName: string
+  fileCount: number
+  fileSize: number
+}
+
+export interface AddOfflineTorrentLocalOutcome {
+  path: string
+  ok: boolean
+  result: AddOfflineBtResult | null
+  error: DesktopError | null
+}
+
+export function addOfflineBt(
+  torrentFileId: string,
+  wpPathId?: string,
+  wanted?: number[]
+): Promise<AddOfflineBtResult> {
+  return invoke<AddOfflineBtResult>('add_offline_bt', {
+    request: {
+      torrentFileId,
+      wpPathId: wpPathId ?? null,
+      wanted: wanted ?? null
+    }
+  })
+}
+
+export function addOfflineTorrentLocal(
+  localPath: string,
+  wpPathId?: string
+): Promise<AddOfflineTorrentLocalOutcome> {
+  return invoke<AddOfflineTorrentLocalOutcome>('add_offline_torrent_local', {
+    request: {
+      localPath,
+      wpPathId: wpPathId ?? null
+    }
+  })
+}
+
+export function pickTorrentFiles(): Promise<string[] | null> {
+  return openDialog({
+    multiple: true,
+    directory: false,
+    title: '选择种子文件',
+    filters: [{ name: 'Torrent', extensions: ['torrent'] }]
+  }).then((result) => {
+    if (result === null) return null
+    return Array.isArray(result) ? result : [result]
+  })
+}
+
+export type UploadStatus = 'queued' | 'hashing' | 'uploading' | 'completed' | 'cancelled' | 'failed'
 
 export interface UploadTaskView {
   id: string
@@ -495,9 +528,6 @@ export function retryUpload(taskId: string): Promise<UploadTaskView> {
   return invoke<UploadTaskView>('upload_retry', { taskId })
 }
 
-export function listenUploadProgress(
-  onEvent: (task: UploadTaskView) => void
-): Promise<UnlistenFn> {
+export function listenUploadProgress(onEvent: (task: UploadTaskView) => void): Promise<UnlistenFn> {
   return listen<UploadTaskView>('upload:progress', (event) => onEvent(event.payload))
 }
-
