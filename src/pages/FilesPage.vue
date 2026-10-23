@@ -1,6 +1,20 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NInput, NSelect } from 'naive-ui'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  NButton,
+  NBreadcrumb,
+  NBreadcrumbItem,
+  NCheckbox,
+  NDataTable,
+  NDrawer,
+  NDrawerContent,
+  NEmpty,
+  NInput,
+  NSelect,
+  NSpin,
+  type DataTableColumns,
+  type DataTableRowKey
+} from 'naive-ui'
+import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   copyFiles,
@@ -134,9 +148,6 @@ const renameDraft = ref('')
 
 const selectedItems = computed(() => files.value.filter((file) => selectedIds.value.has(file.id)))
 const downloadableSelected = computed(() => selectedItems.value.filter((file) => !file.isDirectory))
-const allPageItemsSelected = computed(
-  () => files.value.length > 0 && files.value.every((file) => selectedIds.value.has(file.id))
-)
 const currentFolderName = computed(() => {
   if (searchActive.value) return `搜索「${searchKeyword.value}」`
   return path.value[path.value.length - 1]?.name ?? '全部文件'
@@ -162,18 +173,6 @@ onUnmounted(() => {
 watch(authenticated, (value) => {
   if (value) void loadFiles(0)
 })
-
-function toggleFileSelection(file: CloudFile) {
-  const next = new Set(selectedIds.value)
-  if (next.has(file.id)) next.delete(file.id)
-  else next.add(file.id)
-  selectedIds.value = next
-}
-
-function toggleSelectAllFiles() {
-  if (allPageItemsSelected.value) selectedIds.value = new Set()
-  else selectedIds.value = new Set(files.value.map((file) => file.id))
-}
 
 function clearFileSelection() {
   selectedIds.value = new Set()
@@ -746,6 +745,90 @@ async function setupDragDropUpload() {
   })
 }
 
+const checkedRowKeys = computed<DataTableRowKey[]>({
+  get: () => Array.from(selectedIds.value),
+  set: (keys) => {
+    selectedIds.value = new Set(keys.map(String))
+  }
+})
+
+const detailOpen = computed({
+  get: () => selected.value !== null,
+  set: (open: boolean) => {
+    if (!open) closeDetail()
+  }
+})
+
+const fileColumns = computed<DataTableColumns<CloudFile>>(() => [
+  { type: 'selection', width: 40, disabled: () => filesLoading.value },
+  {
+    title: '名称',
+    key: 'name',
+    ellipsis: { tooltip: true },
+    render(file) {
+      const icon = file.isDirectory ? '▸' : file.isVideo ? '▶' : '·'
+      return h('span', { class: 'item-name-cell' }, [
+        h('span', { class: 'item-icon', 'aria-hidden': 'true' }, icon),
+        h('span', { class: 'item-name' }, file.name),
+        file.starred ? h('span', { class: 'star', title: '已星标' }, '★') : null
+      ])
+    }
+  },
+  {
+    title: '类型',
+    key: 'type',
+    width: 88,
+    render(file) {
+      return h('span', { class: 'muted' }, typeLabel(file))
+    }
+  },
+  {
+    title: '大小',
+    key: 'size',
+    width: 100,
+    align: 'right',
+    render(file) {
+      return formatSize(file)
+    }
+  },
+  {
+    title: '修改时间',
+    key: 'modifiedAt',
+    width: 160,
+    render(file) {
+      return h('span', { class: 'muted' }, formatDate(file.modifiedAt))
+    }
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 120,
+    render(file) {
+      if (!file.isDirectory) return null
+      return h(
+        NButton,
+        {
+          text: true,
+          type: 'primary',
+          disabled: planningFolderId.value !== null || batchRunning.value,
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            void startFolderDownloadFlow(file)
+          }
+        },
+        { default: () => (planningFolderId.value === file.id ? '分析中…' : '递归下载…') }
+      )
+    }
+  }
+])
+
+function fileRowProps(file: CloudFile) {
+  return {
+    style: 'cursor: pointer',
+    onClick: () => activateFile(file)
+  }
+}
+
 function formatSize(file: CloudFile) {
   return file.isDirectory ? '—' : formatBytes(file.size)
 }
@@ -797,17 +880,17 @@ function typeLabel(file: CloudFile) {
       </div>
     </section>
 
-    <nav class="breadcrumbs" aria-label="目录路径">
-      <button type="button" @click="goRoot">全部文件</button>
-      <template v-if="searchActive">
-        <span aria-hidden="true">/</span>
+    <n-breadcrumb aria-label="目录路径">
+      <n-breadcrumb-item>
+        <a href="#" @click.prevent="goRoot">全部文件</a>
+      </n-breadcrumb-item>
+      <n-breadcrumb-item v-if="searchActive">
         <span class="breadcrumb-current">搜索结果</span>
-      </template>
-      <template v-else v-for="item in path" :key="item.id">
-        <span aria-hidden="true">/</span>
-        <button type="button" @click="goToPath(item)">{{ item.name }}</button>
-      </template>
-    </nav>
+      </n-breadcrumb-item>
+      <n-breadcrumb-item v-for="item in path" v-else :key="item.id">
+        <a href="#" @click.prevent="goToPath(item)">{{ item.name }}</a>
+      </n-breadcrumb-item>
+    </n-breadcrumb>
 
     <section class="toolbar">
       <form class="search-form" @submit.prevent="submitSearch">
@@ -978,188 +1061,145 @@ function typeLabel(file: CloudFile) {
       {{ filesError.message }}
       <n-button text type="primary" @click="reloadFirstPage">重试</n-button>
     </p>
+    <p v-if="uploadStartError" class="error-banner">{{ uploadStartError.message }}</p>
 
-    <div class="browser-body" :class="{ 'browser-body--detail': selected }">
-      <section class="panel file-panel">
-        <div v-if="filesLoading" class="empty-state">正在读取目录…</div>
-
-        <table v-else-if="files.length" class="file-table">
-          <thead>
-            <tr>
-              <th scope="col" class="select-col">
-                <n-checkbox
-                  :checked="allPageItemsSelected"
-                  :disabled="files.length === 0"
-                  aria-label="选择本页项目"
-                  @update:checked="toggleSelectAllFiles"
-                />
-              </th>
-              <th scope="col">名称</th>
-              <th scope="col">类型</th>
-              <th scope="col" class="numeric">大小</th>
-              <th scope="col">修改时间</th>
-              <th scope="col" class="action-col">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="file in files"
-              :key="file.id"
-              :class="{ 'row--selected': selected?.id === file.id }"
-              tabindex="0"
-              @click="activateFile(file)"
-              @keydown.enter.self="activateFile(file)"
-            >
-              <td class="select-col" @click.stop>
-                <n-checkbox
-                  :checked="selectedIds.has(file.id)"
-                  :aria-label="`选择 ${file.name}`"
-                  @update:checked="() => toggleFileSelection(file)"
-                />
-              </td>
-              <td>
-                <span class="item-icon" aria-hidden="true">
-                  {{ file.isDirectory ? '▸' : file.isVideo ? '▶' : '·' }}
-                </span>
-                <span class="item-name">{{ file.name }}</span>
-                <span v-if="file.starred" class="star" title="已星标">★</span>
-              </td>
-              <td class="muted">{{ typeLabel(file) }}</td>
-              <td class="numeric">{{ formatSize(file) }}</td>
-              <td class="muted">{{ formatDate(file.modifiedAt) }}</td>
-              <td class="action-col" @click.stop>
-                <n-button
-                  text
-                  type="primary"
-                  v-if="file.isDirectory"
-                  :disabled="planningFolderId !== null || batchRunning"
-                  @click="startFolderDownloadFlow(file)"
-                >
-                  {{ planningFolderId === file.id ? '分析中…' : '递归下载…' }}
-                </n-button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div v-else class="empty-state">
-          <template v-if="previewMode && !authenticated">
-            <strong>界面预览 · 文件</strong>
-            <span
-              >示例空态：真实目录、搜索与下载需填写 app_id
-              并登录后可用。可先通过左侧菜单查看云下载、分享、回收站、传输与设置布局。</span
-            >
+    <section class="panel file-panel">
+      <n-spin :show="filesLoading">
+        <n-data-table
+          v-if="files.length"
+          :columns="fileColumns"
+          :data="files"
+          :row-key="(row: CloudFile) => row.id"
+          :row-props="fileRowProps"
+          v-model:checked-row-keys="checkedRowKeys"
+          :bordered="false"
+          :single-line="false"
+          size="small"
+          :pagination="false"
+        />
+        <div v-else-if="filesLoading" class="spin-placeholder" />
+        <n-empty v-else class="panel-empty">
+          <template #default>
+            <strong>{{
+              previewMode && !authenticated
+                ? '界面预览 · 文件'
+                : searchActive
+                  ? '没有匹配结果'
+                  : '此目录为空'
+            }}</strong>
+            <p class="muted empty-desc">
+              {{
+                previewMode && !authenticated
+                  ? '示例空态：真实目录、搜索与下载需填写 app_id 并登录后可用。可先通过左侧菜单查看云下载、分享、回收站、传输与设置布局。'
+                  : searchActive
+                    ? '试试其他关键词，或切换「仅当前目录」。'
+                    : '没有文件或子文件夹。'
+              }}
+            </p>
           </template>
-          <template v-else>
-            <strong>{{ searchActive ? '没有匹配结果' : '此目录为空' }}</strong>
-            <span>{{
-              searchActive ? '试试其他关键词，或切换「仅当前目录」。' : '没有文件或子文件夹。'
-            }}</span>
-          </template>
-        </div>
+        </n-empty>
+      </n-spin>
 
-        <footer class="pager">
-          <n-button
-            secondary
-            size="small"
-            :disabled="offset === 0 || filesLoading"
-            @click="loadFiles(Math.max(0, offset - pageSize))"
-          >
-            上一页
-          </n-button>
-          <span class="muted">{{ rangeLabel }}</span>
-          <n-button
-            secondary
-            size="small"
-            :disabled="!hasMore || filesLoading"
-            @click="loadFiles(offset + pageSize)"
-          >
-            下一页
-          </n-button>
-        </footer>
-      </section>
+      <footer class="pager">
+        <n-button
+          secondary
+          size="small"
+          :disabled="offset === 0 || filesLoading"
+          @click="loadFiles(Math.max(0, offset - pageSize))"
+        >
+          上一页
+        </n-button>
+        <span class="muted">{{ rangeLabel }}</span>
+        <n-button
+          secondary
+          size="small"
+          :disabled="!hasMore || filesLoading"
+          @click="loadFiles(offset + pageSize)"
+        >
+          下一页
+        </n-button>
+      </footer>
+    </section>
 
-      <aside v-if="selected" class="panel detail-panel">
-        <button type="button" class="close-button" aria-label="关闭详情" @click="closeDetail">×</button>
-        <p class="eyebrow">文件详情</p>
-        <h3>{{ selected.name }}</h3>
-        <dl class="detail-list">
-          <div>
-            <dt>类型</dt>
-            <dd>{{ typeLabel(selected) }}</dd>
-          </div>
-          <div>
-            <dt>大小</dt>
-            <dd>{{ formatSize(selected) }}</dd>
-          </div>
-          <div>
-            <dt>修改时间</dt>
-            <dd>{{ formatDate(selected.modifiedAt) }}</dd>
-          </div>
-          <div>
-            <dt>星标</dt>
-            <dd>{{ selected.starred ? '已星标' : '未星标' }}</dd>
-          </div>
-        </dl>
-        <p v-if="detailLoading" class="hint">正在核对官方详情…</p>
-        <p v-else-if="detailError" class="error-banner">{{ detailError.message }}</p>
-        <p v-else-if="detail" class="hint">官方详情接口已返回该文件。</p>
-        <form class="inline-form" @submit.prevent="submitRename">
-          <label>
-            <span>重命名</span>
-            <n-input
-              v-model:value="renameDraft"
-              maxlength="255"
-              autocomplete="off"
-              spellcheck="false"
+    <n-drawer v-model:show="detailOpen" :width="340" placement="right">
+      <n-drawer-content closable :title="selected?.name || '文件详情'">
+        <template v-if="selected">
+          <p class="eyebrow">文件详情</p>
+          <dl class="detail-list">
+            <div>
+              <dt>类型</dt>
+              <dd>{{ typeLabel(selected) }}</dd>
+            </div>
+            <div>
+              <dt>大小</dt>
+              <dd>{{ formatSize(selected) }}</dd>
+            </div>
+            <div>
+              <dt>修改时间</dt>
+              <dd>{{ formatDate(selected.modifiedAt) }}</dd>
+            </div>
+            <div>
+              <dt>星标</dt>
+              <dd>{{ selected.starred ? '已星标' : '未星标' }}</dd>
+            </div>
+          </dl>
+          <p v-if="detailLoading" class="hint">正在核对官方详情…</p>
+          <p v-else-if="detailError" class="error-banner">{{ detailError.message }}</p>
+          <p v-else-if="detail" class="hint">官方详情接口已返回该文件。</p>
+          <form class="inline-form" @submit.prevent="submitRename">
+            <label>
+              <span>重命名</span>
+              <n-input
+                v-model:value="renameDraft"
+                maxlength="255"
+                autocomplete="off"
+                spellcheck="false"
+                :disabled="writing || searchActive"
+              />
+            </label>
+            <n-button
+              secondary
+              size="small"
+              attr-type="submit"
+              :disabled="writing || searchActive || renameDraft.trim() === selected.name"
+            >
+              保存名称
+            </n-button>
+          </form>
+          <div class="detail-actions">
+            <n-button
+              secondary
+              size="small"
               :disabled="writing || searchActive"
-            />
-          </label>
-          <n-button
-            secondary
-            size="small"
-            attr-type="submit"
-            :disabled="writing || searchActive || renameDraft.trim() === selected.name"
-          >
-            保存名称
-          </n-button>
-        </form>
-        <div class="detail-actions">
-          <n-button
-            secondary
-            size="small"
-            :disabled="writing || searchActive"
-            @click="toggleStarFlow"
-          >
-            {{ selected.starred ? '取消星标' : '加星标' }}
-          </n-button>
-          <n-button
-            secondary
-            size="small"
-            v-if="!selected.isDirectory"
-            :disabled="savingPath"
-            @click="startDownloadFlow(selected)"
-          >
-            {{ savingPath ? '选择保存位置…' : '下载到…' }}
-          </n-button>
-          <n-button
-            secondary
-            size="small"
-            v-if="!searchActive"
-            :disabled="writing"
-            @click="requestDeleteCurrent"
-          >
-            删除…
-          </n-button>
-        </div>
-        <p v-if="downloadStartError" class="error-banner">
-          {{ downloadStartError.message }}
-        </p>
-        <p v-if="uploadStartError" class="error-banner">
-          {{ uploadStartError.message }}
-        </p>
-      </aside>
-    </div>
+              @click="toggleStarFlow"
+            >
+              {{ selected.starred ? '取消星标' : '加星标' }}
+            </n-button>
+            <n-button
+              secondary
+              size="small"
+              v-if="!selected.isDirectory"
+              :disabled="savingPath"
+              @click="startDownloadFlow(selected)"
+            >
+              {{ savingPath ? '选择保存位置…' : '下载到…' }}
+            </n-button>
+            <n-button
+              secondary
+              size="small"
+              v-if="!searchActive"
+              :disabled="writing"
+              @click="requestDeleteCurrent"
+            >
+              删除…
+            </n-button>
+          </div>
+          <p v-if="downloadStartError" class="error-banner">
+            {{ downloadStartError.message }}
+          </p>
+        </template>
+      </n-drawer-content>
+    </n-drawer>
 
     <section v-if="mutationNotice" class="panel batch-panel" aria-label="写操作结果">
       <header class="download-head">

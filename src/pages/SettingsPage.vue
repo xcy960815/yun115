@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NInput, NInputNumber } from 'naive-ui'
+import { NButton, NCheckbox, NEmpty, NInput, NInputNumber, NSpin } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api/desktop'
 import PreviewBanner from '../components/PreviewBanner.vue'
@@ -136,7 +136,12 @@ async function loadUserInfo() {
         来自官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。
       </p>
 
-      <div v-if="userInfoLoading && !userInfo" class="empty-state">正在读取账号信息…</div>
+      <n-spin
+        v-if="userInfoLoading && !userInfo"
+        show
+        description="正在读取账号信息…"
+        class="panel-empty panel-empty--compact"
+      />
       <p v-else-if="userInfoError" class="error-banner">{{ userInfoError.message }}</p>
       <dl v-else-if="userInfo" class="user-info-list">
         <div v-if="displayName">
@@ -156,14 +161,18 @@ async function loadUserInfo() {
           <dd>{{ userInfo.vipLevelName }}</dd>
         </div>
       </dl>
-      <div v-else class="empty-state">
-        <strong v-if="previewMode && !authenticated">界面预览 · 账号</strong>
-        <strong v-else>未登录</strong>
-        <span v-if="previewMode && !authenticated">
-          预览仅示意布局。登录后将调用官方接口显示昵称、用户 ID、空间与会员信息。
-        </span>
-        <span v-else>登录后可查看昵称、用户 ID、空间用量与会员等级。</span>
-      </div>
+      <n-empty v-else class="panel-empty panel-empty--compact">
+        <template #default>
+          <strong>{{ previewMode && !authenticated ? '界面预览 · 账号' : '未登录' }}</strong>
+          <p class="muted empty-desc">
+            {{
+              previewMode && !authenticated
+                ? '预览仅示意布局。登录后将调用官方接口显示昵称、用户 ID、空间与会员信息。'
+                : '登录后可查看昵称、用户 ID、空间用量与会员等级。'
+            }}
+          </p>
+        </template>
+      </n-empty>
     </section>
 
     <section class="panel setup-panel" aria-label="app_id 设置">

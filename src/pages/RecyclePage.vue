@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { NButton, NCheckbox } from 'naive-ui'
-import { computed, onMounted, ref, watch } from 'vue'
+import {
+  NButton,
+  NDataTable,
+  NEmpty,
+  NSpin,
+  type DataTableColumns,
+  type DataTableRowKey
+} from 'naive-ui'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import {
   emptyRecycle,
   listRecycle,
@@ -49,11 +56,6 @@ const mutationNotice = ref<MutationNotice | null>(null)
 const recycleSelectedItems = computed(() =>
   recycleItems.value.filter((item) => recycleSelectedIds.value.has(item.id))
 )
-const allRecycleSelected = computed(
-  () =>
-    recycleItems.value.length > 0 &&
-    recycleItems.value.every((item) => recycleSelectedIds.value.has(item.id))
-)
 
 onMounted(() => {
   if (authenticated.value) void loadRecycle(0)
@@ -95,17 +97,68 @@ async function loadRecycle(nextOffset: number) {
   }
 }
 
-function toggleRecycleSelection(item: RecycleItem) {
-  const next = new Set(recycleSelectedIds.value)
-  if (next.has(item.id)) next.delete(item.id)
-  else next.add(item.id)
-  recycleSelectedIds.value = next
-}
+const checkedRowKeys = computed<DataTableRowKey[]>({
+  get: () => Array.from(recycleSelectedIds.value),
+  set: (keys) => {
+    recycleSelectedIds.value = new Set(keys.map(String))
+  }
+})
 
-function toggleSelectAllRecycle() {
-  if (allRecycleSelected.value) recycleSelectedIds.value = new Set()
-  else recycleSelectedIds.value = new Set(recycleItems.value.map((item) => item.id))
-}
+const recycleColumns = computed<DataTableColumns<RecycleItem>>(() => [
+  { type: 'selection', width: 40 },
+  {
+    title: '名称',
+    key: 'name',
+    ellipsis: { tooltip: true },
+    render(item) {
+      return h('span', { class: 'item-name-cell' }, [
+        h('span', { class: 'item-icon', 'aria-hidden': 'true' }, item.isDirectory ? '▸' : '·'),
+        h('span', { class: 'item-name' }, item.name)
+      ])
+    }
+  },
+  {
+    title: '类型',
+    key: 'type',
+    width: 88,
+    render(item) {
+      return h('span', { class: 'muted' }, item.isDirectory ? '文件夹' : '文件')
+    }
+  },
+  {
+    title: '大小',
+    key: 'size',
+    width: 100,
+    align: 'right',
+    render(item) {
+      return item.isDirectory ? '—' : formatBytes(item.size)
+    }
+  },
+  {
+    title: '原目录',
+    key: 'parentName',
+    ellipsis: { tooltip: true },
+    render(item) {
+      return h('span', { class: 'muted' }, item.parentName || '—')
+    }
+  },
+  {
+    title: '删除时间',
+    key: 'deletedAt',
+    width: 160,
+    render(item) {
+      return h('span', { class: 'muted' }, formatDate(item.deletedAt))
+    }
+  },
+  {
+    title: '状态',
+    key: 'status',
+    width: 88,
+    render(item) {
+      return h('span', { class: 'muted' }, item.status === -1 ? '还原中' : '可还原')
+    }
+  }
+])
 
 function closeMutationNotice() {
   mutationNotice.value = null
@@ -286,58 +339,34 @@ function requestEmptyRecycle() {
         </p>
       </div>
 
-      <div v-if="recycleLoading" class="empty-state">正在读取回收站…</div>
-
-      <table v-else-if="recycleItems.length" class="file-table">
-        <thead>
-          <tr>
-            <th scope="col" class="select-col">
-              <n-checkbox
-                :checked="allRecycleSelected"
-                aria-label="选择本页回收站项目"
-                @update:checked="toggleSelectAllRecycle"
-              />
-            </th>
-            <th scope="col">名称</th>
-            <th scope="col">类型</th>
-            <th scope="col" class="numeric">大小</th>
-            <th scope="col">原目录</th>
-            <th scope="col">删除时间</th>
-            <th scope="col">状态</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in recycleItems" :key="item.id">
-            <td class="select-col">
-              <n-checkbox
-                :checked="recycleSelectedIds.has(item.id)"
-                :aria-label="`选择 ${item.name}`"
-                @update:checked="() => toggleRecycleSelection(item)"
-              />
-            </td>
-            <td>
-              <span class="item-icon" aria-hidden="true">{{ item.isDirectory ? '▸' : '·' }}</span>
-              <span class="item-name">{{ item.name }}</span>
-            </td>
-            <td class="muted">{{ item.isDirectory ? '文件夹' : '文件' }}</td>
-            <td class="numeric">{{ item.isDirectory ? '—' : formatBytes(item.size) }}</td>
-            <td class="muted">{{ item.parentName || '—' }}</td>
-            <td class="muted">{{ formatDate(item.deletedAt) }}</td>
-            <td class="muted">{{ item.status === -1 ? '还原中' : '可还原' }}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div v-else class="empty-state">
-        <template v-if="previewMode && !authenticated">
-          <strong>界面预览 · 回收站</strong>
-          <span>示例空态：登录并配置 app_id 后，删除的文件会出现在这里，可在保留期内还原。</span>
-        </template>
-        <template v-else>
-          <strong>回收站为空</strong>
-          <span>删除的文件会出现在这里，可在保留期内还原。</span>
-        </template>
-      </div>
+      <n-spin :show="recycleLoading">
+        <n-data-table
+          v-if="recycleItems.length"
+          :columns="recycleColumns"
+          :data="recycleItems"
+          :row-key="(row: RecycleItem) => row.id"
+          v-model:checked-row-keys="checkedRowKeys"
+          :bordered="false"
+          :single-line="false"
+          size="small"
+          :pagination="false"
+        />
+        <div v-else-if="recycleLoading" class="spin-placeholder" />
+        <n-empty v-else class="panel-empty">
+          <template #default>
+            <strong>{{
+              previewMode && !authenticated ? '界面预览 · 回收站' : '回收站为空'
+            }}</strong>
+            <p class="muted empty-desc">
+              {{
+                previewMode && !authenticated
+                  ? '示例空态：登录并配置 app_id 后，删除的文件会出现在这里，可在保留期内还原。'
+                  : '删除的文件会出现在这里，可在保留期内还原。'
+              }}
+            </p>
+          </template>
+        </n-empty>
+      </n-spin>
 
       <footer class="pager">
         <n-button

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NButton, NProgress } from 'naive-ui'
+import { NButton, NEmpty, NProgress } from 'naive-ui'
 import { computed, onMounted } from 'vue'
 import PreviewBanner from '../components/PreviewBanner.vue'
 import { useDownloads } from '../composables/useDownloads'
@@ -65,9 +65,11 @@ function refreshAll() {
         <p class="eyebrow">上传</p>
       </header>
       <p v-if="uploadError" class="error-banner">{{ uploadError.message }}</p>
-      <div v-if="!uploads.length" class="download-empty muted">
-        暂无上传任务。可在主页当前目录点击「上传文件」加入队列（不支持整夹上传）。
-      </div>
+      <n-empty
+        v-if="!uploads.length"
+        class="panel-empty panel-empty--compact"
+        description="暂无上传任务。可在主页当前目录点击「上传文件」加入队列（不支持整夹上传）。"
+      />
       <ul v-else class="download-list">
         <li v-for="task in uploads" :key="task.id" class="download-item">
           <div class="download-summary">
@@ -121,15 +123,15 @@ function refreshAll() {
       </header>
       <p v-if="downloadError" class="error-banner">{{ downloadError.message }}</p>
 
-      <div v-if="!downloads.length" class="download-empty muted">
-        <template v-if="previewMode && !authenticated && !hasAnyTask">
-          界面预览 · 传输：此处为上传/下载任务列表空态示意。真实传输需填写 app_id
-          并登录后，从主页发起。
-        </template>
-        <template v-else>
-          暂无下载任务。单个下载、批量下载与文件夹递归下载都会显示在这里。
-        </template>
-      </div>
+      <n-empty
+        v-if="!downloads.length"
+        class="panel-empty panel-empty--compact"
+        :description="
+          previewMode && !authenticated && !hasAnyTask
+            ? '界面预览 · 传输：此处为上传/下载任务列表空态示意。真实传输需填写 app_id 并登录后，从主页发起。'
+            : '暂无下载任务。单个下载、批量下载与文件夹递归下载都会显示在这里。'
+        "
+      />
       <ul v-else class="download-list">
         <li v-for="task in downloads" :key="task.id" class="download-item">
           <div class="download-summary">

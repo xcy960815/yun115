@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NInput } from 'naive-ui'
-import { computed, onMounted, ref, watch } from 'vue'
+import {
+  NButton,
+  NCheckbox,
+  NDataTable,
+  NEmpty,
+  NInput,
+  NSpin,
+  type DataTableColumns,
+  type DataTableRowKey
+} from 'naive-ui'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
   addOfflineUrls,
@@ -65,10 +74,6 @@ const selectedHashes = ref<Set<string>>(new Set())
 
 const selectedTasks = computed(() =>
   tasks.value.filter((task) => selectedHashes.value.has(task.infoHash))
-)
-const allSelected = computed(
-  () =>
-    tasks.value.length > 0 && tasks.value.every((task) => selectedHashes.value.has(task.infoHash))
 )
 
 const quotaLabel = computed(() => {
@@ -154,24 +159,71 @@ async function loadTasks(nextPage: number) {
   }
 }
 
+const checkedRowKeys = computed<DataTableRowKey[]>({
+  get: () => Array.from(selectedHashes.value),
+  set: (keys) => {
+    selectedHashes.value = new Set(keys.map(String))
+  }
+})
+
+const taskColumns = computed<DataTableColumns<OfflineTask>>(() => [
+  { type: 'selection', width: 40 },
+  {
+    title: '名称',
+    key: 'name',
+    ellipsis: { tooltip: true },
+    render(task) {
+      const children = [h('span', { class: 'item-name' }, task.name || '（未命名任务）')]
+      if (task.url) {
+        children.push(
+          h('div', { class: 'muted', style: 'font-size: 0.85em; word-break: break-all' }, task.url)
+        )
+      }
+      return h('div', children)
+    }
+  },
+  {
+    title: '状态',
+    key: 'status',
+    width: 88,
+    render(task) {
+      return h('span', { class: 'muted' }, statusLabel(task.status))
+    }
+  },
+  {
+    title: '进度',
+    key: 'percentDone',
+    width: 80,
+    align: 'right',
+    render(task) {
+      return `${Math.floor(task.percentDone)}%`
+    }
+  },
+  {
+    title: '大小',
+    key: 'size',
+    width: 100,
+    align: 'right',
+    render(task) {
+      return task.size > 0 ? formatBytes(task.size) : '—'
+    }
+  },
+  {
+    title: '添加时间',
+    key: 'addTime',
+    width: 160,
+    render(task) {
+      return h('span', { class: 'muted' }, formatDate(task.addTime))
+    }
+  }
+])
+
 function statusLabel(status: number): string {
   if (status === -1) return '失败'
   if (status === 0) return '分配中'
   if (status === 1) return '下载中'
   if (status === 2) return '已完成'
   return `未知(${status})`
-}
-
-function toggleSelection(task: OfflineTask) {
-  const next = new Set(selectedHashes.value)
-  if (next.has(task.infoHash)) next.delete(task.infoHash)
-  else next.add(task.infoHash)
-  selectedHashes.value = next
-}
-
-function toggleSelectAll() {
-  if (allSelected.value) selectedHashes.value = new Set()
-  else selectedHashes.value = new Set(tasks.value.map((task) => task.infoHash))
 }
 
 function parseUrlInput(raw: string): string[] {
@@ -649,61 +701,32 @@ function requestClear(flag: OfflineClearFlag) {
     </p>
 
     <section class="panel file-panel">
-      <div v-if="loading" class="empty-state">正在读取云下载任务…</div>
-
-      <table v-else-if="tasks.length" class="file-table">
-        <thead>
-          <tr>
-            <th scope="col" class="select-col">
-              <n-checkbox
-                :checked="allSelected"
-                aria-label="选择本页任务"
-                @update:checked="toggleSelectAll"
-              />
-            </th>
-            <th scope="col">名称</th>
-            <th scope="col">状态</th>
-            <th scope="col" class="numeric">进度</th>
-            <th scope="col" class="numeric">大小</th>
-            <th scope="col">添加时间</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="task in tasks" :key="task.infoHash">
-            <td class="select-col">
-              <n-checkbox
-                :checked="selectedHashes.has(task.infoHash)"
-                :aria-label="`选择 ${task.name || task.infoHash}`"
-                @update:checked="() => toggleSelection(task)"
-              />
-            </td>
-            <td>
-              <span class="item-name">{{ task.name || '（未命名任务）' }}</span>
-              <div v-if="task.url" class="muted" style="font-size: 0.85em; word-break: break-all">
-                {{ task.url }}
-              </div>
-            </td>
-            <td class="muted">{{ statusLabel(task.status) }}</td>
-            <td class="numeric">{{ Math.floor(task.percentDone) }}%</td>
-            <td class="numeric">{{ task.size > 0 ? formatBytes(task.size) : '—' }}</td>
-            <td class="muted">{{ formatDate(task.addTime) }}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div v-else class="empty-state">
-        <template v-if="previewLayout">
-          <strong>界面预览 · 云下载</strong>
-          <span
-            >预览仅示意布局与操作入口，不会调用 115 接口。登录并配置 app_id 后可添加链接 / BT
-            任务（含种子内文件勾选）、查看配额与列表。</span
-          >
-        </template>
-        <template v-else>
-          <strong>暂无云下载任务</strong>
-          <span>添加 HTTP(S) / FTP / 磁力 / 电驴链接或 BT 种子后，任务会出现在这里。</span>
-        </template>
-      </div>
+      <n-spin :show="loading">
+        <n-data-table
+          v-if="tasks.length"
+          :columns="taskColumns"
+          :data="tasks"
+          :row-key="(row: OfflineTask) => row.infoHash"
+          v-model:checked-row-keys="checkedRowKeys"
+          :bordered="false"
+          :single-line="false"
+          size="small"
+          :pagination="false"
+        />
+        <div v-else-if="loading" class="spin-placeholder" />
+        <n-empty v-else class="panel-empty">
+          <template #default>
+            <strong>{{ previewLayout ? '界面预览 · 云下载' : '暂无云下载任务' }}</strong>
+            <p class="muted empty-desc">
+              {{
+                previewLayout
+                  ? '预览仅示意布局与操作入口，不会调用 115 接口。登录并配置 app_id 后可添加链接 / BT 任务（含种子内文件勾选）、查看配额与列表。'
+                  : '添加 HTTP(S) / FTP / 磁力 / 电驴链接或 BT 种子后，任务会出现在这里。'
+              }}
+            </p>
+          </template>
+        </n-empty>
+      </n-spin>
 
       <footer class="pager">
         <n-button
