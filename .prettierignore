@@ -1,0 +1,15 @@
+# dependencies & build output
+node_modules
+dist
+dist-ssr
+
+# rust
+src-tauri/target
+src-tauri/gen
+
+# archive / docs dump
+_archive
+
+# lockfiles & logs
+pnpm-lock.yaml
+*.log

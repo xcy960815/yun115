@@ -1,0 +1,263 @@
+import { onUnmounted, ref } from 'vue'
+import {
+  appBootstrap,
+  cancelDownload,
+  fetchDownloadSnapshot,
+  listenDownloadProgress,
+  openLocalPath,
+  pauseDownload,
+  revealLocalPath,
+  resumeDownload,
+  retryDownload,
+  saveDownloadSettings,
+  toDesktopError,
+  type DesktopError,
+  type DownloadTaskView,
+  type UnlistenFn
+} from '../api/desktop'
+import { useSession } from './useSession'
+
+const downloads = ref<DownloadTaskView[]>([])
+const downloadError = ref<DesktopError | null>(null)
+const downloadStartError = ref<DesktopError | null>(null)
+const savingPath = ref(false)
+
+const downloadSettingsOpen = ref(false)
+const downloadConcurrencyInput = ref(3)
+const downloadRateLimitInput = ref(0)
+const closeToTrayInput = ref(true)
+const savingDownloadSettings = ref(false)
+const downloadSettingsError = ref<DesktopError | null>(null)
+
+let stopListening: UnlistenFn | null = null
+let listenerStarted = false
+
+export function useDownloads() {
+  const { bootstrap, applyBootstrap } = useSession()
+
+  function mergeDownloadView(task: DownloadTaskView) {
+    const index = downloads.value.findIndex((item) => item.id === task.id)
+    if (index >= 0) {
+      downloads.value.splice(index, 1, task)
+    } else {
+      downloads.value.push(task)
+    }
+  }
+
+  async function initDownloads() {
+    if (listenerStarted) return
+    listenerStarted = true
+    stopListening = await listenDownloadProgress(mergeDownloadView)
+    try {
+      downloads.value = await fetchDownloadSnapshot()
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  function disposeDownloads() {
+    stopListening?.()
+    stopListening = null
+    listenerStarted = false
+  }
+
+  async function syncDownloadSnapshot() {
+    downloadError.value = null
+    try {
+      downloads.value = await fetchDownloadSnapshot()
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  function syncSettingsInputsFromBootstrap() {
+    if (!bootstrap.value) return
+    downloadConcurrencyInput.value = bootstrap.value.downloadConcurrency
+    downloadRateLimitInput.value = bootstrap.value.downloadRateLimitKib
+    closeToTrayInput.value = bootstrap.value.closeToTray
+  }
+
+  async function loadDownloadSettings() {
+    downloadSettingsError.value = null
+    try {
+      const next = await appBootstrap()
+      applyBootstrap(next)
+      downloadConcurrencyInput.value = next.downloadConcurrency
+      downloadRateLimitInput.value = next.downloadRateLimitKib
+      closeToTrayInput.value = next.closeToTray
+    } catch (error) {
+      syncSettingsInputsFromBootstrap()
+      downloadSettingsError.value = toDesktopError(error)
+    }
+  }
+
+  async function toggleDownloadSettings() {
+    downloadSettingsError.value = null
+    const nextOpen = !downloadSettingsOpen.value
+    downloadSettingsOpen.value = nextOpen
+    if (!nextOpen) return
+    await loadDownloadSettings()
+  }
+
+  function closeDownloadSettings() {
+    downloadSettingsOpen.value = false
+    downloadSettingsError.value = null
+  }
+
+  async function saveDownloadSettingsFlow() {
+    const concurrency = Number(downloadConcurrencyInput.value)
+    const rateLimitKib = Number(downloadRateLimitInput.value)
+    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 5) {
+      downloadSettingsError.value = {
+        code: 'INVALID_DOWNLOAD_SETTINGS',
+        message: '并发任务数需为 1–5 的整数'
+      }
+      return
+    }
+    if (
+      !Number.isInteger(rateLimitKib) ||
+      rateLimitKib < 0 ||
+      (rateLimitKib !== 0 && (rateLimitKib < 128 || rateLimitKib > 1_048_576))
+    ) {
+      downloadSettingsError.value = {
+        code: 'INVALID_DOWNLOAD_SETTINGS',
+        message: '限速需填 0（不限速）或 128–1,048,576 KiB/s'
+      }
+      return
+    }
+
+    savingDownloadSettings.value = true
+    downloadSettingsError.value = null
+    try {
+      const next = await saveDownloadSettings(
+        concurrency,
+        rateLimitKib,
+        closeToTrayInput.value
+      )
+      applyBootstrap(next)
+      downloadConcurrencyInput.value = next.downloadConcurrency
+      downloadRateLimitInput.value = next.downloadRateLimitKib
+      closeToTrayInput.value = next.closeToTray
+      downloadSettingsOpen.value = false
+    } catch (error) {
+      downloadSettingsError.value = toDesktopError(error)
+    } finally {
+      savingDownloadSettings.value = false
+    }
+  }
+
+  async function cancelDownloadFlow(task: DownloadTaskView) {
+    downloadError.value = null
+    try {
+      mergeDownloadView(await cancelDownload(task.id))
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  async function pauseDownloadFlow(task: DownloadTaskView) {
+    downloadError.value = null
+    try {
+      mergeDownloadView(await pauseDownload(task.id))
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  async function resumeDownloadFlow(task: DownloadTaskView) {
+    downloadError.value = null
+    try {
+      mergeDownloadView(await resumeDownload(task.id))
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  async function retryDownloadFlow(task: DownloadTaskView) {
+    downloadError.value = null
+    try {
+      mergeDownloadView(await retryDownload(task.id))
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  async function openDownloadedFile(task: DownloadTaskView) {
+    downloadError.value = null
+    try {
+      await openLocalPath(task.destination)
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  async function revealDownloadedFile(task: DownloadTaskView) {
+    downloadError.value = null
+    try {
+      await revealLocalPath(task.destination)
+    } catch (error) {
+      downloadError.value = toDesktopError(error)
+    }
+  }
+
+  function downloadStatusText(task: DownloadTaskView) {
+    switch (task.status) {
+      case 'queued':
+        return '排队中'
+      case 'downloading':
+        return task.bytesTotal > 0 ? '下载中' : '准备中'
+      case 'paused':
+        return '已暂停'
+      case 'completed':
+        return '已完成'
+      case 'cancelled':
+        return '已取消'
+      case 'failed':
+        return '失败'
+    }
+  }
+
+  function downloadPercent(task: DownloadTaskView) {
+    if (task.bytesTotal === 0) return 0
+    return Math.min(100, Math.round((task.bytesDone / task.bytesTotal) * 100))
+  }
+
+  return {
+    downloads,
+    downloadError,
+    downloadStartError,
+    savingPath,
+    downloadSettingsOpen,
+    downloadConcurrencyInput,
+    downloadRateLimitInput,
+    closeToTrayInput,
+    savingDownloadSettings,
+    downloadSettingsError,
+    mergeDownloadView,
+    initDownloads,
+    disposeDownloads,
+    syncDownloadSnapshot,
+    syncSettingsInputsFromBootstrap,
+    loadDownloadSettings,
+    toggleDownloadSettings,
+    closeDownloadSettings,
+    saveDownloadSettingsFlow,
+    cancelDownloadFlow,
+    pauseDownloadFlow,
+    resumeDownloadFlow,
+    retryDownloadFlow,
+    openDownloadedFile,
+    revealDownloadedFile,
+    downloadStatusText,
+    downloadPercent
+  }
+}
+
+/** Call once from App shell so the progress listener outlives route changes. */
+export function useDownloadListenerLifecycle() {
+  const { initDownloads, disposeDownloads } = useDownloads()
+  onUnmounted(() => {
+    disposeDownloads()
+  })
+  return { initDownloads }
+}

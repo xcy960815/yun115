@@ -1,0 +1,347 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { open as openDialog, save } from '@tauri-apps/plugin-dialog'
+import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
+
+export type { UnlistenFn }
+
+export interface Bootstrap {
+  appVersion: string
+  coreVersion: string
+  appId: string
+  appIdConfigured: boolean
+  authenticated: boolean
+  downloadConcurrency: number
+  downloadRateLimitKib: number
+  closeToTray: boolean
+}
+
+export interface LoginChallenge {
+  loginId: number
+  qrDataUrl: string
+}
+
+export type LoginStatus = 'waiting' | 'scanned' | 'authenticated'
+
+export type FileOrder = 'file_name' | 'file_size' | 'user_utime'
+export type FileFilter = 'all' | 'document' | 'image' | 'video' | 'starred'
+
+export interface FilesQuery {
+  folderId: string
+  offset: number
+  limit: number
+  order: FileOrder
+  ascending: boolean
+  filter: FileFilter
+}
+
+/** 官方 `/open/ufile/search`。folderId 为空表示不传 cid（全盘）；否则限定目录。 */
+export interface SearchQuery {
+  keyword: string
+  folderId?: string
+  offset: number
+  limit: number
+  filter: FileFilter
+}
+
+export interface CloudFile {
+  id: string
+  name: string
+  isDirectory: boolean
+  size: number
+  modifiedAt: number | null
+  starred: boolean
+  suffix: string
+  isVideo: boolean
+}
+
+export interface CloudPath {
+  id: string
+  name: string
+}
+
+export interface CloudPage {
+  files: CloudFile[]
+  path: CloudPath[]
+  count: number
+  offset: number
+  limit: number
+  hasMore: boolean
+}
+
+export interface FileDetail {
+  id: string
+  name: string
+  size: number | null
+}
+
+export interface DesktopError {
+  code: string
+  message: string
+}
+
+function isDesktopError(value: unknown): value is DesktopError {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as { code?: unknown; message?: unknown }
+  return typeof candidate.code === 'string' && typeof candidate.message === 'string'
+}
+
+export function toDesktopError(error: unknown): DesktopError {
+  if (isDesktopError(error)) return error
+  return { code: 'UNKNOWN', message: '操作失败，请稍后重试' }
+}
+
+export function appBootstrap(): Promise<Bootstrap> {
+  return invoke<Bootstrap>('app_bootstrap')
+}
+
+export function saveAppId(appId: string): Promise<Bootstrap> {
+  return invoke<Bootstrap>('save_app_id', { appId })
+}
+
+export function saveDownloadSettings(
+  concurrency: number,
+  rateLimitKib: number,
+  closeToTray: boolean
+): Promise<Bootstrap> {
+  return invoke<Bootstrap>('save_download_settings', {
+    concurrency,
+    rateLimitKib,
+    closeToTray
+  })
+}
+
+export function startLogin(): Promise<LoginChallenge> {
+  return invoke<LoginChallenge>('start_login')
+}
+
+export function pollLogin(loginId: number): Promise<LoginStatus> {
+  return invoke<LoginStatus>('poll_login', { loginId })
+}
+
+export function cancelLogin(loginId: number): Promise<void> {
+  return invoke<void>('cancel_login', { loginId })
+}
+
+export function logout(): Promise<Bootstrap> {
+  return invoke<Bootstrap>('logout')
+}
+
+export function listFiles(query: FilesQuery): Promise<CloudPage> {
+  return invoke<CloudPage>('list_files', { query })
+}
+
+export function searchFiles(query: SearchQuery): Promise<CloudPage> {
+  return invoke<CloudPage>('search_files', {
+    query: {
+      keyword: query.keyword,
+      folderId: query.folderId ?? '',
+      offset: query.offset,
+      limit: query.limit,
+      filter: query.filter
+    }
+  })
+}
+
+export function getFileDetail(fileId: string): Promise<FileDetail> {
+  return invoke<FileDetail>('file_detail', { fileId })
+}
+
+export interface FolderPlanFile {
+  fileId: string
+  name: string
+  relativePath: string
+}
+
+export interface FolderDownloadPlan {
+  files: FolderPlanFile[]
+  truncated: boolean
+}
+
+export function planFolderDownload(folderId: string): Promise<FolderDownloadPlan> {
+  return invoke<FolderDownloadPlan>('plan_folder_download', { folderId })
+}
+
+export type DownloadStatus =
+  'queued' | 'downloading' | 'paused' | 'completed' | 'cancelled' | 'failed'
+
+export interface DownloadTaskView {
+  id: string
+  fileId: string
+  fileName: string
+  destination: string
+  status: DownloadStatus
+  bytesDone: number
+  bytesTotal: number
+  error: DesktopError | null
+}
+
+export function pickSaveDestination(defaultPath: string): Promise<string | null> {
+  return save({ defaultPath })
+}
+
+export function pickDownloadDirectory(): Promise<string | null> {
+  return openDialog({
+    directory: true,
+    multiple: false,
+    title: '选择下载保存位置'
+  })
+}
+
+export function startDownload(fileId: string, destination: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_file', { fileId, destination })
+}
+
+export interface BatchDownloadItem {
+  fileId: string
+  relativePath: string
+}
+
+export interface BatchDownloadOutcome {
+  relativePath: string
+  task: DownloadTaskView | null
+  error: DesktopError | null
+}
+
+export function startBatchDownload(
+  destinationDirectory: string,
+  items: BatchDownloadItem[]
+): Promise<BatchDownloadOutcome[]> {
+  return invoke<BatchDownloadOutcome[]>('download_batch', {
+    destinationDirectory,
+    items
+  })
+}
+
+export function pauseDownload(taskId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_pause', { taskId })
+}
+
+export function resumeDownload(taskId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_resume', { taskId })
+}
+
+export function cancelDownload(taskId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_cancel', { taskId })
+}
+
+export function retryDownload(taskId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_retry', { taskId })
+}
+
+export function fetchDownloadSnapshot(): Promise<DownloadTaskView[]> {
+  return invoke<DownloadTaskView[]>('download_snapshot')
+}
+
+export function openLocalPath(path: string): Promise<void> {
+  return openPath(path)
+}
+
+export function revealLocalPath(path: string): Promise<void> {
+  return revealItemInDir(path)
+}
+
+export function listenDownloadProgress(
+  onEvent: (task: DownloadTaskView) => void
+): Promise<UnlistenFn> {
+  return listen<DownloadTaskView>('download:progress', (event) => onEvent(event.payload))
+}
+
+export interface CreatedFolder {
+  id: string
+  name: string
+}
+
+export interface UpdatedFile {
+  name: string
+  starred: boolean
+}
+
+export interface ItemOutcome {
+  id: string
+  ok: boolean
+  error: DesktopError | null
+}
+
+export interface BatchMutationResult {
+  outcomes: ItemOutcome[]
+  itemized: boolean
+}
+
+export interface RecycleItem {
+  id: string
+  name: string
+  isDirectory: boolean
+  size: number
+  deletedAt: number | null
+  parentName: string
+  status: number
+}
+
+export interface RecyclePage {
+  items: RecycleItem[]
+  count: number
+  offset: number
+  limit: number
+  hasMore: boolean
+  passwordProtected: boolean
+}
+
+export interface RecycleQuery {
+  offset: number
+  limit: number
+}
+
+export function createFolder(parentId: string, name: string): Promise<CreatedFolder> {
+  return invoke<CreatedFolder>('create_folder', { parentId, name })
+}
+
+export function renameFile(fileId: string, name: string): Promise<UpdatedFile> {
+  return invoke<UpdatedFile>('rename_file', { fileId, name })
+}
+
+export function setStar(fileId: string, starred: boolean): Promise<UpdatedFile> {
+  return invoke<UpdatedFile>('set_star', { fileId, starred })
+}
+
+export function moveFiles(
+  fileIds: string[],
+  targetFolderId: string
+): Promise<BatchMutationResult> {
+  return invoke<BatchMutationResult>('move_files', { fileIds, targetFolderId })
+}
+
+export function copyFiles(
+  fileIds: string[],
+  targetFolderId: string,
+  denyDuplicate: boolean
+): Promise<BatchMutationResult> {
+  return invoke<BatchMutationResult>('copy_files', {
+    fileIds,
+    targetFolderId,
+    denyDuplicate
+  })
+}
+
+export function deleteFiles(
+  fileIds: string[],
+  parentId: string
+): Promise<BatchMutationResult> {
+  return invoke<BatchMutationResult>('delete_files', { fileIds, parentId })
+}
+
+export function listRecycle(query: RecycleQuery): Promise<RecyclePage> {
+  return invoke<RecyclePage>('list_recycle', { query })
+}
+
+export function restoreRecycle(tids: string[]): Promise<BatchMutationResult> {
+  return invoke<BatchMutationResult>('restore_recycle', { tids })
+}
+
+export function purgeRecycle(tids: string[]): Promise<BatchMutationResult> {
+  return invoke<BatchMutationResult>('purge_recycle', { tids })
+}
+
+export function emptyRecycle(): Promise<void> {
+  return invoke<void>('empty_recycle')
+}

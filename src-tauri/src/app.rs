@@ -1,0 +1,388 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+
+use crate::auth::{AuthManager, LoginChallenge, LoginStatus};
+use crate::download::DownloadLimits;
+use crate::error::CoreError;
+use crate::files::{
+    BatchMutationResult, CloudPage, CreatedFolder, FileDetail, FilesQuery, RecyclePage,
+    RecycleQuery, SearchQuery, UpdatedFile, copy_files, create_folder, delete_files, empty_recycle,
+    get_file_detail, list_files, list_recycle, move_files, purge_recycle, rename_file,
+    restore_recycle, search_files, set_star,
+};
+use crate::http::HttpClient;
+use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
+
+struct SettingsState {
+    value: Settings,
+    error: Option<CoreError>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSnapshot {
+    pub app_id: String,
+    pub app_id_configured: bool,
+    pub authenticated: bool,
+    pub download_concurrency: u8,
+    pub download_rate_limit_kib: u32,
+    pub close_to_tray: bool,
+}
+
+pub struct AppCore {
+    settings_store: SettingsStore,
+    settings: Mutex<SettingsState>,
+    http: HttpClient,
+    auth: Arc<AuthManager>,
+    download_limits: DownloadLimits,
+}
+
+impl AppCore {
+    pub fn new(data_directory: PathBuf) -> Result<Self, CoreError> {
+        let settings_store = SettingsStore::new(data_directory);
+        let (value, error) = match settings_store.load() {
+            Ok(value) => (value, None),
+            Err(error) => (Settings::default(), Some(error)),
+        };
+        let http = HttpClient::new()?;
+        let auth = Arc::new(AuthManager::new(http.clone(), value.app_id.clone()));
+        let download_limits =
+            DownloadLimits::new(value.download_concurrency, value.download_rate_limit_kib);
+        Ok(Self {
+            settings_store,
+            settings: Mutex::new(SettingsState { value, error }),
+            http,
+            auth,
+            download_limits,
+        })
+    }
+
+    /// 下载进程异步运行所需的引用；不属于本 crate 的 DownloadManager 用它取 token。
+    pub fn auth(&self) -> &Arc<AuthManager> {
+        &self.auth
+    }
+
+    pub fn http_client(&self) -> HttpClient {
+        self.http.clone()
+    }
+
+    /// 下载管理器与设置保存共享同一句柄，修改后立即作用于排队与限速。
+    pub fn download_limits(&self) -> DownloadLimits {
+        self.download_limits.clone()
+    }
+
+    pub fn snapshot(&self) -> Result<AppSnapshot, CoreError> {
+        self.ensure_settings()?;
+        let settings = self.settings_lock();
+        let app_id = settings.value.app_id.clone();
+        let download_concurrency = settings.value.download_concurrency;
+        let download_rate_limit_kib = settings.value.download_rate_limit_kib;
+        let close_to_tray = settings.value.close_to_tray;
+        drop(settings);
+        Ok(AppSnapshot {
+            app_id_configured: !app_id.is_empty(),
+            app_id,
+            authenticated: self.auth.status()?.authenticated,
+            download_concurrency,
+            download_rate_limit_kib,
+            close_to_tray,
+        })
+    }
+
+    pub fn close_to_tray(&self) -> Result<bool, CoreError> {
+        self.ensure_settings()?;
+        Ok(self.settings_lock().value.close_to_tray)
+    }
+
+    pub fn set_close_to_tray(&self, close_to_tray: bool) -> Result<AppSnapshot, CoreError> {
+        self.ensure_settings()?;
+        let mut settings = self.settings_lock().value.clone();
+        settings.close_to_tray = close_to_tray;
+        self.settings_store.save(&settings)?;
+        {
+            let mut state = self.settings_lock();
+            state.value = settings;
+            state.error = None;
+        }
+        self.snapshot()
+    }
+
+    pub fn save_app_id(&self, raw_app_id: &str) -> Result<AppSnapshot, CoreError> {
+        self.ensure_settings()?;
+        let app_id = normalize_app_id(raw_app_id)?;
+        let current_app_id = self.app_id()?;
+        if app_id != current_app_id && self.auth.has_credentials()? {
+            return Err(CoreError::LOGOUT_REQUIRED);
+        }
+
+        let mut settings = self.settings_lock().value.clone();
+        settings.app_id = app_id.clone();
+        self.settings_store.save(&settings)?;
+        {
+            let mut state = self.settings_lock();
+            state.value = settings;
+            state.error = None;
+        }
+        self.auth.set_app_id(app_id);
+        self.snapshot()
+    }
+
+    pub fn save_download_settings(
+        &self,
+        concurrency: u8,
+        rate_limit_kib: u32,
+        close_to_tray: bool,
+    ) -> Result<AppSnapshot, CoreError> {
+        self.ensure_settings()?;
+        validate_download_limits(concurrency, rate_limit_kib)?;
+
+        let mut settings = self.settings_lock().value.clone();
+        settings.download_concurrency = concurrency;
+        settings.download_rate_limit_kib = rate_limit_kib;
+        settings.close_to_tray = close_to_tray;
+        self.settings_store.save(&settings)?;
+        {
+            let mut state = self.settings_lock();
+            state.value = settings;
+            state.error = None;
+        }
+        self.download_limits.update(concurrency, rate_limit_kib);
+        self.snapshot()
+    }
+
+    pub async fn start_login(&self) -> Result<LoginChallenge, CoreError> {
+        self.ensure_settings()?;
+        self.auth.start_login().await
+    }
+
+    pub async fn poll_login(&self, login_id: u64) -> Result<LoginStatus, CoreError> {
+        self.ensure_settings()?;
+        self.auth.poll_login(login_id).await
+    }
+
+    pub fn cancel_login(&self, login_id: u64) {
+        self.auth.cancel_login(login_id);
+    }
+
+    pub fn logout(&self) -> Result<AppSnapshot, CoreError> {
+        self.ensure_settings()?;
+        self.auth.logout()?;
+        self.snapshot()
+    }
+
+    pub async fn list_files(&self, query: &FilesQuery) -> Result<CloudPage, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match list_files(&self.http, &access_token, query).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn search_files(&self, query: &SearchQuery) -> Result<CloudPage, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match search_files(&self.http, &access_token, query).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn file_detail(&self, file_id: &str) -> Result<FileDetail, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match get_file_detail(&self.http, &access_token, file_id).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+
+    pub async fn create_folder(
+        &self,
+        parent_id: &str,
+        name: &str,
+    ) -> Result<CreatedFolder, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match create_folder(&self.http, &access_token, parent_id, name).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn rename_file(
+        &self,
+        file_id: &str,
+        name: &str,
+    ) -> Result<UpdatedFile, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match rename_file(&self.http, &access_token, file_id, name).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn set_star(
+        &self,
+        file_id: &str,
+        starred: bool,
+    ) -> Result<UpdatedFile, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match set_star(&self.http, &access_token, file_id, starred).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn move_files(
+        &self,
+        file_ids: &[String],
+        target_folder_id: &str,
+    ) -> Result<BatchMutationResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match move_files(&self.http, &access_token, file_ids, target_folder_id).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn copy_files(
+        &self,
+        file_ids: &[String],
+        target_folder_id: &str,
+        deny_duplicate: bool,
+    ) -> Result<BatchMutationResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match copy_files(
+            &self.http,
+            &access_token,
+            file_ids,
+            target_folder_id,
+            deny_duplicate,
+        )
+        .await
+        {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn delete_files(
+        &self,
+        file_ids: &[String],
+        parent_id: &str,
+    ) -> Result<BatchMutationResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match delete_files(&self.http, &access_token, file_ids, parent_id).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn list_recycle(&self, query: &RecycleQuery) -> Result<RecyclePage, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match list_recycle(&self.http, &access_token, query).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn restore_recycle(
+        &self,
+        tids: &[String],
+    ) -> Result<BatchMutationResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match restore_recycle(&self.http, &access_token, tids).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn purge_recycle(
+        &self,
+        tids: &[String],
+    ) -> Result<BatchMutationResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match purge_recycle(&self.http, &access_token, tids).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn empty_recycle(&self) -> Result<(), CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match empty_recycle(&self.http, &access_token).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    fn app_id(&self) -> Result<String, CoreError> {
+        self.ensure_settings()?;
+        Ok(self.settings_lock().value.app_id.clone())
+    }
+
+    fn ensure_settings(&self) -> Result<(), CoreError> {
+        match self.settings_lock().error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    fn settings_lock(&self) -> std::sync::MutexGuard<'_, SettingsState> {
+        self.settings
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+}

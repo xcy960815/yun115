@@ -1,0 +1,124 @@
+mod app;
+mod auth;
+mod clock;
+mod commands;
+mod download;
+mod error;
+pub mod files;
+mod http;
+mod json;
+pub mod keychain;
+mod plan;
+mod storage;
+mod tray;
+
+pub use app::{AppCore, AppSnapshot};
+pub use auth::{AuthStatus, LoginChallenge, LoginStatus};
+pub use download::{
+    BatchDownloadItem, BatchDownloadOutcome, DownloadLimits, DownloadManager, DownloadSink,
+    DownloadStatus, DownloadTaskView,
+};
+pub use error::CoreError;
+pub use files::{
+    BatchMutationResult, CloudFile, CloudPage, CloudPath, CreatedFolder, FileDetail, FileFilter,
+    FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage, RecycleQuery, SearchQuery,
+    UpdatedFile,
+};
+pub use plan::{FolderDownloadPlan, FolderPlanFile};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+use std::sync::Arc;
+
+use tauri::{Emitter, Manager};
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data_directory = app.path().app_data_dir()?;
+            let core = AppCore::new(data_directory.clone())?;
+            let handle = app.handle().clone();
+            let manager = DownloadManager::new(
+                core.auth().clone(),
+                core.http_client(),
+                Arc::new(move |view| {
+                    // 事件只包含任务 ID、展示字段与进度数字；不含下载地址等敏感数据。
+                    let _ = handle.emit("download:progress", view);
+                }),
+                data_directory,
+                core.download_limits(),
+            );
+            let resume_manager = manager.clone();
+            tauri::async_runtime::spawn(async move {
+                resume_manager.resume_pending().await;
+            });
+            app.manage(core);
+            app.manage(manager);
+
+            if let Some(main_window) = app.get_webview_window("main") {
+                let app_handle = app.handle().clone();
+                main_window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        let close_to_tray = app_handle
+                            .try_state::<AppCore>()
+                            .and_then(|core| core.close_to_tray().ok())
+                            .unwrap_or(true);
+                        api.prevent_close();
+                        if close_to_tray {
+                            if let Some(window) = app_handle.get_webview_window("main") {
+                                let _ = window.hide();
+                            }
+                        } else {
+                            app_handle.exit(0);
+                        }
+                    }
+                });
+            }
+
+            tray::setup_tray(app)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_bootstrap,
+            commands::save_app_id,
+            commands::save_download_settings,
+            commands::start_login,
+            commands::poll_login,
+            commands::cancel_login,
+            commands::logout,
+            commands::list_files,
+            commands::search_files,
+            commands::file_detail,
+            commands::create_folder,
+            commands::rename_file,
+            commands::set_star,
+            commands::move_files,
+            commands::copy_files,
+            commands::delete_files,
+            commands::list_recycle,
+            commands::restore_recycle,
+            commands::purge_recycle,
+            commands::empty_recycle,
+            commands::plan_folder_download,
+            commands::download_file,
+            commands::download_batch,
+            commands::download_pause,
+            commands::download_resume,
+            commands::download_cancel,
+            commands::download_retry,
+            commands::download_snapshot,
+        ])
+        .build(tauri::generate_context!())
+        .expect("Yun115 启动失败")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show_main_window(app_handle);
+            }
+        });
+}
