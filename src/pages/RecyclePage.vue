@@ -1,13 +1,6 @@
 <script setup lang="ts">
-import {
-  NButton,
-  NDataTable,
-  NEmpty,
-  NSpin,
-  type DataTableColumns,
-  type DataTableRowKey
-} from 'naive-ui'
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { NButton, NCheckbox, NEmpty, NSelect, NSpin } from 'naive-ui'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   emptyRecycle,
   listRecycle,
@@ -53,9 +46,20 @@ const writing = ref(false)
 const writeError = ref<DesktopError | null>(null)
 const mutationNotice = ref<MutationNotice | null>(null)
 
+const recyclePageSizeOptions = [
+  { label: '20', value: 20 },
+  { label: '30', value: 30 },
+  { label: '50', value: 50 },
+  { label: '100', value: 100 }
+]
+
 const recycleSelectedItems = computed(() =>
   recycleItems.value.filter((item) => recycleSelectedIds.value.has(item.id))
 )
+const recycleRangeLabel = computed(() => {
+  if (recycleCount.value === 0) return '共 0 项'
+  return `第 ${recycleOffset.value + 1}–${recycleOffset.value + recycleItems.value.length} 项，共 ${recycleCount.value} 项`
+})
 
 onMounted(() => {
   if (authenticated.value) void loadRecycle(0)
@@ -97,68 +101,28 @@ async function loadRecycle(nextOffset: number) {
   }
 }
 
-const checkedRowKeys = computed<DataTableRowKey[]>({
-  get: () => Array.from(recycleSelectedIds.value),
-  set: (keys) => {
-    recycleSelectedIds.value = new Set(keys.map(String))
-  }
-})
+function rowChecked(item: RecycleItem) {
+  return recycleSelectedIds.value.has(item.id)
+}
 
-const recycleColumns = computed<DataTableColumns<RecycleItem>>(() => [
-  { type: 'selection', width: 40 },
-  {
-    title: '名称',
-    key: 'name',
-    ellipsis: { tooltip: true },
-    render(item) {
-      return h('span', { class: 'item-name-cell' }, [
-        h('span', { class: 'item-icon', 'aria-hidden': 'true' }, item.isDirectory ? '▸' : '·'),
-        h('span', { class: 'item-name' }, item.name)
-      ])
-    }
-  },
-  {
-    title: '类型',
-    key: 'type',
-    width: 88,
-    render(item) {
-      return h('span', { class: 'muted' }, item.isDirectory ? '文件夹' : '文件')
-    }
-  },
-  {
-    title: '大小',
-    key: 'size',
-    width: 100,
-    align: 'right',
-    render(item) {
-      return item.isDirectory ? '—' : formatBytes(item.size)
-    }
-  },
-  {
-    title: '原目录',
-    key: 'parentName',
-    ellipsis: { tooltip: true },
-    render(item) {
-      return h('span', { class: 'muted' }, item.parentName || '—')
-    }
-  },
-  {
-    title: '删除时间',
-    key: 'deletedAt',
-    width: 160,
-    render(item) {
-      return h('span', { class: 'muted' }, formatDate(item.deletedAt))
-    }
-  },
-  {
-    title: '状态',
-    key: 'status',
-    width: 88,
-    render(item) {
-      return h('span', { class: 'muted' }, item.status === -1 ? '还原中' : '可还原')
-    }
+function toggleSelected(item: RecycleItem) {
+  const next = new Set(recycleSelectedIds.value)
+  if (next.has(item.id)) next.delete(item.id)
+  else next.add(item.id)
+  recycleSelectedIds.value = next
+}
+
+function selectAllPage() {
+  recycleSelectedIds.value = new Set(recycleItems.value.map((item) => item.id))
+}
+
+function invertSelection() {
+  const next = new Set<string>()
+  for (const item of recycleItems.value) {
+    if (!recycleSelectedIds.value.has(item.id)) next.add(item.id)
   }
-])
+  recycleSelectedIds.value = next
+}
 
 function closeMutationNotice() {
   mutationNotice.value = null
@@ -313,34 +277,74 @@ function requestEmptyRecycle() {
 </script>
 
 <template>
-  <main class="browser-view">
-    <section class="browser-header">
-      <div>
-        <p class="eyebrow">回收站</p>
-        <h2>回收站</h2>
-      </div>
-      <div class="browser-actions">
-        <n-button secondary size="small" :disabled="recycleLoading" @click="loadRecycle(0)">
-          刷新
-        </n-button>
-        <n-button
-          secondary
-          size="small"
+  <main class="files-page">
+    <header class="files-title-row">
+      <h1>回收站</h1>
+      <span class="files-title-caption">文件保留15天后删除</span>
+      <div class="files-crumbs-tools">
+        <button
+          type="button"
+          class="files-tool-btn is-icon"
+          :disabled="recycleLoading"
+          title="刷新"
+          @click="loadRecycle(0)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M19 12a7 7 0 1 1-2.05-4.95M19 4v3.5h-3.5"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="files-tool-btn"
           :disabled="writing || recycleLoading || recycleCount === 0"
           @click="requestRestoreAll"
         >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3M4.5 12V7.5m0 4.5H9"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
           全部还原…
-        </n-button>
+        </button>
         <n-button
-          secondary
-          size="small"
+          type="primary"
           :disabled="writing || recycleLoading || recycleCount === 0"
           @click="requestEmptyRecycle"
         >
-          清空回收站…
+          <span class="primary-btn-content">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M9 4h6m-8 3h10m-1.2 0-.8 12.2a1.5 1.5 0 0 1-1.5 1.4H9.5a1.5 1.5 0 0 1-1.5-1.4L7.2 7"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            清空回收站
+          </span>
         </n-button>
       </div>
-    </section>
+    </header>
+
+    <p v-if="recyclePasswordProtected" class="error-banner" style="margin-top: 12px">
+      当前账号可能开启了回收站密码；开放接口无法提交密码，还原/删除可能失败。
+    </p>
+    <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+    <p v-if="recycleError" class="error-banner">
+      {{ recycleError.message }}
+      <n-button text type="primary" @click="loadRecycle(0)">重试</n-button>
+    </p>
 
     <section v-if="recycleSelectedItems.length" class="batch-bar" aria-label="回收站批量操作">
       <span
@@ -357,34 +361,87 @@ function requestEmptyRecycle() {
       </n-button>
     </section>
 
-    <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
-    <p v-if="recycleError" class="error-banner">
-      {{ recycleError.message }}
-      <n-button text type="primary" @click="loadRecycle(0)">重试</n-button>
-    </p>
-
-    <section class="panel file-panel recycle-panel">
-      <div class="recycle-toolbar">
-        <p class="hint">
-          回收站项目通常保留约 15 天。永久删除与清空不可恢复。
-          <template v-if="recyclePasswordProtected">
-            当前账号可能开启了回收站密码；开放接口无法提交密码，还原/删除可能失败。
-          </template>
-        </p>
-      </div>
-
+    <section class="files-table-wrap">
       <n-spin :show="recycleLoading">
-        <n-data-table
-          v-if="recycleItems.length"
-          :columns="recycleColumns"
-          :data="recycleItems"
-          :row-key="(row: RecycleItem) => row.id"
-          v-model:checked-row-keys="checkedRowKeys"
-          :bordered="false"
-          :single-line="false"
-          size="small"
-          :pagination="false"
-        />
+        <div v-if="recycleItems.length" class="files-table-scroll">
+          <table class="files-table">
+            <thead>
+              <tr>
+                <th style="width: 40px"></th>
+                <th>文件名</th>
+                <th class="files-cell-center" style="width: 110px">大小</th>
+                <th class="files-cell-center" style="width: 160px">原目录</th>
+                <th class="files-cell-center" style="width: 92px">类型</th>
+                <th class="files-cell-center" style="width: 150px">删除时间</th>
+                <th class="files-cell-center" style="width: 88px">状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in recycleItems" :key="item.id">
+                <td @click.stop>
+                  <n-checkbox
+                    size="small"
+                    :checked="rowChecked(item)"
+                    :disabled="recycleLoading"
+                    @update:checked="() => toggleSelected(item)"
+                  />
+                </td>
+                <td>
+                  <span class="files-name-cell">
+                    <svg
+                      v-if="item.isDirectory"
+                      class="files-folder-icon"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M3 6.9c0-.9.7-1.6 1.6-1.6h4.2c.5 0 1 .23 1.3.63l1 1.27h8.3c.9 0 1.6.7 1.6 1.6v1.3H3V6.9Z"
+                        fill="#f0a53a"
+                      />
+                      <path
+                        d="M3 9.8h18v7.6c0 .9-.7 1.6-1.6 1.6H4.6c-.9 0-1.6-.7-1.6-1.6V9.8Z"
+                        fill="#ffcd4d"
+                      />
+                    </svg>
+                    <svg
+                      v-else
+                      class="files-file-icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linejoin="round"
+                      />
+                      <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
+                    </svg>
+                    <span class="item-name" :title="item.name">{{ item.name }}</span>
+                  </span>
+                </td>
+                <td class="files-cell-center files-cell-num">
+                  {{ item.isDirectory ? '—' : formatBytes(item.size) }}
+                </td>
+                <td class="files-cell-center files-cell-muted">
+                  <span class="item-name" :title="item.parentName">{{
+                    item.parentName || '—'
+                  }}</span>
+                </td>
+                <td class="files-cell-center files-cell-muted">
+                  {{ item.isDirectory ? '文件夹' : '文件' }}
+                </td>
+                <td class="files-cell-center files-cell-muted files-cell-num">
+                  {{ formatDate(item.deletedAt) }}
+                </td>
+                <td class="files-cell-center files-cell-muted">
+                  {{ item.status === -1 ? '还原中' : '可还原' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <div v-else-if="recycleLoading" class="spin-placeholder" />
         <n-empty v-else class="panel-empty">
           <template #default>
@@ -400,28 +457,70 @@ function requestEmptyRecycle() {
         </n-empty>
       </n-spin>
 
-      <footer class="pager">
-        <n-button
-          secondary
-          size="small"
-          :disabled="recycleOffset === 0 || recycleLoading"
-          @click="loadRecycle(Math.max(0, recycleOffset - recyclePageSize))"
+      <footer class="files-bottom-bar">
+        <button
+          type="button"
+          class="files-link-btn"
+          :disabled="recycleLoading || recycleItems.length === 0"
+          @click="selectAllPage"
         >
-          上一页
-        </n-button>
-        <span class="muted">{{
-          recycleCount === 0
-            ? '共 0 项'
-            : `第 ${recycleOffset + 1}–${recycleOffset + recycleItems.length} 项，共 ${recycleCount} 项`
-        }}</span>
-        <n-button
-          secondary
-          size="small"
-          :disabled="!recycleHasMore || recycleLoading"
-          @click="loadRecycle(recycleOffset + recyclePageSize)"
+          全选
+        </button>
+        <button
+          type="button"
+          class="files-link-btn"
+          :disabled="recycleLoading || recycleItems.length === 0"
+          @click="invertSelection"
         >
-          下一页
-        </n-button>
+          反选
+        </button>
+        <span class="files-count">{{ recycleRangeLabel }}</span>
+        <div class="files-bottom-right">
+          <button
+            type="button"
+            class="page-step"
+            :disabled="recycleOffset === 0 || recycleLoading"
+            title="上一页"
+            @click="loadRecycle(Math.max(0, recycleOffset - recyclePageSize))"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m14 6-6 6 6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="page-step"
+            :disabled="!recycleHasMore || recycleLoading"
+            title="下一页"
+            @click="loadRecycle(recycleOffset + recyclePageSize)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m10 6 6 6-6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <span class="files-page-size">
+            每页显示
+            <n-select
+              v-model:value="recyclePageSize"
+              :options="recyclePageSizeOptions"
+              size="small"
+              style="width: 78px"
+              @update:value="loadRecycle(0)"
+            />
+          </span>
+        </div>
       </footer>
     </section>
 

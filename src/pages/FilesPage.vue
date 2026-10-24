@@ -1110,7 +1110,7 @@ function typeLabel(file: CloudFile) {
             <thead>
               <tr>
                 <th style="width: 40px"></th>
-                <th>名称</th>
+                <th>文件名</th>
                 <th style="width: 110px; text-align: right">大小</th>
                 <th style="width: 92px">类型</th>
                 <th style="width: 150px">修改时间</th>

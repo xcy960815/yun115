@@ -126,6 +126,31 @@ const bootstrap = {
   closeToTray: false
 }
 
+function sampleRecyclePage(rawArgs: Record<string, unknown>) {
+  // list_recycle 的参数包裹在 { query } 内。
+  const args = (rawArgs.query ?? rawArgs) as Record<string, unknown>
+  const offset = typeof args.offset === 'number' ? args.offset : 0
+  const limit = typeof args.limit === 'number' ? args.limit : 30
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const items = sampleFiles.slice(0, 23).map((file, index) => ({
+    id: `recycle-${index + 1}`,
+    name: file.name,
+    isDirectory: file.isDirectory,
+    size: file.isDirectory ? 0 : file.size,
+    deletedAt: nowSeconds - (index + 1) * 86_400 - index * 3_600,
+    parentName: index % 3 === 0 ? '示例文件夹' : '全部文件',
+    status: index === 5 ? -1 : 0
+  }))
+  return {
+    items: items.slice(offset, offset + limit),
+    count: items.length,
+    offset,
+    limit,
+    hasMore: offset + limit < items.length,
+    passwordProtected: false
+  }
+}
+
 function invoke(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   switch (command) {
     case 'app_bootstrap':
@@ -135,6 +160,8 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
     case 'list_files':
     case 'search_files':
       return Promise.resolve(samplePage(args))
+    case 'list_recycle':
+      return Promise.resolve(sampleRecyclePage(args))
     case 'file_detail':
       return Promise.resolve({
         id: String(args.fileId ?? ''),

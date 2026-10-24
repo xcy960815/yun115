@@ -1144,6 +1144,10 @@ button {
   padding: 4px 2px 0;
 }
 
+.files-title-row .files-crumbs-tools {
+  margin-left: auto;
+}
+
 .files-title-row h1 {
   margin: 0;
   color: var(--text);
@@ -1549,4 +1553,26 @@ button {
 /* 表格复选框：参考端为圆角方形 */
 .files-table .n-checkbox .n-checkbox-box {
   border-radius: 5px;
+}
+
+/* 页题旁的灰色说明（回收站等页面使用） */
+.files-title-caption {
+  color: var(--faint);
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.files-cell-center {
+  text-align: center;
+}
+
+.primary-btn-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.primary-btn-content svg {
+  width: 16px;
+  height: 16px;
 }
