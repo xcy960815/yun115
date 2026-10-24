@@ -151,6 +151,80 @@ function sampleRecyclePage(rawArgs: Record<string, unknown>) {
   }
 }
 
+const OFFLINE_SAMPLES = [
+  {
+    name: 'sample-video-01.mp4',
+    url: 'https://example.com/media/sample-video-01.mp4',
+    status: 1,
+    percent: 64
+  },
+  {
+    name: 'sample-video-02.mp4',
+    url: 'https://example.com/media/sample-video-02.mp4',
+    status: 2,
+    percent: 100
+  },
+  {
+    name: '季度报表合集 2026',
+    url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+    status: 1,
+    percent: 12
+  },
+  {
+    name: '示例文档-产品说明.pdf',
+    url: 'https://example.com/docs/spec.pdf',
+    status: 2,
+    percent: 100
+  },
+  {
+    name: 'archive-2024.zip',
+    url: 'https://example.com/arch/archive-2024.zip',
+    status: -1,
+    percent: 0
+  },
+  {
+    name: '示例图片-风景.jpg',
+    url: 'https://example.com/img/landscape.jpg',
+    status: 2,
+    percent: 100
+  },
+  {
+    name: 'demo-presentation.pptx',
+    url: 'https://example.com/deck/demo.pptx',
+    status: 0,
+    percent: 0
+  },
+  { name: 'notes.txt', url: 'ftp://example.com/notes.txt', status: 2, percent: 100 }
+] as const
+
+function sampleOfflinePage(rawArgs: Record<string, unknown>) {
+  // list_offline_tasks 的参数包裹在 { query: { page } } 内。
+  const args = (rawArgs.query ?? rawArgs) as Record<string, unknown>
+  const pageNo = typeof args.page === 'number' ? args.page : 1
+  const pageSize = 10
+  const tasks = OFFLINE_SAMPLES.map((sample, index) => ({
+    infoHash: `devhash${String(index).padStart(4, '0')}`,
+    name: sample.name,
+    size: (index + 3) * 268_435_456,
+    percentDone: sample.percent,
+    status: sample.status,
+    url: sample.url,
+    addTime: Math.floor(Date.now() / 1000) - (index + 1) * 7_200,
+    lastUpdate: Math.floor(Date.now() / 1000) - index * 60,
+    fileId: index % 2 === 0 ? `devfile-${index}` : null,
+    wpPathId: '0'
+  }))
+  const start = (pageNo - 1) * pageSize
+  const pageTasks = tasks.slice(start, start + pageSize)
+  return {
+    page: pageNo,
+    pageCount: Math.max(1, Math.ceil(tasks.length / pageSize)),
+    count: tasks.length,
+    tasks: pageTasks,
+    hasMore: start + pageSize < tasks.length
+  }
+}
+
 function invoke(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   switch (command) {
     case 'app_bootstrap':
@@ -162,6 +236,10 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
       return Promise.resolve(samplePage(args))
     case 'list_recycle':
       return Promise.resolve(sampleRecyclePage(args))
+    case 'offline_quota':
+      return Promise.resolve({ count: 500, used: 12, surplus: null })
+    case 'list_offline_tasks':
+      return Promise.resolve(sampleOfflinePage(args))
     case 'file_detail':
       return Promise.resolve({
         id: String(args.fileId ?? ''),

@@ -1,15 +1,6 @@
 <script setup lang="ts">
-import {
-  NButton,
-  NCheckbox,
-  NDataTable,
-  NEmpty,
-  NInput,
-  NSpin,
-  type DataTableColumns,
-  type DataTableRowKey
-} from 'naive-ui'
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { NButton, NCheckbox, NDropdown, NInput, NSpin } from 'naive-ui'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
   addOfflineUrls,
@@ -100,6 +91,15 @@ const torrentWantedSize = computed(() => {
   return total
 })
 
+const addMenuOptions = [
+  { label: '添加链接任务', key: 'add-urls' },
+  { label: '添加 BT 种子任务', key: 'add-bt' }
+]
+
+function onAddMenuSelect(key: string | number) {
+  document.getElementById(String(key))?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
 onMounted(() => {
   if (authenticated.value) {
     void refreshAll()
@@ -158,64 +158,28 @@ async function loadTasks(nextPage: number) {
   }
 }
 
-const checkedRowKeys = computed<DataTableRowKey[]>({
-  get: () => Array.from(selectedHashes.value),
-  set: (keys) => {
-    selectedHashes.value = new Set(keys.map(String))
-  }
-})
+function rowChecked(task: OfflineTask) {
+  return selectedHashes.value.has(task.infoHash)
+}
 
-const taskColumns = computed<DataTableColumns<OfflineTask>>(() => [
-  { type: 'selection', width: 40 },
-  {
-    title: '名称',
-    key: 'name',
-    ellipsis: { tooltip: true },
-    render(task) {
-      const children = [h('span', { class: 'item-name' }, task.name || '（未命名任务）')]
-      if (task.url) {
-        children.push(
-          h('div', { class: 'muted', style: 'font-size: 0.85em; word-break: break-all' }, task.url)
-        )
-      }
-      return h('div', children)
-    }
-  },
-  {
-    title: '状态',
-    key: 'status',
-    width: 88,
-    render(task) {
-      return h('span', { class: 'muted' }, statusLabel(task.status))
-    }
-  },
-  {
-    title: '进度',
-    key: 'percentDone',
-    width: 80,
-    align: 'right',
-    render(task) {
-      return `${Math.floor(task.percentDone)}%`
-    }
-  },
-  {
-    title: '大小',
-    key: 'size',
-    width: 100,
-    align: 'right',
-    render(task) {
-      return task.size > 0 ? formatBytes(task.size) : '—'
-    }
-  },
-  {
-    title: '添加时间',
-    key: 'addTime',
-    width: 160,
-    render(task) {
-      return h('span', { class: 'muted' }, formatDate(task.addTime))
-    }
+function toggleSelected(task: OfflineTask) {
+  const next = new Set(selectedHashes.value)
+  if (next.has(task.infoHash)) next.delete(task.infoHash)
+  else next.add(task.infoHash)
+  selectedHashes.value = next
+}
+
+function selectAllPage() {
+  selectedHashes.value = new Set(tasks.value.map((task) => task.infoHash))
+}
+
+function invertSelection() {
+  const next = new Set<string>()
+  for (const task of tasks.value) {
+    if (!selectedHashes.value.has(task.infoHash)) next.add(task.infoHash)
   }
-])
+  selectedHashes.value = next
+}
 
 function statusLabel(status: number): string {
   if (status === -1) return '失败'
@@ -478,288 +442,406 @@ function requestClear(flag: OfflineClearFlag) {
 </script>
 
 <template>
-  <main class="browser-view">
-    <section class="browser-header">
-      <div>
-        <p class="eyebrow">云下载</p>
-        <h2>离线 / 云下载</h2>
-        <p v-if="quotaLabel" class="hint">{{ quotaLabel }}</p>
-        <p v-else-if="quotaError" class="hint">配额：{{ quotaError.message }}</p>
-      </div>
-      <div class="browser-actions">
-        <n-button
-          secondary
-          size="small"
+  <main class="files-page">
+    <header class="files-title-row">
+      <h1>云下载</h1>
+      <span v-if="quotaLabel" class="files-title-caption">{{ quotaLabel }}</span>
+      <span v-else-if="quotaError" class="files-title-caption">配额：{{ quotaError.message }}</span>
+      <div class="files-crumbs-tools">
+        <button
+          type="button"
+          class="files-tool-btn is-icon"
           :disabled="loading || writing || loggedOut"
+          title="刷新"
           @click="refreshAll"
         >
-          刷新
-        </n-button>
-        <n-button
-          secondary
-          size="small"
-          :disabled="writing || loggedOut"
-          @click="requestClear('done')"
-        >
-          清空已完成…
-        </n-button>
-        <n-button
-          secondary
-          size="small"
-          :disabled="writing || loggedOut"
-          @click="requestClear('failed')"
-        >
-          清空失败…
-        </n-button>
-        <n-button
-          secondary
-          size="small"
-          :disabled="writing || loggedOut"
-          @click="requestClear('inProgress')"
-        >
-          清空进行中…
-        </n-button>
-        <n-button
-          secondary
-          size="small"
-          :disabled="writing || loggedOut"
-          @click="requestClear('all')"
-        >
-          清空全部…
-        </n-button>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M19 12a7 7 0 1 1-2.05-4.95M19 4v3.5h-3.5"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <n-dropdown trigger="click" :options="addMenuOptions" @select="onAddMenuSelect">
+          <n-button type="primary" :disabled="loggedOut">
+            <span class="primary-btn-content">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M7.5 18h9a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7.5 18Z"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M12 10v5m0 0 2.2-2.2M12 15l-2.2-2.2"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              云下载
+            </span>
+          </n-button>
+        </n-dropdown>
       </div>
-    </section>
+    </header>
 
-    <section class="panel download-panel">
-      <header class="download-head">
-        <p class="eyebrow">添加链接任务</p>
-      </header>
-      <p class="hint">
-        支持 HTTP(S)、FTP、磁力链、电驴链接；多条请换行分隔。保存目录填文件夹 ID，根目录为 0。
-      </p>
-      <form class="setup-form" @submit.prevent="submitUrls">
-        <label>
-          下载链接
-          <n-input
-            v-model:value="urlInput"
-            type="textarea"
-            :rows="5"
-            :disabled="writing || loggedOut"
-            placeholder="每行一个链接，含 magnet / ed2k"
-          />
-        </label>
-        <label>
-          保存到文件夹 ID
-          <n-input
-            v-model:value="wpPathId"
-            inputmode="numeric"
-            :disabled="writing || loggedOut"
-            placeholder="0"
-          />
-        </label>
-        <div class="form-actions">
-          <n-button
-            type="primary"
-            size="small"
-            attr-type="submit"
-            :disabled="writing || loggedOut || !urlInput.trim()"
-          >
-            添加链接任务
-          </n-button>
-        </div>
-      </form>
-      <p v-if="writeError && !torrentLocalOutcomes?.length && !btResult" class="error-banner">
-        {{ writeError.message }}
-      </p>
-      <ul v-if="addOutcomes?.length" class="batch-failure-list" aria-label="链接添加结果">
-        <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
-          <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
-          <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
-        </li>
-      </ul>
-    </section>
-
-    <section class="panel download-panel">
-      <header class="download-head">
-        <p class="eyebrow">添加 BT / 种子任务</p>
-      </header>
-      <p class="hint">
-        开放接口需网盘内种子的凭证。填写云盘种子文件 ID 或选择本地
-        .torrent（会先上传到上方保存目录）后，先解析文件列表并勾选，再添加离线任务。
-      </p>
-      <form class="setup-form" @submit.prevent="previewBtFromCloud">
-        <label>
-          网盘种子文件 ID
-          <n-input
-            v-model:value="torrentFileId"
-            inputmode="numeric"
-            :disabled="writing || previewingTorrent || loggedOut"
-            placeholder="云盘中 .torrent 的文件 ID"
-          />
-        </label>
-        <div class="form-actions">
-          <n-button
-            type="primary"
-            size="small"
-            attr-type="submit"
-            :disabled="writing || previewingTorrent || loggedOut || !torrentFileId.trim()"
-          >
-            {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
-          </n-button>
-          <n-button
-            secondary
-            size="small"
-            :disabled="writing || previewingTorrent || loggedOut"
-            @click="previewBtFromLocal"
-          >
-            选择本地 .torrent…
-          </n-button>
-        </div>
-      </form>
-
-      <div v-if="torrentPreview" class="torrent-preview" aria-label="种子文件列表">
-        <header class="torrent-preview__head">
-          <div>
-            <strong>{{ torrentPreview.torrentName || '未命名种子' }}</strong>
-            <p class="muted">
-              共 {{ torrentPreview.fileCount }} 个文件 ·
-              {{ torrentPreview.fileSize > 0 ? formatBytes(torrentPreview.fileSize) : '—' }}
-              <template v-if="torrentPreviewSource?.kind === 'local'"> · 本地已暂存 </template>
-            </p>
-          </div>
-          <div class="form-actions">
-            <n-button secondary size="small" :disabled="writing" @click="clearTorrentPreview">
-              取消
-            </n-button>
-            <n-button
-              type="primary"
-              size="small"
-              :disabled="writing || torrentWantedCount === 0"
-              @click="confirmTorrentAdd"
-            >
-              {{ writing ? '正在添加…' : '添加所选（' + torrentWantedCount + '）' }}
-            </n-button>
-          </div>
-        </header>
-        <p class="hint">
-          已选 {{ torrentWantedCount }} 项
-          <template v-if="torrentWantedSize > 0"> · {{ formatBytes(torrentWantedSize) }} </template>
-        </p>
-        <div class="torrent-preview__toolbar">
-          <n-checkbox
-            class="torrent-preview__all"
-            :checked="torrentAllSelected"
-            :disabled="writing"
-            @update:checked="toggleTorrentSelectAll"
-          >
-            全选
-          </n-checkbox>
-        </div>
-        <ul class="torrent-file-list">
-          <li v-for="file in torrentPreview.files" :key="file.index">
-            <label>
-              <n-checkbox
-                :checked="torrentWanted.has(file.index)"
-                :disabled="writing"
-                @update:checked="() => toggleTorrentFile(file.index)"
-              />
-              <span class="torrent-file-list__name">{{
-                file.path || `文件 #${file.index + 1}`
-              }}</span>
-              <span class="muted numeric">{{ file.size > 0 ? formatBytes(file.size) : '—' }}</span>
-            </label>
-          </li>
-        </ul>
-      </div>
-
-      <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
-      <p v-if="btResult" class="hint">
-        已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }} 个文件）
-      </p>
-      <ul v-if="torrentLocalOutcomes?.length" class="batch-failure-list" aria-label="种子添加结果">
-        <li v-for="(outcome, index) in torrentLocalOutcomes" :key="`${outcome.path}-${index}`">
-          <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
-          <span class="muted">{{
-            outcome.result?.torrentName || outcome.path.split(/[/\\]/).pop() || outcome.path
-          }}</span>
-          <span v-if="outcome.error" class="muted"> — {{ outcome.error.message }}</span>
-        </li>
-      </ul>
-    </section>
-
-    <section v-if="selectedTasks.length" class="batch-bar" aria-label="云下载批量操作">
-      <span
-        >已选 <strong>{{ selectedTasks.length }}</strong> 项</span
-      >
-      <n-button
-        type="primary"
-        size="small"
-        :disabled="writing"
+    <section class="files-actions files-actions--plain" aria-label="云下载操作">
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || selectedTasks.length === 0"
         @click="requestDeleteSelected(false)"
       >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M9 4h6m-8 3h10m-1.2 0-.8 12.2a1.5 1.5 0 0 1-1.5 1.4H9.5a1.5 1.5 0 0 1-1.5-1.4L7.2 7"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
         删除任务…
-      </n-button>
-      <n-button secondary size="small" :disabled="writing" @click="requestDeleteSelected(true)">
+      </button>
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || selectedTasks.length === 0"
+        @click="requestDeleteSelected(true)"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M9 4h6m-8 3h10M7 7l-.7 11.3a1.6 1.6 0 0 0 1.6 1.7h8.2a1.6 1.6 0 0 0 1.6-1.7L17 7m-10 0 2-3h6l2 3"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
         删除任务并删源文件…
-      </n-button>
-      <n-button secondary size="small" :disabled="writing" @click="selectedHashes = new Set()">
-        取消选择
+      </button>
+
+      <span class="files-action-divider" />
+
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || loggedOut"
+        @click="requestClear('done')"
+      >
+        清空已完成…
+      </button>
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || loggedOut"
+        @click="requestClear('failed')"
+      >
+        清空失败…
+      </button>
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || loggedOut"
+        @click="requestClear('inProgress')"
+      >
+        清空进行中…
+      </button>
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || loggedOut"
+        @click="requestClear('all')"
+      >
+        清空全部…
+      </button>
+    </section>
+
+    <section id="add-urls" class="inline-form-bar" aria-label="添加链接任务">
+      <label class="inline-form-bar__grow">
+        <span>下载链接（多条换行分隔）</span>
+        <n-input
+          v-model:value="urlInput"
+          type="textarea"
+          :rows="3"
+          :disabled="writing || loggedOut"
+          placeholder="每行一个链接，支持 HTTP(S) / FTP / 磁力链 / 电驴"
+        />
+      </label>
+      <label class="inline-form-bar__id">
+        <span>保存到文件夹 ID</span>
+        <n-input
+          v-model:value="wpPathId"
+          inputmode="numeric"
+          :disabled="writing || loggedOut"
+          placeholder="0"
+        />
+      </label>
+      <n-button
+        type="primary"
+        attr-type="submit"
+        :disabled="writing || loggedOut || !urlInput.trim()"
+        @click="submitUrls"
+      >
+        添加链接任务
       </n-button>
     </section>
+    <ul v-if="addOutcomes?.length" class="batch-failure-list" aria-label="链接添加结果">
+      <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
+        <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+        <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
+      </li>
+    </ul>
+
+    <section id="add-bt" class="inline-form-bar" aria-label="添加 BT 种子任务">
+      <label class="inline-form-bar__grow">
+        <span>网盘种子文件 ID（或选择本地 .torrent，会先上传到保存目录）</span>
+        <n-input
+          v-model:value="torrentFileId"
+          inputmode="numeric"
+          :disabled="writing || previewingTorrent || loggedOut"
+          placeholder="云盘中 .torrent 的文件 ID"
+        />
+      </label>
+      <n-button
+        type="primary"
+        :disabled="writing || previewingTorrent || loggedOut || !torrentFileId.trim()"
+        @click="previewBtFromCloud"
+      >
+        {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
+      </n-button>
+      <n-button
+        secondary
+        :disabled="writing || previewingTorrent || loggedOut"
+        @click="previewBtFromLocal"
+      >
+        选择本地 .torrent…
+      </n-button>
+    </section>
+
+    <div v-if="torrentPreview" class="torrent-preview" aria-label="种子文件列表">
+      <header class="torrent-preview__head">
+        <div>
+          <strong>{{ torrentPreview.torrentName || '未命名种子' }}</strong>
+          <p class="muted">
+            共 {{ torrentPreview.fileCount }} 个文件 ·
+            {{ torrentPreview.fileSize > 0 ? formatBytes(torrentPreview.fileSize) : '—' }}
+            <template v-if="torrentPreviewSource?.kind === 'local'"> · 本地已暂存 </template>
+          </p>
+        </div>
+        <div class="form-actions">
+          <n-button secondary size="small" :disabled="writing" @click="clearTorrentPreview">
+            取消
+          </n-button>
+          <n-button
+            type="primary"
+            size="small"
+            :disabled="writing || torrentWantedCount === 0"
+            @click="confirmTorrentAdd"
+          >
+            {{ writing ? '正在添加…' : '添加所选（' + torrentWantedCount + '）' }}
+          </n-button>
+        </div>
+      </header>
+      <p class="hint">
+        已选 {{ torrentWantedCount }} 项
+        <template v-if="torrentWantedSize > 0"> · {{ formatBytes(torrentWantedSize) }} </template>
+      </p>
+      <div class="torrent-preview__toolbar">
+        <n-checkbox
+          class="torrent-preview__all"
+          :checked="torrentAllSelected"
+          :disabled="writing"
+          @update:checked="toggleTorrentSelectAll"
+        >
+          全选
+        </n-checkbox>
+      </div>
+      <ul class="torrent-file-list">
+        <li v-for="file in torrentPreview.files" :key="file.index">
+          <label>
+            <n-checkbox
+              :checked="torrentWanted.has(file.index)"
+              :disabled="writing"
+              @update:checked="() => toggleTorrentFile(file.index)"
+            />
+            <span class="torrent-file-list__name">{{
+              file.path || `文件 #${file.index + 1}`
+            }}</span>
+            <span class="muted numeric">{{ file.size > 0 ? formatBytes(file.size) : '—' }}</span>
+          </label>
+        </li>
+      </ul>
+    </div>
+
+    <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+    <p v-if="btResult" class="hint">
+      已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }} 个文件）
+    </p>
+    <ul v-if="torrentLocalOutcomes?.length" class="batch-failure-list" aria-label="种子添加结果">
+      <li v-for="(outcome, index) in torrentLocalOutcomes" :key="`${outcome.path}-${index}`">
+        <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+        <span class="muted">{{
+          outcome.result?.torrentName || outcome.path.split(/[/\\]/).pop() || outcome.path
+        }}</span>
+        <span v-if="outcome.error" class="muted"> — {{ outcome.error.message }}</span>
+      </li>
+    </ul>
 
     <p v-if="listError" class="error-banner">
       {{ listError.message }}
       <n-button text type="primary" @click="loadTasks(1)">重试</n-button>
     </p>
 
-    <section class="panel file-panel">
+    <section class="files-table-wrap">
       <n-spin :show="loading">
-        <n-data-table
-          v-if="tasks.length"
-          :columns="taskColumns"
-          :data="tasks"
-          :row-key="(row: OfflineTask) => row.infoHash"
-          v-model:checked-row-keys="checkedRowKeys"
-          :bordered="false"
-          :single-line="false"
-          size="small"
-          :pagination="false"
-        />
+        <div v-if="tasks.length" class="files-table-scroll">
+          <table class="files-table">
+            <thead>
+              <tr>
+                <th style="width: 40px"></th>
+                <th>文件名</th>
+                <th class="files-cell-center" style="width: 88px">状态</th>
+                <th class="files-cell-center" style="width: 72px">进度</th>
+                <th style="width: 104px; text-align: right">大小</th>
+                <th class="files-cell-center" style="width: 140px">添加时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="task in tasks"
+                :key="task.infoHash"
+                :class="{ 'is-selected': rowChecked(task) }"
+              >
+                <td @click.stop>
+                  <n-checkbox
+                    size="small"
+                    :checked="rowChecked(task)"
+                    :disabled="loading"
+                    @update:checked="() => toggleSelected(task)"
+                  />
+                </td>
+                <td>
+                  <span class="files-name-stack">
+                    <span class="item-name" :title="task.name">{{
+                      task.name || '（未命名任务）'
+                    }}</span>
+                    <span v-if="task.url" class="files-name-url" :title="task.url">{{
+                      task.url
+                    }}</span>
+                  </span>
+                </td>
+                <td class="files-cell-center files-cell-muted">{{ statusLabel(task.status) }}</td>
+                <td class="files-cell-center files-cell-num">
+                  {{ Math.floor(task.percentDone) }}%
+                </td>
+                <td class="files-cell-num" style="text-align: right">
+                  {{ task.size > 0 ? formatBytes(task.size) : '—' }}
+                </td>
+                <td class="files-cell-center files-cell-muted files-cell-num">
+                  {{ formatDate(task.addTime) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <div v-else-if="loading" class="spin-placeholder" />
-        <n-empty v-else class="panel-empty">
-          <template #default>
-            <strong>{{ loggedOut ? '未登录' : '暂无云下载任务' }}</strong>
-            <p class="muted empty-desc">
-              {{
-                loggedOut
-                  ? '登录后可添加云下载任务、查看配额与任务列表。'
-                  : '添加 HTTP(S) / FTP / 磁力 / 电驴链接或 BT 种子后，任务会出现在这里。'
-              }}
-            </p>
-          </template>
-        </n-empty>
+        <div v-else class="files-empty">
+          <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
+            <path
+              d="M28 70a15 15 0 0 1-1.6-29.9 22 22 0 0 1 42.7-5.6A13.5 13.5 0 0 1 68.5 61"
+              stroke="currentColor"
+              stroke-width="5.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="66" cy="66" r="17" fill="currentColor" />
+            <path
+              d="M66 57v15m0 0 6.5-6.5M66 72l-6.5-6.5"
+              stroke="#fff"
+              stroke-width="4.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <strong>{{ loggedOut ? '未登录' : '暂无云下载任务' }}</strong>
+          <p>
+            <template v-if="loggedOut">登录后可添加云下载任务、查看配额与任务列表。</template>
+            <template v-else> 还没有添加任何云下载任务<br />点击上方按钮开始添加任务 </template>
+          </p>
+        </div>
       </n-spin>
 
-      <footer class="pager">
-        <n-button
-          secondary
-          size="small"
-          :disabled="page <= 1 || loading || loggedOut"
-          @click="loadTasks(page - 1)"
+      <footer class="files-bottom-bar">
+        <button
+          type="button"
+          class="files-link-btn"
+          :disabled="loading || tasks.length === 0 || loggedOut"
+          @click="selectAllPage"
         >
-          上一页
-        </n-button>
-        <span class="muted">{{
+          全选
+        </button>
+        <button
+          type="button"
+          class="files-link-btn"
+          :disabled="loading || tasks.length === 0 || loggedOut"
+          @click="invertSelection"
+        >
+          反选
+        </button>
+        <span class="files-count">{{
           count === 0 ? '共 0 项' : `第 ${page} / ${Math.max(pageCount, 1)} 页，共 ${count} 项`
         }}</span>
-        <n-button
-          secondary
-          size="small"
-          :disabled="!hasMore || loading || loggedOut"
-          @click="loadTasks(page + 1)"
+        <button
+          v-if="selectedTasks.length > 0"
+          type="button"
+          class="files-link-btn"
+          :disabled="loading"
+          @click="selectedHashes = new Set()"
         >
-          下一页
-        </n-button>
+          清除
+        </button>
+        <div class="files-bottom-right">
+          <button
+            type="button"
+            class="page-step"
+            :disabled="page <= 1 || loading || loggedOut"
+            title="上一页"
+            @click="loadTasks(page - 1)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m14 6-6 6 6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="page-step"
+            :disabled="!hasMore || loading || loggedOut"
+            title="下一页"
+            @click="loadTasks(page + 1)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m10 6 6 6-6 6"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
       </footer>
     </section>
   </main>
