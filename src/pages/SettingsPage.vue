@@ -106,7 +106,7 @@ async function loadUserInfo() {
       </div>
     </section>
 
-    <section class="panel setup-panel" aria-label="账号信息">
+    <section class="panel settings-panel" aria-label="账号信息">
       <header class="download-head">
         <div>
           <p class="eyebrow">账号</p>
@@ -168,7 +168,7 @@ async function loadUserInfo() {
       </n-empty>
     </section>
 
-    <section class="panel setup-panel" aria-label="app_id 设置">
+    <section class="panel settings-panel" aria-label="app_id 设置">
       <p class="eyebrow">开放平台</p>
       <h3>app_id</h3>
       <p class="muted">仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>

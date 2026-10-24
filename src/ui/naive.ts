@@ -9,7 +9,7 @@ export const themeOverrides: GlobalThemeOverrides = {
     primaryColorHover: '#3c8cff',
     primaryColorPressed: '#0e5fd8',
     primaryColorSuppl: '#4d9fff',
-    borderRadius: '999px',
+    borderRadius: '10px',
     borderRadiusSmall: '6px',
     fontFamily:
       "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif"
@@ -19,7 +19,9 @@ export const themeOverrides: GlobalThemeOverrides = {
     heightMedium: '34px',
     heightSmall: '28px',
     paddingMedium: '0 16px',
-    paddingSmall: '0 12px'
+    paddingSmall: '0 12px',
+    borderRadius: '999px',
+    borderRadiusSmall: '999px'
   },
   Layout: {
     color: 'transparent',
@@ -83,7 +85,7 @@ export const darkThemeOverrides: GlobalThemeOverrides = {
     primaryColorHover: '#6fb1ff',
     primaryColorPressed: '#3d8fe0',
     primaryColorSuppl: '#4d9fff',
-    borderRadius: '999px',
+    borderRadius: '10px',
     borderRadiusSmall: '6px',
     fontFamily:
       "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif"
@@ -93,7 +95,9 @@ export const darkThemeOverrides: GlobalThemeOverrides = {
     heightMedium: '34px',
     heightSmall: '28px',
     paddingMedium: '0 16px',
-    paddingSmall: '0 12px'
+    paddingSmall: '0 12px',
+    borderRadius: '999px',
+    borderRadiusSmall: '999px'
   },
   Layout: {
     color: 'transparent',

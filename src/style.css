@@ -20,7 +20,7 @@
   --ok: #00b42a;
   --error: #f53f3f;
   --error-soft: #ffece8;
-  --shadow: 0 8px 24px rgba(29, 33, 41, 0.06);
+  --shadow: 0 1px 2px rgba(29, 33, 41, 0.04), 0 12px 28px -12px rgba(29, 33, 41, 0.14);
 }
 
 :root[data-theme='dark'] {
@@ -40,7 +40,7 @@
   --ok: #67d09a;
   --error: #ff8f8f;
   --error-soft: rgba(255, 122, 122, 0.12);
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 28px -12px rgba(0, 0, 0, 0.5);
 }
 
 * {
@@ -207,6 +207,7 @@ button {
   border-radius: 16px;
   background: var(--panel);
   box-shadow: var(--shadow);
+  padding: 18px 20px;
 }
 
 .setup-panel {
@@ -475,6 +476,11 @@ button {
   padding: 6px 0 0;
 }
 
+.file-panel .recycle-toolbar {
+  padding: 4px 20px 6px;
+  margin-bottom: 8px;
+}
+
 .item-icon {
   width: 17px;
   height: 17px;
@@ -497,7 +503,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 12px 20px;
   border-top: 1px solid var(--panel-border);
   font-size: 12px;
 }
@@ -535,11 +541,15 @@ button {
 }
 
 .download-panel {
-  padding: 20px 22px;
+  padding: 18px 20px;
 }
 
 .batch-panel {
-  padding: 18px 22px;
+  padding: 18px 20px;
+}
+
+.settings-panel {
+  padding: 18px 20px;
 }
 
 .batch-summary {
@@ -970,11 +980,6 @@ button {
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.file-panel {
-  overflow: hidden;
-  padding: 6px 0 0;
 }
 
 .file-panel .n-data-table {

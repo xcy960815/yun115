@@ -530,7 +530,7 @@ function requestClear(flag: OfflineClearFlag) {
       </div>
     </section>
 
-    <section class="panel file-panel">
+    <section class="panel download-panel">
       <header class="download-head">
         <p class="eyebrow">添加链接任务</p>
       </header>
@@ -579,7 +579,7 @@ function requestClear(flag: OfflineClearFlag) {
       </ul>
     </section>
 
-    <section class="panel file-panel">
+    <section class="panel download-panel">
       <header class="download-head">
         <p class="eyebrow">添加 BT / 种子任务</p>
       </header>
