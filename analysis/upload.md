@@ -70,10 +70,28 @@ relativeDir}]` 与按深度排序的 `folders`；跳过符号链接与隐藏文�
 目录（创建非破坏性）；目录创建无并发去重（单批串行解析，批间重复拖放
 靠查找兜底）；上传任务持久化仍未实现（重启丢队列）。
 
+## 第十二轮：上传任务持久化
+
+对齐原应用任务库行为（证据 #11），按本项目规则用原子写 JSON（不引 SQLite）：
+
+- **记录**：`<数据目录>/uploads/tasks.json`（version 1，0600/0700，临时文件
+  +fsync+rename 原子写，复用 `write_json_atomic`），字段 id/file_name/
+  relative_path/local_path/target_folder_id/bytes_total/status/error_code/
+  created_at——不含 pick_code/SHA-1/凭证；超过 200 条只清理最旧终态；
+  损坏记录保留为 `tasks.corrupt-<时间戳>.json` 后空表启动（对齐下载侧）。
+- **触发**：入队批次、取消、重试、worker 开始与结束（终态落盘）各调度一次；
+  进度字节不逐笔落盘——崩溃恢复本就标记中断。
+- **恢复**：终态（completed/cancelled/failed）原样保留；进行中的任务标记
+  `Failed + UPLOAD_INTERRUPTED`（可重试；重试重新 init，已落库文件走秒传）；
+  终态错误消息为静态码，跨重启不重建原文。
+- **冲突拒绝**：入队时同一 (本地路径, 云端目录) 已有非终态任务 → 逐项
+  `UPLOAD_TASK_CONFLICT`（对齐下载侧 TASK_CONFLICT 语义）。
+- 新增 3 个测试：持久化 round-trip（含 0600 权限与中断重试）、批内重复冲突、
+  终态原样恢复。
+
 ## 验证
 
-- `cargo test`：102 通过（结构化展开 5 个新用例：嵌套目录、隐藏文件跳过、
-  多根前缀、裸文件、路径校验）。
+- `cargo test`：105 通过（持久化 round-trip/冲突/终态恢复 3 个新用例）。
 - `cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
 - 未验证：真实账号上传与目录创建（无 app_id/账号）；OSS 203 与回调失败
   路径仅单测覆盖解析层。

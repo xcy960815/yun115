@@ -49,6 +49,10 @@ impl CoreError {
     pub const UPLOAD_PATH_INVALID: Self = Self::new("UPLOAD_PATH_INVALID", "本地文件不可用");
     pub const UPLOAD_BATCH_TOO_LARGE: Self =
         Self::new("UPLOAD_BATCH_TOO_LARGE", "单次最多上传 100 个文件");
+    pub const UPLOAD_TASK_CONFLICT: Self =
+        Self::new("UPLOAD_TASK_CONFLICT", "同一文件已有进行中的上传任务");
+    pub const UPLOAD_INTERRUPTED: Self =
+        Self::new("UPLOAD_INTERRUPTED", "应用退出导致上传中断，可重试");
 }
 
 impl fmt::Display for CoreError {

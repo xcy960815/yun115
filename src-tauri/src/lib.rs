@@ -70,7 +70,7 @@ pub fn run() {
                     // 事件只包含任务 ID、展示字段与进度数字；不含下载地址等敏感数据。
                     let _ = handle.emit("download:progress", view);
                 }),
-                data_directory,
+                data_directory.clone(),
                 core.download_limits(),
             );
             let resume_manager = manager.clone();
@@ -84,6 +84,7 @@ pub fn run() {
                 Arc::new(move |view| {
                     let _ = upload_handle.emit("upload:progress", view);
                 }),
+                data_directory,
             );
             app.manage(core);
             app.manage(manager);
