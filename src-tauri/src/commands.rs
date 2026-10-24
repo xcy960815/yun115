@@ -6,8 +6,9 @@ use crate::{
     DownloadManager, DownloadTaskView, ExpandLocalPathsResult, FileDetail, FilesQuery,
     FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag, OfflineListQuery,
     OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
-    PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery, SearchQuery, TorrentPreview,
-    UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView, UserInfo, expand_local_paths,
+    PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery, RestoreAllRecycleResult,
+    SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView,
+    UserInfo, expand_local_paths,
 };
 use serde::Serialize;
 use tauri::State;
@@ -261,6 +262,13 @@ pub async fn restore_recycle(
     tids: Vec<String>,
 ) -> Result<BatchMutationResult, CommandError> {
     Ok(core.restore_recycle(&tids).await?)
+}
+
+#[tauri::command]
+pub async fn restore_all_recycle(
+    core: State<'_, AppCore>,
+) -> Result<RestoreAllRecycleResult, CommandError> {
+    Ok(core.restore_all_recycle().await?)
 }
 
 #[tauri::command]

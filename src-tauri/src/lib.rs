@@ -24,8 +24,8 @@ pub use download::{
 pub use error::CoreError;
 pub use files::{
     BatchMutationResult, CloudFile, CloudPage, CloudPath, CreatedFolder, FileDetail, FileFilter,
-    FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage, RecycleQuery, SearchQuery,
-    UpdatedFile,
+    FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage, RecycleQuery,
+    RestoreAllRecycleResult, SearchQuery, UpdatedFile,
 };
 pub use offline::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
@@ -128,6 +128,7 @@ pub fn run() {
             commands::delete_files,
             commands::list_recycle,
             commands::restore_recycle,
+            commands::restore_all_recycle,
             commands::purge_recycle,
             commands::empty_recycle,
             commands::user_info,

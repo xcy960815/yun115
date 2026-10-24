@@ -12,6 +12,7 @@ import {
   emptyRecycle,
   listRecycle,
   purgeRecycle,
+  restoreAllRecycle,
   restoreRecycle,
   toDesktopError,
   type BatchMutationResult,
@@ -228,6 +229,31 @@ function requestRestoreSelected() {
   })
 }
 
+function requestRestoreAll() {
+  askConfirm({
+    title: '全部还原',
+    body:
+      '确认还原回收站内的全部项目？将分页获取完整列表并分批还原到原位置，项目较多时耗时较长。' +
+      (recyclePasswordProtected.value
+        ? ' 当前回收站可能已开启密码保护，开放接口无法提交密码，操作可能失败。'
+        : ''),
+    confirmLabel: '全部还原',
+    danger: false,
+    run: async () => {
+      writing.value = true
+      writeError.value = null
+      mutationNotice.value = null
+      try {
+        const result = await restoreAllRecycle()
+        applyMutationResult(`全部还原（共发现 ${result.discovered} 项）`, result, new Map())
+        await loadRecycle(0)
+      } finally {
+        writing.value = false
+      }
+    }
+  })
+}
+
 function requestPurgeSelected() {
   if (recycleSelectedItems.value.length === 0) return
   const ids = recycleSelectedItems.value.map((item) => item.id)
@@ -268,14 +294,17 @@ function requestEmptyRecycle() {
       mutationNotice.value = null
       try {
         await emptyRecycle()
+        await loadRecycle(0)
         mutationNotice.value = {
           title: '清空回收站',
           succeeded: 0,
           failures: [],
           unverified: 0,
-          note: '清空请求已提交。请刷新回收站核对是否已空。'
+          note:
+            recycleCount.value === 0
+              ? '已清空并复核为空。'
+              : `清空请求已提交，但复核后仍有 ${recycleCount.value} 项，请刷新确认。`
         }
-        await loadRecycle(0)
       } finally {
         writing.value = false
       }
@@ -296,6 +325,14 @@ function requestEmptyRecycle() {
       <div class="browser-actions">
         <n-button secondary size="small" :disabled="recycleLoading" @click="loadRecycle(0)">
           刷新
+        </n-button>
+        <n-button
+          secondary
+          size="small"
+          :disabled="writing || recycleLoading || recycleCount === 0"
+          @click="requestRestoreAll"
+        >
+          全部还原…
         </n-button>
         <n-button
           secondary

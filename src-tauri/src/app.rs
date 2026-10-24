@@ -8,9 +8,9 @@ use crate::download::DownloadLimits;
 use crate::error::CoreError;
 use crate::files::{
     BatchMutationResult, CloudPage, CreatedFolder, FileDetail, FilesQuery, RecyclePage,
-    RecycleQuery, SearchQuery, UpdatedFile, copy_files, create_folder, delete_files, empty_recycle,
-    get_file_detail, list_files, list_recycle, move_files, purge_recycle, rename_file,
-    restore_recycle, search_files, set_star,
+    RecycleQuery, RestoreAllRecycleResult, SearchQuery, UpdatedFile, copy_files, create_folder,
+    delete_files, empty_recycle, get_file_detail, list_files, list_recycle, move_files,
+    purge_recycle, rename_file, restore_all_recycle, restore_recycle, search_files, set_star,
 };
 use crate::http::HttpClient;
 use crate::offline::{
@@ -344,6 +344,18 @@ impl AppCore {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match restore_recycle(&self.http, &access_token, tids).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn restore_all_recycle(&self) -> Result<RestoreAllRecycleResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match restore_all_recycle(&self.http, &access_token).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
                 self.auth.invalidate()?;
                 Err(error)

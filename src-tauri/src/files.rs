@@ -765,6 +765,65 @@ pub async fn restore_recycle(
     parse_recycle_revert(&response, &ids)
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreAllRecycleResult {
+    /// 分页扫描发现的项目总数。
+    pub discovered: u64,
+    pub outcomes: Vec<ItemOutcome>,
+    /// 所有批次都返回了可核对的逐项结果时为 true。
+    pub itemized: bool,
+}
+
+/// 一键还原的扫描页数上限，防服务端分页异常导致无限循环。
+const MAX_RECYCLE_RESTORE_ALL_PAGES: u32 = 500;
+
+/// 一键还原全部回收站项目：分页拉取列表后按批量上限分批还原
+/// （115-Desktop 同行为：分页请求列表并把所有文件恢复到原位置，
+/// 见 analysis/recycle-bin.md）。
+pub async fn restore_all_recycle(
+    http: &HttpClient,
+    access_token: &str,
+) -> Result<RestoreAllRecycleResult, CoreError> {
+    let mut seen = std::collections::HashSet::new();
+    let mut tids = Vec::new();
+    let mut offset = 0u64;
+    let mut pages = 0u32;
+    loop {
+        let query = RecycleQuery {
+            offset,
+            limit: MAX_RECYCLE_PAGE_SIZE,
+        };
+        let page = list_recycle(http, access_token, &query).await?;
+        pages += 1;
+        offset += page.items.len() as u64;
+        for item in &page.items {
+            if seen.insert(item.id.clone()) {
+                tids.push(item.id.clone());
+            }
+        }
+        if !page.has_more {
+            break;
+        }
+        if pages >= MAX_RECYCLE_RESTORE_ALL_PAGES {
+            return Err(CoreError::INVALID_RESPONSE);
+        }
+    }
+    let discovered = tids.len() as u64;
+    let mut outcomes = Vec::new();
+    let mut itemized = true;
+    for chunk in tids.chunks(MAX_WRITE_BATCH) {
+        let result = restore_recycle(http, access_token, chunk).await?;
+        itemized &= result.itemized;
+        outcomes.extend(result.outcomes);
+    }
+    Ok(RestoreAllRecycleResult {
+        discovered,
+        outcomes,
+        itemized,
+    })
+}
+
 pub async fn purge_recycle(
     http: &HttpClient,
     access_token: &str,
@@ -782,7 +841,9 @@ pub async fn purge_recycle(
     parse_batch_mutation(&response, &ids)
 }
 
-/// 官方 `/open/rb/del` 在不传 `tid` 时清空回收站（蓝图与语雀开放文档一致；未实测）。
+/// 官方 `/open/rb/del` 在不传 `tid` 时清空回收站（蓝图与语雀开放文档一致）。
+/// 注意：115-Desktop 1.5.6 从不走该用法——其开放客户端强制 `tid` 非空且 ≤1150，
+/// 清空走 Cookie 接口（analysis/recycle-bin.md 证据 #6）；本函数保持未实测状态。
 pub async fn empty_recycle(http: &HttpClient, access_token: &str) -> Result<(), CoreError> {
     let response = http
         .post_form_authorized(RECYCLE_DELETE_URL, &[], access_token)
