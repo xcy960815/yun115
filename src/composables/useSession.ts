@@ -31,27 +31,6 @@ const loginStarting = ref(false)
 const loginError = ref<DesktopError | null>(null)
 let pollGeneration = 0
 
-const PREVIEW_STORAGE_KEY = 'yun115.previewMode'
-
-function readPreviewFlag(): boolean {
-  try {
-    return sessionStorage.getItem(PREVIEW_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-const previewMode = ref(readPreviewFlag())
-
-function persistPreviewFlag(value: boolean) {
-  try {
-    if (value) sessionStorage.setItem(PREVIEW_STORAGE_KEY, '1')
-    else sessionStorage.removeItem(PREVIEW_STORAGE_KEY)
-  } catch {
-    /* sessionStorage may be unavailable in some embeds */
-  }
-}
-
 /** Optional hook so browser pages can reset local state on auth changes. */
 let onAuthenticated: (() => void | Promise<void>) | null = null
 let onUnauthenticated: (() => void) | null = null
@@ -67,14 +46,7 @@ export function setSessionHooks(hooks: {
 export function useSession() {
   const configured = computed(() => bootstrap.value?.appIdConfigured === true)
   const authenticated = computed(() => bootstrap.value?.authenticated === true)
-  /** Shell (nav + pages) may be browsed in preview without app_id / login. */
-  const shellReady = computed(() => authenticated.value || previewMode.value)
-  const phaseTag = computed(() => {
-    if (authenticated.value) return 'M4 · 已登录'
-    if (previewMode.value) return 'M4 · 界面预览'
-    if (configured.value) return 'M4 · 等待登录'
-    return 'M4 · 首次设置'
-  })
+  const phaseTag = computed(() => (authenticated.value ? '已登录' : '未登录'))
   const loginStatusText = computed(() => {
     if (!login.value) return ''
     return login.value.status === 'scanned' ? '已扫码，请在手机上确认' : '等待手机扫码'
@@ -83,25 +55,14 @@ export function useSession() {
   function applyBootstrap(next: Bootstrap) {
     bootstrap.value = next
     appIdInput.value = next.appId
-    if (next.authenticated) exitPreviewMode()
   }
 
-  function enterPreviewMode() {
-    previewMode.value = true
-    persistPreviewFlag(true)
-  }
-
-  function exitPreviewMode() {
-    previewMode.value = false
-    persistPreviewFlag(false)
-  }
-
-  /** Real 115 / auth-gated ops: return an error while previewing or logged out. */
+  /** Cloud operations require a configured application and an authenticated account. */
   function liveAccessError(): DesktopError | null {
     if (!configured.value) {
       return {
         code: 'APP_ID_REQUIRED',
-        message: '请先在「设置」中填写 app_id，或返回首次设置完成配置。'
+        message: '请先在「设置」中配置 app_id 并登录。'
       }
     }
     if (!authenticated.value) {
@@ -147,8 +108,6 @@ export function useSession() {
       const next = await saveAppId(value)
       applyBootstrap(next)
       editingAppId.value = false
-      // Leave preview once a real app_id is saved; login gate takes over.
-      exitPreviewMode()
       if (next.authenticated) {
         await onAuthenticated?.()
       } else {
@@ -276,10 +235,8 @@ export function useSession() {
     login,
     loginStarting,
     loginError,
-    previewMode,
     configured,
     authenticated,
-    shellReady,
     phaseTag,
     loginStatusText,
     applyBootstrap,
@@ -287,8 +244,6 @@ export function useSession() {
     saveAppIdHandler,
     beginAppIdEdit,
     cancelAppIdEdit,
-    enterPreviewMode,
-    exitPreviewMode,
     liveAccessError,
     startLoginFlow,
     cancelLoginFlow,

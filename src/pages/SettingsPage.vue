@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NEmpty, NInput, NInputNumber, NSpin } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api/desktop'
-import PreviewBanner from '../components/PreviewBanner.vue'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
 import { formatBytes } from '../utils/format'
@@ -14,7 +14,6 @@ const {
   savingAppId,
   settingsError,
   configured,
-  previewMode,
   authenticated,
   liveAccessError,
   handleAuthError,
@@ -22,6 +21,7 @@ const {
   cancelAppIdEdit,
   saveAppIdHandler
 } = useSession()
+const router = useRouter()
 
 const {
   downloadConcurrencyInput,
@@ -33,10 +33,7 @@ const {
   saveDownloadSettingsFlow
 } = useDownloads()
 
-/** Show the editor when unset, editing, or previewing without a configured id. */
-const showAppIdForm = computed(
-  () => !configured.value || editingAppId.value || (previewMode.value && !bootstrap.value?.appId)
-)
+const showAppIdForm = computed(() => !configured.value || editingAppId.value)
 
 const userInfo = ref<UserInfo | null>(null)
 const userInfoLoading = ref(false)
@@ -59,9 +56,6 @@ const displayName = computed(() => {
 
 onMounted(() => {
   void loadDownloadSettings()
-  if (!configured.value && !editingAppId.value) {
-    beginAppIdEdit()
-  }
   if (authenticated.value) void loadUserInfo()
 })
 
@@ -105,8 +99,6 @@ async function loadUserInfo() {
 
 <template>
   <main class="browser-view">
-    <PreviewBanner />
-
     <section class="browser-header">
       <div>
         <p class="eyebrow">设置</p>
@@ -132,6 +124,13 @@ async function loadUserInfo() {
           </n-button>
         </div>
       </header>
+      <n-button
+        v-if="!authenticated && configured"
+        type="primary"
+        @click="router.push({ name: 'login' })"
+      >
+        登录
+      </n-button>
       <p class="muted">
         来自官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。
       </p>
@@ -163,14 +162,8 @@ async function loadUserInfo() {
       </dl>
       <n-empty v-else class="panel-empty panel-empty--compact">
         <template #default>
-          <strong>{{ previewMode && !authenticated ? '界面预览 · 账号' : '未登录' }}</strong>
-          <p class="muted empty-desc">
-            {{
-              previewMode && !authenticated
-                ? '预览仅示意布局。登录后将调用官方接口显示昵称、用户 ID、空间与会员信息。'
-                : '登录后可查看昵称、用户 ID、空间用量与会员等级。'
-            }}
-          </p>
+          <strong>未登录</strong>
+          <p class="muted empty-desc">登录后可查看昵称、用户 ID、空间用量与会员等级。</p>
         </template>
       </n-empty>
     </section>
@@ -212,9 +205,6 @@ async function loadUserInfo() {
           </n-button>
         </div>
       </form>
-      <p v-if="previewMode && !authenticated" class="hint">
-        预览模式下可在此填写 app_id；保存后将离开预览并进入登录流程。不会伪造登录状态。
-      </p>
     </section>
 
     <section class="panel download-panel" aria-label="下载设置">

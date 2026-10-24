@@ -11,8 +11,7 @@ const router = createRouter({
     {
       path: '/setup',
       name: 'setup',
-      component: () => import('../pages/SetupPage.vue'),
-      meta: { title: '首次设置', public: true }
+      redirect: '/settings'
     },
     {
       path: '/login',
@@ -24,37 +23,37 @@ const router = createRouter({
       path: '/files',
       name: 'files',
       component: () => import('../pages/FilesPage.vue'),
-      meta: { title: '主页', requiresAuth: true }
+      meta: { title: '主页' }
     },
     {
       path: '/cloud',
       name: 'cloud',
       component: () => import('../pages/CloudDownloadPage.vue'),
-      meta: { title: '云下载', requiresAuth: true }
+      meta: { title: '云下载' }
     },
     {
       path: '/share',
       name: 'share',
       component: () => import('../pages/SharePage.vue'),
-      meta: { title: '分享', requiresAuth: true }
+      meta: { title: '分享' }
     },
     {
       path: '/recycle',
       name: 'recycle',
       component: () => import('../pages/RecyclePage.vue'),
-      meta: { title: '回收站', requiresAuth: true }
+      meta: { title: '回收站' }
     },
     {
       path: '/downloads',
       name: 'downloads',
       component: () => import('../pages/DownloadsPage.vue'),
-      meta: { title: '传输', requiresAuth: true }
+      meta: { title: '传输' }
     },
     {
       path: '/settings',
       name: 'settings',
       component: () => import('../pages/SettingsPage.vue'),
-      meta: { title: '设置', requiresAuth: true }
+      meta: { title: '设置' }
     },
     {
       path: '/:pathMatch(.*)*',
@@ -64,46 +63,15 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  const {
-    bootstrapping,
-    bootstrap,
-    bootError,
-    editingAppId,
-    configured,
-    authenticated,
-    previewMode
-  } = useSession()
+  const { bootstrapping, bootstrap, bootError, configured, authenticated } = useSession()
 
   if (bootstrapping.value || bootError.value || !bootstrap.value) {
     return true
   }
 
-  if (!configured.value) {
-    // Preview: browse main shell without app_id; login still requires app_id.
-    if (previewMode.value) {
-      if (to.name === 'login') return { name: 'files' }
-      return true
-    }
-    if (to.name !== 'setup') return { name: 'setup' }
-    return true
-  }
-
-  if (!authenticated.value) {
-    if (editingAppId.value) {
-      if (to.name !== 'setup') return { name: 'setup' }
-      return true
-    }
-    // Allow preview shell even after app_id is set but before login,
-    // only while previewMode is still on (normally cleared on save).
-    if (previewMode.value) {
-      return true
-    }
-    if (to.name !== 'login') return { name: 'login' }
-    return true
-  }
-
-  if (to.name === 'login' || to.name === 'setup') {
-    return { name: 'files' }
+  if (to.name === 'login') {
+    if (authenticated.value) return { name: 'files' }
+    if (!configured.value) return { name: 'settings' }
   }
 
   return true

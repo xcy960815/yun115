@@ -24,9 +24,6 @@ const {
   bootstrap,
   bootError,
   authenticated,
-  previewMode,
-  shellReady,
-  editingAppId,
   configured,
   phaseTag,
   loadBootstrap,
@@ -35,12 +32,7 @@ const {
 const { initDownloads } = useDownloadListenerLifecycle()
 const { initUploads } = useUploadListenerLifecycle()
 
-const showChrome = computed(() => !bootstrapping.value && !bootError.value && !!bootstrap.value)
-/** Left sidebar + main frame (preview or logged-in). Hidden on setup/login boot screens. */
-const showSidebar = computed(() => {
-  if (!showChrome.value || !shellReady.value) return false
-  return route.name !== 'setup' && route.name !== 'login'
-})
+const showSidebar = computed(() => !bootstrapping.value && !bootError.value && !!bootstrap.value)
 
 function navIcon(children: ReturnType<typeof h>[]) {
   return () =>
@@ -158,18 +150,16 @@ function onMenuUpdate(key: string | number) {
 onMounted(() => {
   void initDownloads()
   void initUploads()
-  void loadBootstrap().then(() => {
-    void router.replace(route.fullPath)
-  })
+  void loadBootstrap()
 })
 
-watch(
-  [authenticated, previewMode, () => bootstrap.value?.appIdConfigured, editingAppId, bootstrapping],
-  () => {
-    if (bootstrapping.value || bootError.value || !bootstrap.value) return
-    void router.replace(route.fullPath)
+watch([authenticated, configured, bootstrapping], () => {
+  if (bootstrapping.value || bootError.value || !bootstrap.value) return
+  if (route.name === 'login') {
+    if (authenticated.value) void router.replace({ name: 'files' })
+    else if (!configured.value) void router.replace({ name: 'settings' })
   }
-)
+})
 </script>
 
 <template>
@@ -213,13 +203,13 @@ watch(
             <div class="sidebar-footer">
               <span class="phase-tag">{{ phaseTag }}</span>
               <n-button
-                v-if="previewMode && !authenticated && !configured"
+                v-if="!authenticated && configured"
                 secondary
                 size="small"
                 class="sidebar-action"
-                @click="router.push({ name: 'settings' })"
+                @click="router.push({ name: 'login' })"
               >
-                填写 app_id
+                登录
               </n-button>
               <n-button
                 v-if="authenticated"

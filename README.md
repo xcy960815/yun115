@@ -24,7 +24,7 @@ pnpm tauri dev    # 开发模式，Vite + Tauri 窗口
 pnpm tauri build  # 前端构建 + Rust release + macOS .app/.dmg
 ```
 
-首次启动需要填写用户在 115 开放平台申请的自有 app_id。应用不内置、不读取参考应用或官方客户端的 app_id；真实值只在应用运行时输入并保存在本机设置中。
+启动后直接进入主界面，无需填写 app_id 即可浏览各页面和管理本地设置。申请到 app_id 后，在「设置 → 开放平台」中配置，再主动进入扫码登录；未登录时不请求云盘数据。应用不内置、不读取参考应用或官方客户端的 app_id；真实值只在应用运行时输入并保存在本机设置中。
 
 产物位于：
 
@@ -54,7 +54,7 @@ cargo test --manifest-path src-tauri/Cargo.toml \
 
 ## M2 已实现
 
-- 运行时 app_id 设置；应用启动时从本机设置恢复，未配置时只显示首次设置页，不发起二维码请求。
+- 运行时 app_id 设置；应用启动时从本机设置恢复，无配置时仍直接进入主界面，不发起二维码请求。
 - PKCE verifier/challenge、设备码、二维码 SVG、扫码状态轮询、取消和 5 分钟本地超时。
 - token 换取；access token 到期前刷新；刷新并发合并；40140116/40140119 清除凭证，40140117 保留凭证；退出时清除内存与钥匙串。
 - 钥匙串 service `com.115free.desktop.next`、账号 `auth-session`；session 与 app_id 绑定；写入失败显式报错，不回退明文。

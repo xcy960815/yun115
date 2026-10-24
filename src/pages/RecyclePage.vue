@@ -19,7 +19,6 @@ import {
   type DesktopError,
   type RecycleItem
 } from '../api/desktop'
-import PreviewBanner from '../components/PreviewBanner.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
@@ -36,7 +35,7 @@ interface MutationNotice {
   note: string | null
 }
 
-const { authenticated, previewMode, liveAccessError, handleAuthError } = useSession()
+const { authenticated, liveAccessError, handleAuthError } = useSession()
 const { askConfirm } = useConfirm()
 
 const recycleItems = ref<RecycleItem[]>([])
@@ -315,8 +314,6 @@ function requestEmptyRecycle() {
 
 <template>
   <main class="browser-view">
-    <PreviewBanner />
-
     <section class="browser-header">
       <div>
         <p class="eyebrow">回收站</p>
@@ -391,13 +388,11 @@ function requestEmptyRecycle() {
         <div v-else-if="recycleLoading" class="spin-placeholder" />
         <n-empty v-else class="panel-empty">
           <template #default>
-            <strong>{{
-              previewMode && !authenticated ? '界面预览 · 回收站' : '回收站为空'
-            }}</strong>
+            <strong>{{ !authenticated ? '未登录' : '回收站为空' }}</strong>
             <p class="muted empty-desc">
               {{
-                previewMode && !authenticated
-                  ? '示例空态：登录并配置 app_id 后，删除的文件会出现在这里，可在保留期内还原。'
+                !authenticated
+                  ? '登录后可查看回收站中的文件。'
                   : '删除的文件会出现在这里，可在保留期内还原。'
               }}
             </p>

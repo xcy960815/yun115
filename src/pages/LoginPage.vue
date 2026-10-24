@@ -17,7 +17,7 @@ const {
 
 function onEditAppId() {
   beginAppIdEdit()
-  void router.push({ name: 'setup' })
+  void router.push({ name: 'settings' })
 }
 </script>
 

@@ -32,12 +32,11 @@ import {
   type OfflineTask,
   type TorrentPreview
 } from '../api/desktop'
-import PreviewBanner from '../components/PreviewBanner.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
-const { authenticated, previewMode, liveAccessError, handleAuthError } = useSession()
+const { authenticated, liveAccessError, handleAuthError } = useSession()
 const { askConfirm } = useConfirm()
 
 const tasks = ref<OfflineTask[]>([])
@@ -85,7 +84,7 @@ const quotaLabel = computed(() => {
   return `配额剩 ${remaining} / 总 ${quota.value.count}（已用 ${quota.value.used}）`
 })
 
-const previewLayout = computed(() => previewMode.value && !authenticated.value)
+const loggedOut = computed(() => !authenticated.value)
 
 const torrentWantedCount = computed(() => torrentWanted.value.size)
 const torrentAllSelected = computed(() => {
@@ -480,8 +479,6 @@ function requestClear(flag: OfflineClearFlag) {
 
 <template>
   <main class="browser-view">
-    <PreviewBanner />
-
     <section class="browser-header">
       <div>
         <p class="eyebrow">云下载</p>
@@ -493,7 +490,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="loading || writing || previewLayout"
+          :disabled="loading || writing || loggedOut"
           @click="refreshAll"
         >
           刷新
@@ -501,7 +498,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="writing || previewLayout"
+          :disabled="writing || loggedOut"
           @click="requestClear('done')"
         >
           清空已完成…
@@ -509,7 +506,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="writing || previewLayout"
+          :disabled="writing || loggedOut"
           @click="requestClear('failed')"
         >
           清空失败…
@@ -517,7 +514,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="writing || previewLayout"
+          :disabled="writing || loggedOut"
           @click="requestClear('inProgress')"
         >
           清空进行中…
@@ -525,7 +522,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="writing || previewLayout"
+          :disabled="writing || loggedOut"
           @click="requestClear('all')"
         >
           清空全部…
@@ -547,7 +544,7 @@ function requestClear(flag: OfflineClearFlag) {
             v-model:value="urlInput"
             type="textarea"
             :rows="5"
-            :disabled="writing || previewLayout"
+            :disabled="writing || loggedOut"
             placeholder="每行一个链接，含 magnet / ed2k"
           />
         </label>
@@ -556,7 +553,7 @@ function requestClear(flag: OfflineClearFlag) {
           <n-input
             v-model:value="wpPathId"
             inputmode="numeric"
-            :disabled="writing || previewLayout"
+            :disabled="writing || loggedOut"
             placeholder="0"
           />
         </label>
@@ -565,7 +562,7 @@ function requestClear(flag: OfflineClearFlag) {
             type="primary"
             size="small"
             attr-type="submit"
-            :disabled="writing || previewLayout || !urlInput.trim()"
+            :disabled="writing || loggedOut || !urlInput.trim()"
           >
             添加链接任务
           </n-button>
@@ -596,7 +593,7 @@ function requestClear(flag: OfflineClearFlag) {
           <n-input
             v-model:value="torrentFileId"
             inputmode="numeric"
-            :disabled="writing || previewingTorrent || previewLayout"
+            :disabled="writing || previewingTorrent || loggedOut"
             placeholder="云盘中 .torrent 的文件 ID"
           />
         </label>
@@ -605,14 +602,14 @@ function requestClear(flag: OfflineClearFlag) {
             type="primary"
             size="small"
             attr-type="submit"
-            :disabled="writing || previewingTorrent || previewLayout || !torrentFileId.trim()"
+            :disabled="writing || previewingTorrent || loggedOut || !torrentFileId.trim()"
           >
             {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
           </n-button>
           <n-button
             secondary
             size="small"
-            :disabled="writing || previewingTorrent || previewLayout"
+            :disabled="writing || previewingTorrent || loggedOut"
             @click="previewBtFromLocal"
           >
             选择本地 .torrent…
@@ -731,11 +728,11 @@ function requestClear(flag: OfflineClearFlag) {
         <div v-else-if="loading" class="spin-placeholder" />
         <n-empty v-else class="panel-empty">
           <template #default>
-            <strong>{{ previewLayout ? '界面预览 · 云下载' : '暂无云下载任务' }}</strong>
+            <strong>{{ loggedOut ? '未登录' : '暂无云下载任务' }}</strong>
             <p class="muted empty-desc">
               {{
-                previewLayout
-                  ? '预览仅示意布局与操作入口，不会调用 115 接口。登录并配置 app_id 后可添加链接 / BT 任务（含种子内文件勾选）、查看配额与列表。'
+                loggedOut
+                  ? '登录后可添加云下载任务、查看配额与任务列表。'
                   : '添加 HTTP(S) / FTP / 磁力 / 电驴链接或 BT 种子后，任务会出现在这里。'
               }}
             </p>
@@ -747,7 +744,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="page <= 1 || loading || previewLayout"
+          :disabled="page <= 1 || loading || loggedOut"
           @click="loadTasks(page - 1)"
         >
           上一页
@@ -758,7 +755,7 @@ function requestClear(flag: OfflineClearFlag) {
         <n-button
           secondary
           size="small"
-          :disabled="!hasMore || loading || previewLayout"
+          :disabled="!hasMore || loading || loggedOut"
           @click="loadTasks(page + 1)"
         >
           下一页

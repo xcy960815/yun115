@@ -44,7 +44,6 @@ import {
   type FileFilter,
   type FileOrder
 } from '../api/desktop'
-import PreviewBanner from '../components/PreviewBanner.vue'
 import { useConfirm } from '../composables/useConfirm'
 import { useDownloads } from '../composables/useDownloads'
 import { useUploads } from '../composables/useUploads'
@@ -78,7 +77,7 @@ type PendingTransfer = {
   names: Map<string, string>
 }
 
-const { authenticated, previewMode, liveAccessError, handleAuthError } = useSession()
+const { authenticated, liveAccessError, handleAuthError } = useSession()
 const { downloadStartError, savingPath, mergeDownloadView } = useDownloads()
 const { uploadStartError, mergeUploadView } = useUploads()
 const { askConfirm } = useConfirm()
@@ -725,7 +724,7 @@ async function setupDragDropUpload() {
   dropUnlisten = await getCurrentWebview().onDragDropEvent((event) => {
     const kind = event.payload.type
     if (kind === 'enter' || kind === 'over') {
-      if (!previewMode.value && authenticated.value && !searchActive.value) {
+      if (authenticated.value && !searchActive.value) {
         dropActive.value = true
       }
       return
@@ -736,7 +735,7 @@ async function setupDragDropUpload() {
     }
     if (kind === 'drop') {
       dropActive.value = false
-      if (previewMode.value || !authenticated.value || searchActive.value || uploadRunning.value) {
+      if (!authenticated.value || searchActive.value || uploadRunning.value) {
         return
       }
       const paths = event.payload.paths.filter((item) => item.trim().length > 0)
@@ -845,8 +844,6 @@ function typeLabel(file: CloudFile) {
     <div v-if="dropActive" class="drop-overlay" aria-live="polite">
       松开以上传到当前目录（文件夹将递归展开为文件）
     </div>
-    <PreviewBanner />
-
     <section class="browser-header">
       <div>
         <p class="eyebrow">云端文件</p>
@@ -1081,16 +1078,12 @@ function typeLabel(file: CloudFile) {
         <n-empty v-else class="panel-empty">
           <template #default>
             <strong>{{
-              previewMode && !authenticated
-                ? '界面预览 · 文件'
-                : searchActive
-                  ? '没有匹配结果'
-                  : '此目录为空'
+              !authenticated ? '未登录' : searchActive ? '没有匹配结果' : '此目录为空'
             }}</strong>
             <p class="muted empty-desc">
               {{
-                previewMode && !authenticated
-                  ? '示例空态：真实目录、搜索与下载需填写 app_id 并登录后可用。可先通过左侧菜单查看云下载、分享、回收站、传输与设置布局。'
+                !authenticated
+                  ? '登录后可查看云盘文件。'
                   : searchActive
                     ? '试试其他关键词，或切换「仅当前目录」。'
                     : '没有文件或子文件夹。'

@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { NButton, NEmpty, NProgress } from 'naive-ui'
 import { computed, onMounted } from 'vue'
-import PreviewBanner from '../components/PreviewBanner.vue'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
 import { useUploads } from '../composables/useUploads'
 import { formatBytes } from '../utils/format'
 
-const { previewMode, authenticated } = useSession()
+const { authenticated } = useSession()
 
 const {
   downloads,
@@ -48,8 +47,6 @@ function refreshAll() {
 
 <template>
   <main class="browser-view">
-    <PreviewBanner />
-
     <section class="browser-header">
       <div>
         <p class="eyebrow">传输</p>
@@ -127,8 +124,8 @@ function refreshAll() {
         v-if="!downloads.length"
         class="panel-empty panel-empty--compact"
         :description="
-          previewMode && !authenticated && !hasAnyTask
-            ? '界面预览 · 传输：此处为上传/下载任务列表空态示意。真实传输需填写 app_id 并登录后，从主页发起。'
+          !authenticated && !hasAnyTask
+            ? '暂无下载任务。登录后可从主页发起下载。'
             : '暂无下载任务。单个下载、批量下载与文件夹递归下载都会显示在这里。'
         "
       />
