@@ -12,3 +12,19 @@
 对照参考应用时先选一页，记录窗口尺寸/缩放、主题、状态及证据；同条件截图后再调整。样式相似度是观察结论，不使用未经测量的“100% 还原”。复现视觉结构时使用自有实现，不复制专有代码、图标、资源或整段文案。
 
 验证按 [验证规则](../core/verification.md) 执行。浏览器样例能辅助布局，但不证明原生窗口、登录、视频或云端业务可用。
+
+## 样式线已建立的框架资产（2026-10-25，样式对齐工作线）
+
+对照 115-Desktop 1.5.6 采样建立；主页、回收站、云下载三页已接入。后续页面对齐时优先复用以下资产，不再各页新写：
+
+- 令牌在 `src/style.css`：`--accent: #007aff`、`--page: #f7f9fc`、`--sidebar-bg: #f0f4f9`、`--panel-border: #e8eaed`、`--inset: #f2f4f7`（行悬停/选中底），深色为同族换算（参考端深色未观察，未验证）。
+- 窄侧边栏是手写组件 `src/components/AppSidebar.vue`（73px、图标上文字下、激活白卡片+左蓝条），NMenu 已弃用；导航/外观/登录行为挂在同一 composable 上。
+- 列表页表格用 `.files-table` 手写体系（44px 行高、sticky 表头、圆角方形复选框），NDataTable 已从主页/回收站/云下载移除；替换时保留原列渲染逻辑、事件与行点击。
+- 页头 `.files-title-row`（26px 标题+可选灰色说明+右侧 `.files-crumbs-tools`）、操作行 `.files-actions`（白面板）与 `--plain` 变体（无底色，云下载用）、底栏 `.files-bottom-bar`（全选/反选/计数/翻页）、悬浮刷新 `.files-fab`。
+- 全选/反选/清除是对既有选中 Set 的纯前端操作，不新增 IPC。
+
+## 开发预览桩
+
+`src/utils/devPreview.ts` 仅在 `import.meta.env.DEV` 且无 Tauri 环境时注入 `window.__TAURI_INTERNALS__`（生产构建静态移除）。约定：列表/配额类只读命令返回合成样例；一切写命令显式 reject `PREVIEW_ONLY`；新页面对齐时在此补对应 `list_*` mock。注意 IPC 参数可能包裹在 `{ query }` / `{ request }` 内，以 `api/desktop.ts` 实际 invoke 形状为准。
+
+验证流程：`pnpm typecheck`、`pnpm build`，再在浏览器（1000×700 视口）打开 `pnpm tauri dev` 的 vite 端口对照截图；`__TAURI_INTERNALS__` 缺失时的报错属预期，不是页面 bug。
