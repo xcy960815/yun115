@@ -745,7 +745,9 @@ async fn hash_sign_range(path: &Path, sign_check: &str) -> Result<String, CoreEr
     Ok(hex_upper(hasher.finalize().as_slice()))
 }
 
-fn parse_sign_check(value: &str) -> Result<(u64, u64), CoreError> {
+/// 解析服务端二次认证的 `sign_check` 区间（"start-end"）。
+/// rename 等写操作复用同一格式（见 analysis/write-ops.md）。
+pub(crate) fn parse_sign_check(value: &str) -> Result<(u64, u64), CoreError> {
     let mut parts = value.split('-');
     let start = parts
         .next()
@@ -763,7 +765,7 @@ fn parse_sign_check(value: &str) -> Result<(u64, u64), CoreError> {
     Ok((start, end))
 }
 
-fn hex_upper(bytes: &[u8]) -> String {
+pub(crate) fn hex_upper(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         out.push_str(&format!("{byte:02X}"));

@@ -636,14 +636,86 @@ pub async fn rename_file(
         return Err(CoreError::INVALID_QUERY);
     }
     let name = validate_name(name)?;
-    let response = http
+    let mut response = http
         .post_form_authorized(
             FILE_UPDATE_URL,
             &[("file_id", file_id), ("file_name", name)],
             access_token,
         )
         .await?;
+    // 扩展名变更等操作会要求二次认证：按 sign_check 区间下载文件内容计算
+    // SHA-1 后携带 sign_key/sign_val 重试一次（115-Desktop 同流程，
+    // 见 analysis/write-ops.md 证据 #4）。
+    if let Some((sign_key, sign_check)) = parse_update_auth(&response)? {
+        let sign_val = download_range_sha1(http, access_token, file_id, &sign_check).await?;
+        response = http
+            .post_form_authorized(
+                FILE_UPDATE_URL,
+                &[
+                    ("file_id", file_id),
+                    ("file_name", name),
+                    ("sign_key", sign_key.as_str()),
+                    ("sign_val", sign_val.as_str()),
+                ],
+                access_token,
+            )
+            .await?;
+        if parse_update_auth(&response)?.is_some() {
+            return Err(CoreError::INVALID_RESPONSE);
+        }
+    }
     parse_updated_file(&response)
+}
+
+/// update 响应要求二次认证时返回 `(sign_key, sign_check)`；二者须同时存在。
+fn parse_update_auth(value: &Value) -> Result<Option<(String, String)>, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let sign_key = match object.get("sign_key") {
+        Some(Value::String(text)) if !text.is_empty() => text.clone(),
+        _ => return Ok(None),
+    };
+    let sign_check = match object.get("sign_check") {
+        Some(Value::String(text)) if !text.is_empty() => text.clone(),
+        _ => return Ok(None),
+    };
+    Ok(Some((sign_key, sign_check)))
+}
+
+const SIGN_RANGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// 下载云端文件 sign_check 区间并计算 SHA-1（大写十六进制），
+/// 供 rename 二次认证的 `sign_val` 使用。
+async fn download_range_sha1(
+    http: &HttpClient,
+    access_token: &str,
+    file_id: &str,
+    sign_check: &str,
+) -> Result<String, CoreError> {
+    let (start, end) = crate::upload::parse_sign_check(sign_check)?;
+    if end < start || end - start > 16 * 1024 * 1024 {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    let source = get_download_source(http, access_token, file_id).await?;
+    let url = get_download_url(http, access_token, &source).await?;
+    let range = format!("bytes={start}-{end}");
+    let response = http
+        .raw_client()
+        .get(&url)
+        .header("Range", &range)
+        .timeout(SIGN_RANGE_TIMEOUT)
+        .send()
+        .await
+        .map_err(|_| CoreError::NETWORK)?;
+    if !response.status().is_success() {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    let body = response.bytes().await.map_err(|_| CoreError::NETWORK)?;
+    if body.len() as u64 != end - start + 1 {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    use sha1::{Digest, Sha1};
+    Ok(crate::upload::hex_upper(&Sha1::digest(&body)))
 }
 
 pub async fn set_star(
@@ -679,15 +751,22 @@ pub async fn move_files(
     if ids.iter().any(|id| id == target_folder_id) {
         return Err(CoreError::INVALID_TARGET);
     }
-    let joined = ids.join(",");
-    let response = http
-        .post_form_authorized(
-            FILE_MOVE_URL,
-            &[("file_ids", joined.as_str()), ("to_cid", target_folder_id)],
-            access_token,
-        )
-        .await?;
-    parse_batch_mutation(&response, &ids)
+    let mut outcomes = Vec::with_capacity(ids.len());
+    let mut itemized = true;
+    for chunk in ids.chunks(MOVE_CHUNK) {
+        let joined = chunk.join(",");
+        let response = http
+            .post_form_authorized(
+                FILE_MOVE_URL,
+                &[("file_ids", joined.as_str()), ("to_cid", target_folder_id)],
+                access_token,
+            )
+            .await?;
+        let result = parse_batch_mutation(&response, chunk)?;
+        itemized &= result.itemized;
+        outcomes.extend(result.outcomes);
+    }
+    Ok(BatchMutationResult { outcomes, itemized })
 }
 
 pub async fn copy_files(
@@ -717,6 +796,12 @@ pub async fn copy_files(
     parse_batch_mutation(&response, &ids)
 }
 
+/// ufile/delete 的单次请求分块上限（115-Desktop 证实为静默分块，
+/// 与回收站接口 1150 的显式校验上限不同，见 analysis/write-ops.md）。
+const DELETE_CHUNK: usize = 500;
+/// ufile/move 的单次请求分块上限（同上）。
+const MOVE_CHUNK: usize = 300;
+
 pub async fn delete_files(
     http: &HttpClient,
     access_token: &str,
@@ -727,15 +812,22 @@ pub async fn delete_files(
     if !is_id(parent_id) {
         return Err(CoreError::INVALID_QUERY);
     }
-    let joined = ids.join(",");
-    let response = http
-        .post_form_authorized(
-            FILE_DELETE_URL,
-            &[("file_ids", joined.as_str()), ("parent_id", parent_id)],
-            access_token,
-        )
-        .await?;
-    parse_batch_mutation(&response, &ids)
+    let mut outcomes = Vec::with_capacity(ids.len());
+    let mut itemized = true;
+    for chunk in ids.chunks(DELETE_CHUNK) {
+        let joined = chunk.join(",");
+        let response = http
+            .post_form_authorized(
+                FILE_DELETE_URL,
+                &[("file_ids", joined.as_str()), ("parent_id", parent_id)],
+                access_token,
+            )
+            .await?;
+        let result = parse_batch_mutation(&response, chunk)?;
+        itemized &= result.itemized;
+        outcomes.extend(result.outcomes);
+    }
+    Ok(BatchMutationResult { outcomes, itemized })
 }
 
 pub async fn list_recycle(
@@ -1143,6 +1235,34 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn parse_update_auth_detects_second_auth_pair() {
+        let auth = parse_update_auth(&json!({
+            "state": 1,
+            "data": {
+                "sign_key": "key",
+                "sign_check": "10-20"
+            }
+        }))
+        .unwrap();
+        assert_eq!(auth, Some(("key".to_owned(), "10-20".to_owned())));
+
+        let plain = parse_update_auth(&json!({
+            "state": true,
+            "data": { "file_name": "a.txt", "star": false }
+        }))
+        .unwrap();
+        assert_eq!(plain, None);
+
+        // 二者须同时存在；只有 sign_key 不触发二次认证。
+        let half = parse_update_auth(&json!({
+            "state": 1,
+            "data": { "sign_key": "key" }
+        }))
+        .unwrap();
+        assert_eq!(half, None);
+    }
 
     fn query() -> FilesQuery {
         FilesQuery {
