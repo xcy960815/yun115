@@ -766,6 +766,29 @@ impl AppCore {
         };
 
         let (session_id, proxy_url) = proxy.open(&url).await?;
+        // 字幕：取列表并把带 URL 的条目登记进会话经代理下发；失败不打断播放。
+        let subtitles =
+            match crate::video::get_video_subtitle_list(&self.http, &access_token, file_id).await {
+                Ok(list) => {
+                    let mut tracks = Vec::new();
+                    for subtitle in list {
+                        let Some(remote) = subtitle.url else {
+                            continue;
+                        };
+                        match proxy.register_subtitle(&session_id, &remote).await {
+                            Ok(proxy_path) => tracks.push(crate::video_proxy::ProxySubtitle {
+                                sid: subtitle.sid,
+                                name: subtitle.name,
+                                url: proxy_path,
+                                language: subtitle.language,
+                            }),
+                            Err(_) => continue,
+                        }
+                    }
+                    tracks
+                }
+                Err(_) => Vec::new(),
+            };
         // 续播进度：按 file_id 解析 pick_code 后读云端记录；任一步失败不打断播放。
         let resume_seconds = crate::files::get_download_source(&self.http, &access_token, file_id)
             .await
@@ -786,6 +809,7 @@ impl AppCore {
             definition,
             definitions,
             resume_seconds,
+            subtitles,
         })
     }
 

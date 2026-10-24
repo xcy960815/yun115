@@ -91,11 +91,28 @@
   `loadedmetadata` 时 seek 一次（<5s 不续、距结尾 <10s 不续，
   切清晰度/模式的新会话不重复 seek）。
 
+## 第十三轮：字幕轨
+
+补齐字幕响应证据并接入播放器：
+
+- **取证**：字幕条目含 `url`（下载地址）与 `language`/`title`/`autoload`
+  （0x392c3f8、0x3a2eac2 区）；原应用同样经本地代理下发字幕
+  （`get_subtitle_proxy_url` + `use_localhost`），支持 `.srt/.ass/.vtt`，
+  按名称词干匹配与"仅同名"开关过滤，内置字幕（sid 以 builtin 结尾）可过滤。
+- **实现**：`VideoSubtitle` 增加 `url`/`language`（解析层）；代理会话条目
+  增加类别（媒体/字幕），字幕整体缓冲——`.srt` 转 WebVTT（时间戳逗号转点、
+  补 `WEBVTT` 头）后以 `text/vtt` 下发，`.vtt` 原样；`video_open` 把带 URL
+  的字幕登记进同一会话（`register_subtitle`，会话关闭一并清理），返回
+  `subtitles[{sid,name,url(代理),language}]`，失败不打断播放。
+- **前端**：`<track kind="subtitles">` 挂载 `.srt/.vtt` 轨（浏览器原生字幕
+  菜单切换）；ASS 轨不支持（HTML5 track 仅认 WebVTT），不挂载。
+- 新增测试：SRT→VTT 转换、VTT 原样、字幕 url/language 解析。
+
 ## 验证
 
-- `cargo test`：98 通过；`cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
-- 未验证：真实账号下端到端播放与续播（需账号与真实视频文件）；WKWebView 对
-  代理 m3u8 的实际播放与拖动行为。
+- `cargo test`：107 通过；`cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
+- 未验证：真实账号下端到端播放/续播/字幕（需账号与真实视频文件）；
+  WKWebView 对代理 m3u8 与 `<track>` 的实际渲染行为。
 
 ## 未知项
 

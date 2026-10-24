@@ -623,12 +623,20 @@ export function listenUploadProgress(onEvent: (task: UploadTaskView) => void): P
   return listen<UploadTaskView>('upload:progress', (event) => onEvent(event.payload))
 }
 
+export interface ProxySubtitle {
+  sid: string
+  name: string
+  url: string
+  language: string | null
+}
+
 export interface VideoOpenResult {
   sessionId: string
   url: string
   definition: string
   definitions: string[]
   resumeSeconds: number | null
+  subtitles: ProxySubtitle[]
 }
 
 export type VideoOpenRequest =

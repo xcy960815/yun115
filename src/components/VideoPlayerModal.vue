@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton, NModal, NRadioGroup, NRadioButton, NSpin } from 'naive-ui'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   videoClose,
   videoOpen,
@@ -76,6 +76,11 @@ async function openSession() {
   }
 }
 
+// <track> 只支持 WebVTT：代理层已把 SRT 转为 VTT，这里按扩展名过滤可挂载轨。
+const playableSubtitles = computed(() =>
+  (session.value?.subtitles ?? []).filter((subtitle) => /\.(srt|vtt)(\?|$)/i.test(subtitle.url))
+)
+
 // 云端续播：只在新会话的首个媒体元素上 seek 一次；接近结尾不再续。
 function onVideoLoaded(event: Event) {
   const element = event.target as HTMLVideoElement
@@ -147,7 +152,16 @@ async function requestClose() {
           :src="session.url"
           @loadedmetadata="onVideoLoaded"
           @ended="onEnded"
-        />
+        >
+          <track
+            v-for="subtitle in playableSubtitles"
+            :key="subtitle.sid"
+            kind="subtitles"
+            :label="subtitle.name"
+            :lang="subtitle.language ?? ''"
+            :src="subtitle.url"
+          />
+        </video>
         <p v-if="error" class="player-error">{{ error.message }}</p>
       </div>
     </div>

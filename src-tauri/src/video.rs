@@ -40,6 +40,12 @@ pub struct VideoPlayInfo {
 pub struct VideoSubtitle {
     pub sid: String,
     pub name: String,
+    /// 字幕下载地址；内置条目可能缺省。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// 语言标签（服务端可能缺省）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 pub async fn get_video_play_info(
@@ -194,7 +200,20 @@ fn parse_subtitle_list(value: &Value) -> Result<Vec<VideoSubtitle>, CoreError> {
             Some(Value::String(text)) if !text.is_empty() => text.clone(),
             _ => return Err(CoreError::INVALID_RESPONSE),
         };
-        out.push(VideoSubtitle { sid, name });
+        let url = match entry.get("url") {
+            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        let language = match entry.get("language") {
+            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        out.push(VideoSubtitle {
+            sid,
+            name,
+            url,
+            language,
+        });
     }
     Ok(out)
 }
@@ -264,7 +283,7 @@ mod tests {
             "state": true,
             "data": {
                 "list": [
-                    { "sid": "s1", "name": "简体.srt" },
+                    { "sid": "s1", "name": "简体.srt", "url": "https://cdn.example.invalid/s1.srt" },
                     { "sid": "s2", "name": "繁体.ass" }
                 ]
             }
@@ -272,6 +291,11 @@ mod tests {
         let subtitles = parse_subtitle_list(&value).unwrap();
         assert_eq!(subtitles.len(), 2);
         assert_eq!(subtitles[0].sid, "s1");
+        assert_eq!(
+            subtitles[0].url.as_deref(),
+            Some("https://cdn.example.invalid/s1.srt")
+        );
+        assert_eq!(subtitles[1].url, None);
 
         let none = json!({ "state": 1, "data": {} });
         assert!(parse_subtitle_list(&none).unwrap().is_empty());

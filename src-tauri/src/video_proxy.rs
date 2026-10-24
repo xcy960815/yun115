@@ -96,6 +96,16 @@ pub enum VideoOpenRequest {
     },
 }
 
+/// 经代理下发的字幕轨：`url` 为 127.0.0.1 代理地址（SRT 已按需转 WebVTT）。
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxySubtitle {
+    pub sid: String,
+    pub name: String,
+    pub url: String,
+    pub language: Option<String>,
+}
+
 /// 打开结果：`url` 为本地代理地址（127.0.0.1），真实播放地址不出进程；
 /// `resumeSeconds` 为云端记录的上次进度（无记录/已看完为 None）。
 #[derive(Clone, Debug, serde::Serialize)]
@@ -106,6 +116,7 @@ pub struct VideoOpenResult {
     pub definition: String,
     pub definitions: Vec<String>,
     pub resume_seconds: Option<u64>,
+    pub subtitles: Vec<ProxySubtitle>,
 }
 
 /// 供 app 层匹配请求模式（serde tag 之外的伴生枚举）。
@@ -138,8 +149,15 @@ impl VideoOpenRequest {
 }
 
 /// 一个播放会话：opaque 键 → 真实上游 URL。
+/// 条目类别：媒体流按 Range 透传；字幕整体缓冲并转 WebVTT。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Media,
+    Subtitle,
+}
+
 struct ProxySession {
-    entries: std::sync::RwLock<HashMap<String, String>>,
+    entries: std::sync::RwLock<HashMap<String, (String, EntryKind)>>,
     next_key: AtomicU64,
 }
 
@@ -152,15 +170,19 @@ impl ProxySession {
     }
 
     fn register(&self, url: String) -> String {
+        self.register_kind(url, EntryKind::Media)
+    }
+
+    fn register_kind(&self, url: String, kind: EntryKind) -> String {
         let key = self.next_key.fetch_add(1, Ordering::SeqCst).to_string();
         self.entries
             .write()
             .unwrap_or_else(|poison| poison.into_inner())
-            .insert(key.clone(), url);
+            .insert(key.clone(), (url, kind));
         key
     }
 
-    fn lookup(&self, key: &str) -> Option<String> {
+    fn lookup(&self, key: &str) -> Option<(String, EntryKind)> {
         self.entries
             .read()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -232,6 +254,21 @@ impl VideoProxy {
         Ok((session_id.clone(), self.proxy_url(&session_id, &key)))
     }
 
+    /// 把字幕地址登记进已有会话，返回代理地址；会话关闭时一并清理。
+    pub async fn register_subtitle(
+        &self,
+        session_id: &str,
+        url: &str,
+    ) -> Result<String, CoreError> {
+        validate_https(url)?;
+        let sessions = self.sessions.read().await;
+        let session = sessions
+            .get(session_id)
+            .ok_or(CoreError::UPLOAD_TASK_UNKNOWN)?;
+        let key = session.register_kind(url.to_owned(), EntryKind::Subtitle);
+        Ok(self.proxy_url(session_id, &key))
+    }
+
     pub async fn close(&self, session_id: &str) {
         self.sessions.write().await.remove(session_id);
     }
@@ -243,8 +280,8 @@ impl VideoProxy {
         )
     }
 
-    /// 解析 `/{session}/{key}`，返回 (会话, 会话 ID, 真实 URL)。
-    async fn resolve(&self, path: &str) -> Option<(Arc<ProxySession>, String, String)> {
+    /// 解析 `/{session}/{key}`，返回 (会话, 会话 ID, 真实 URL, 条目类别)。
+    async fn resolve(&self, path: &str) -> Option<(Arc<ProxySession>, String, String, EntryKind)> {
         let mut segments = path.strip_prefix('/')?.split('/');
         let session_id = segments.next()?.to_owned();
         let key = segments.next()?.to_owned();
@@ -253,15 +290,16 @@ impl VideoProxy {
         }
         let sessions = self.sessions.read().await;
         let session = sessions.get(&session_id)?.clone();
-        let url = session.lookup(&key)?;
-        Some((session, session_id, url))
+        let (url, kind) = session.lookup(&key)?;
+        Some((session, session_id, url, kind))
     }
 
     async fn handle(&self, request: Request<Incoming>) -> Result<Response<ProxyBody>, ProxyError> {
         if request.method() != hyper::Method::GET {
             return Ok(error_response(StatusCode::METHOD_NOT_ALLOWED));
         }
-        let Some((session, session_id, url)) = self.resolve(request.uri().path()).await else {
+        let Some((session, session_id, url, kind)) = self.resolve(request.uri().path()).await
+        else {
             return Ok(error_response(StatusCode::NOT_FOUND));
         };
         let mut upstream = self.http.raw_client().get(&url).timeout(MEDIA_TIMEOUT);
@@ -269,6 +307,24 @@ impl VideoProxy {
             upstream = upstream.header("Range", range);
         }
         let response = upstream.send().await.map_err(ProxyError::from)?;
+        if kind == EntryKind::Subtitle {
+            // 字幕整体缓冲：转 WebVTT 后以 text/vtt 下发，供 <track> 使用。
+            let body = response
+                .bytes()
+                .await
+                .map_err(|_| ProxyError("读取字幕失败".into()))?;
+            if body.len() > MAX_PLAYLIST_BYTES {
+                return Ok(error_response(StatusCode::BAD_GATEWAY));
+            }
+            let text = String::from_utf8_lossy(&body).into_owned();
+            let converted = to_webvtt(&url, &text);
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(hyper::header::CONTENT_TYPE, "text/vtt; charset=utf-8")
+                .header(hyper::header::CONTENT_LENGTH, converted.len().to_string())
+                .body(full_body(Bytes::from(converted)))
+                .map_err(|_| ProxyError("响应构建失败".into()));
+        }
         let content_type = response
             .headers()
             .get(hyper::header::CONTENT_TYPE)
@@ -363,6 +419,26 @@ fn validate_https(url: &str) -> Result<(), CoreError> {
     }
 }
 
+/// 把字幕内容转为 WebVTT：`.srt` 做时间戳逗号转点并补 `WEBVTT` 头；
+/// 其余（.vtt 等）原样返回。转换失败可容忍——浏览器将忽略无法解析的轨。
+fn to_webvtt(url: &str, text: &str) -> String {
+    let path = url.split('?').next().unwrap_or(url);
+    if !path.to_ascii_lowercase().ends_with(".srt") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    out.push_str("WEBVTT\n\n");
+    for line in text.lines() {
+        if line.contains("-->") {
+            out.push_str(&line.replace(',', "."));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
 /// 解析播放列表 URI：绝对地址原样、相对地址按 base 解析。
 fn resolve_uri(base: &Url, uri: &str) -> Option<Url> {
     if uri.contains("://") {
@@ -435,11 +511,11 @@ mod tests {
         assert_eq!(lines[2], "/sid1234/1");
         assert_eq!(lines[3], "/sid1234/2");
         assert_eq!(
-            session.lookup("1").unwrap(),
+            session.lookup("1").unwrap().0,
             "https://cdn.example.invalid/path/video/variant.m3u8"
         );
         assert_eq!(
-            session.lookup("2").unwrap(),
+            session.lookup("2").unwrap().0,
             "https://other.example.invalid/seg.ts"
         );
     }
@@ -454,7 +530,7 @@ mod tests {
         assert!(out.contains("#EXT-X-MAP:URI=\"/sid1234/1\",BYTERANGE=\"720@0\""));
         assert!(out.ends_with("/sid1234/2\n"));
         assert_eq!(
-            session.lookup("1").unwrap(),
+            session.lookup("1").unwrap().0,
             "https://cdn.example.invalid/v/init.mp4"
         );
     }
@@ -476,6 +552,24 @@ mod tests {
             CoreError::INVALID_RESPONSE
         );
         assert!(validate_https("https://cdn.example.invalid/a.m3u8").is_ok());
+    }
+
+    #[test]
+    fn converts_srt_to_webvtt() {
+        let srt =
+            "1\n00:00:01,500 --> 00:00:02,750\n你好\n\n2\n00:00:03,000 --> 00:00:04,000\n世界\n";
+        let out = to_webvtt("https://cdn.example.invalid/sub.srt?sign=1", srt);
+        assert!(out.starts_with("WEBVTT\n\n"));
+        assert!(out.contains("00:00:01.500 --> 00:00:02.750"));
+        assert!(out.contains("你好"));
+        assert!(!out.contains(','));
+    }
+
+    #[test]
+    fn keeps_vtt_content_unchanged() {
+        let vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\nhi\n";
+        let out = to_webvtt("https://cdn.example.invalid/sub.vtt", vtt);
+        assert_eq!(out, vtt);
     }
 
     #[test]
