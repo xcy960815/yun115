@@ -106,6 +106,48 @@ pub async fn save_video_progress(
     Ok(())
 }
 
+/// 读取上次观看进度（秒）。无记录/字段缺省时为 `None`；
+/// 原应用打开视频时按 `pick_code` 读取 `data.time` 续播
+///（115-Desktop `_get_video_progress_seconds`，见 analysis/video.md）。
+pub async fn get_video_progress(
+    http: &HttpClient,
+    access_token: &str,
+    pick_code: &str,
+) -> Result<Option<u64>, CoreError> {
+    let pick_code = pick_code.trim();
+    if pick_code.is_empty() || pick_code.len() > 128 || pick_code.contains('\0') {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let response = http
+        .get_authorized(
+            VIDEO_HISTORY_URL,
+            &[("pick_code", pick_code.to_owned())],
+            access_token,
+        )
+        .await?;
+    parse_video_progress(&response)
+}
+
+fn parse_video_progress(value: &Value) -> Result<Option<u64>, CoreError> {
+    let envelope = read_envelope(value)?;
+    if !envelope.state {
+        return Ok(None);
+    }
+    let data = unwrap_envelope(envelope)?;
+    let object = json::object(&data)?;
+    let time = match object.get("time") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => json::u64(value)?,
+    };
+    // watch_end 为真表示已看完，不再续播。
+    if let Some(watch_end) = object.get("watch_end") {
+        if json::flag(Some(watch_end))? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(time))
+}
+
 fn is_file_id(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -233,6 +275,26 @@ mod tests {
 
         let none = json!({ "state": 1, "data": {} });
         assert!(parse_subtitle_list(&none).unwrap().is_empty());
+    }
+
+    #[test]
+    fn parses_progress_and_skips_finished() {
+        let value = json!({
+            "state": true,
+            "data": { "time": 300, "watch_end": 0 }
+        });
+        assert_eq!(parse_video_progress(&value).unwrap(), Some(300));
+
+        let finished = json!({
+            "state": true,
+            "data": { "time": 1800, "watch_end": 1 }
+        });
+        assert_eq!(parse_video_progress(&finished).unwrap(), None);
+
+        let no_record = json!({ "state": false });
+        assert_eq!(parse_video_progress(&no_record).unwrap(), None);
+        let empty = json!({ "state": true, "data": {} });
+        assert_eq!(parse_video_progress(&empty).unwrap(), None);
     }
 
     #[tokio::test]

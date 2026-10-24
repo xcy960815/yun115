@@ -96,7 +96,8 @@ pub enum VideoOpenRequest {
     },
 }
 
-/// 打开结果：`url` 为本地代理地址（127.0.0.1），真实播放地址不出进程。
+/// 打开结果：`url` 为本地代理地址（127.0.0.1），真实播放地址不出进程；
+/// `resumeSeconds` 为云端记录的上次进度（无记录/已看完为 None）。
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoOpenResult {
@@ -104,6 +105,7 @@ pub struct VideoOpenResult {
     pub url: String,
     pub definition: String,
     pub definitions: Vec<String>,
+    pub resume_seconds: Option<u64>,
 }
 
 /// 供 app 层匹配请求模式（serde tag 之外的伴生枚举）。

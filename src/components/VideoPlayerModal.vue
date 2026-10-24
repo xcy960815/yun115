@@ -24,6 +24,7 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 
 let progressTimer: number | null = null
 let lastSavedAt = 0
+let seekApplied = false
 
 onMounted(() => {
   void openSession()
@@ -73,6 +74,17 @@ async function openSession() {
   } finally {
     loading.value = false
   }
+}
+
+// 云端续播：只在新会话的首个媒体元素上 seek 一次；接近结尾不再续。
+function onVideoLoaded(event: Event) {
+  const element = event.target as HTMLVideoElement
+  const resume = session.value?.resumeSeconds
+  if (!resume || seekApplied || !element.duration || resume < 5 || element.duration - resume < 10) {
+    return
+  }
+  seekApplied = true
+  element.currentTime = resume
 }
 
 async function saveProgress(watchEnd: boolean) {
@@ -133,6 +145,7 @@ async function requestClose() {
           controls
           autoplay
           :src="session.url"
+          @loadedmetadata="onVideoLoaded"
           @ended="onEnded"
         />
         <p v-if="error" class="player-error">{{ error.message }}</p>

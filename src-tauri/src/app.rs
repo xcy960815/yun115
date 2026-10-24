@@ -760,11 +760,26 @@ impl AppCore {
         };
 
         let (session_id, proxy_url) = proxy.open(&url).await?;
+        // 续播进度：按 file_id 解析 pick_code 后读云端记录；任一步失败不打断播放。
+        let resume_seconds = crate::files::get_download_source(&self.http, &access_token, file_id)
+            .await
+            .ok()
+            .map(|source| source.pick_code);
+        let resume_seconds = match resume_seconds {
+            Some(pick_code) => {
+                crate::video::get_video_progress(&self.http, &access_token, &pick_code)
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => None,
+        };
         Ok(crate::video_proxy::VideoOpenResult {
             session_id,
             url: proxy_url,
             definition,
             definitions,
+            resume_seconds,
         })
     }
 

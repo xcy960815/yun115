@@ -614,6 +614,7 @@ export interface VideoOpenResult {
   url: string
   definition: string
   definitions: string[]
+  resumeSeconds: number | null
 }
 
 export type VideoOpenRequest =

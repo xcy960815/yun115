@@ -74,11 +74,27 @@
 （115 转码流未见加密，遇 `#EXT-X-KEY` 的 `URI=` 也会被改写，但密钥
 透传未验证）；断点续播（进度读取）未实现；发布包体积复核待打包时进行。
 
+## 第十轮：断点续播
+
+补齐进度读取证据并实现：
+
+- **取证**：`get_video_progress(pick_code)` 响应经 `data.time` 读取
+  （home_interface `_get_video_progress_seconds` lambda 中 `atime·acurrent_time`
+  紧跟调用，0x3b0e3c6 区）；原应用打开视频时按 `rememberVideoProgressEnabled`
+  开关读取并 seek（外链播放器仅支持 seek 的才续播）。`/open/video/history`
+  同端点承担读取（GET）与保存（POST），全 .so 仅一处端点常量。
+  响应 `watch_end`（保存侧证实）在读取侧推断为「已看完」标记。
+- **实现**：`video.rs` 新增 `get_video_progress`（`state` 为假/缺 `time` 返回
+  None；`watch_end` 为真视为已看完不续播）+ 解析测试（记录/看完/无记录三形态）；
+  `VideoOpenResult` 增加 `resumeSeconds`（`video_open` 内由 file_id 解析
+  pick_code 读取，任一步失败不打断播放返回 None）；播放器
+  `loadedmetadata` 时 seek 一次（<5s 不续、距结尾 <10s 不续，
+  切清晰度/模式的新会话不重复 seek）。
+
 ## 验证
 
-- `cargo test`：97 通过（video 4 + video_proxy 5 新用例）；
-  `cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
-- 未验证：真实账号下端到端播放（需账号与真实视频文件）；WKWebView 对
+- `cargo test`：98 通过；`cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
+- 未验证：真实账号下端到端播放与续播（需账号与真实视频文件）；WKWebView 对
   代理 m3u8 的实际播放与拖动行为。
 
 ## 未知项
