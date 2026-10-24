@@ -59,6 +59,8 @@ pub struct AppCore {
     auth: Arc<AuthManager>,
     download_limits: DownloadLimits,
     pending_local_torrent: Mutex<Option<(String, PendingLocalTorrent)>>,
+    /// 本地视频代理，首次播放时懒启动。
+    video_proxy: tokio::sync::OnceCell<Arc<crate::video_proxy::VideoProxy>>,
 }
 
 impl AppCore {
@@ -79,6 +81,7 @@ impl AppCore {
             auth,
             download_limits,
             pending_local_torrent: Mutex::new(None),
+            video_proxy: tokio::sync::OnceCell::new(),
         })
     }
 
@@ -705,6 +708,89 @@ impl AppCore {
                 Err(error)
             }
             result => result,
+        }
+    }
+
+    async fn ensure_video_proxy(&self) -> Result<Arc<crate::video_proxy::VideoProxy>, CoreError> {
+        if let Some(proxy) = self.video_proxy.get() {
+            return Ok(proxy.clone());
+        }
+        let proxy = crate::video_proxy::VideoProxy::start(self.http.clone()).await?;
+        let _ = self.video_proxy.set(proxy.clone());
+        Ok(proxy)
+    }
+
+    /// 打开视频播放：转码模式经 `/open/video/play` 选清晰度，源文件模式直接用
+    /// 下载地址。真实地址只注册进本地代理，前端拿到 127.0.0.1 代理 URL。
+    pub async fn video_open(
+        &self,
+        request: &crate::video_proxy::VideoOpenRequest,
+    ) -> Result<crate::video_proxy::VideoOpenResult, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        let proxy = self.ensure_video_proxy().await?;
+        let file_id = request.file_id();
+
+        let (url, definition, definitions) = match request.mode() {
+            crate::video_proxy::VideoMode::Source => {
+                let source =
+                    crate::files::get_download_source(&self.http, &access_token, file_id).await?;
+                let url =
+                    crate::files::get_download_url(&self.http, &access_token, &source).await?;
+                (url, "源文件".to_owned(), vec!["源文件".to_owned()])
+            }
+            crate::video_proxy::VideoMode::Transcode => {
+                let info =
+                    crate::video::get_video_play_info(&self.http, &access_token, file_id).await?;
+                let definitions: Vec<String> = info
+                    .sources
+                    .iter()
+                    .map(|source| source.definition.clone())
+                    .collect();
+                let chosen = match request.definition() {
+                    Some(want) => info
+                        .sources
+                        .iter()
+                        .find(|source| source.definition == want)
+                        .ok_or(CoreError::INVALID_QUERY)?,
+                    None => info.sources.first().ok_or(CoreError::INVALID_RESPONSE)?,
+                };
+                (chosen.url.clone(), chosen.definition.clone(), definitions)
+            }
+        };
+
+        let (session_id, proxy_url) = proxy.open(&url).await?;
+        Ok(crate::video_proxy::VideoOpenResult {
+            session_id,
+            url: proxy_url,
+            definition,
+            definitions,
+        })
+    }
+
+    /// 保存观看进度；pick_code 在 core 内由 file_id 解析，不进入 IPC。
+    pub async fn video_save_progress(
+        &self,
+        file_id: &str,
+        position_seconds: u64,
+        watch_end: bool,
+    ) -> Result<(), CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        let source = crate::files::get_download_source(&self.http, &access_token, file_id).await?;
+        crate::video::save_video_progress(
+            &self.http,
+            &access_token,
+            &source.pick_code,
+            position_seconds,
+            watch_end,
+        )
+        .await
+    }
+
+    pub async fn video_close(&self, session_id: &str) {
+        if let Some(proxy) = self.video_proxy.get() {
+            proxy.close(session_id).await;
         }
     }
 

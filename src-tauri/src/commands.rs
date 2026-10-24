@@ -290,6 +290,32 @@ pub async fn user_info(core: State<'_, AppCore>) -> Result<UserInfo, CommandErro
 }
 
 #[tauri::command]
+pub async fn video_open(
+    core: State<'_, AppCore>,
+    request: crate::video_proxy::VideoOpenRequest,
+) -> Result<crate::video_proxy::VideoOpenResult, CommandError> {
+    Ok(core.video_open(&request).await?)
+}
+
+#[tauri::command]
+pub async fn video_save_progress(
+    core: State<'_, AppCore>,
+    fileId: String,
+    positionSeconds: u64,
+    watchEnd: bool,
+) -> Result<(), CommandError> {
+    Ok(core
+        .video_save_progress(&fileId, positionSeconds, watchEnd)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn video_close(core: State<'_, AppCore>, sessionId: String) -> Result<(), CommandError> {
+    core.video_close(&sessionId).await;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn list_offline_tasks(
     core: State<'_, AppCore>,
     query: OfflineListQuery,

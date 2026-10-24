@@ -608,3 +608,29 @@ export function retryUpload(taskId: string): Promise<UploadTaskView> {
 export function listenUploadProgress(onEvent: (task: UploadTaskView) => void): Promise<UnlistenFn> {
   return listen<UploadTaskView>('upload:progress', (event) => onEvent(event.payload))
 }
+
+export interface VideoOpenResult {
+  sessionId: string
+  url: string
+  definition: string
+  definitions: string[]
+}
+
+export type VideoOpenRequest =
+  { mode: 'transcode'; fileId: string; definition?: string } | { mode: 'source'; fileId: string }
+
+export function videoOpen(request: VideoOpenRequest): Promise<VideoOpenResult> {
+  return invoke<VideoOpenResult>('video_open', { request })
+}
+
+export function videoSaveProgress(
+  fileId: string,
+  positionSeconds: number,
+  watchEnd: boolean
+): Promise<void> {
+  return invoke<void>('video_save_progress', { fileId, positionSeconds, watchEnd })
+}
+
+export function videoClose(sessionId: string): Promise<void> {
+  return invoke<void>('video_close', { sessionId })
+}

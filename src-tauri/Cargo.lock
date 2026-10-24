@@ -1585,6 +1585,7 @@ dependencies = [
  "http",
  "http-body",
  "httparse",
+ "httpdate",
  "itoa",
  "pin-project-lite",
  "smallvec",
@@ -5321,8 +5322,12 @@ name = "yun115"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "futures-core",
  "hmac",
+ "http-body-util",
  "httpdate",
+ "hyper",
+ "hyper-util",
  "keyring",
  "qrcode",
  "reqwest",

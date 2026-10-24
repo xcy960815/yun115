@@ -1,0 +1,248 @@
+//! 官方 Open API 视频播放支持。
+//!
+//! 端点与字段对照 115-Desktop 1.5.6 编译产物核实（`app.cpython-311-darwin.so`，
+//! 证据见 analysis/video.md）：`GET /open/video/play` 响应 `data.video_url`
+//! 为「清晰度 → 转码地址」字典（https m3u8）；`GET /open/video/subtitle`
+//! 响应 `data.list[]` 含 `sid`/`name`；进度保存 `POST /open/video/history`
+//! 参数 `pick_code`(非空)/`time`(≥0)/`watch_end`(0|1)。
+//!
+//! 播放地址为一次性签名 URL，与下载地址同等敏感：只在本 crate 内流转，
+//! 不注册 IPC 命令、不进入展示层；前端播放需经本地代理（原应用同架构，
+//! `proxy_server_manager` + `use_localhost`），待后续轮次实现。
+
+use serde::Serialize;
+use serde_json::Value;
+use url::Url;
+
+use crate::error::CoreError;
+use crate::http::{
+    HttpClient, VIDEO_HISTORY_URL, VIDEO_PLAY_URL, VIDEO_SUBTITLE_URL, read_envelope,
+    unwrap_envelope,
+};
+use crate::json;
+
+/// 一档转码清晰度及其播放地址。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoPlaySource {
+    pub definition: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoPlayInfo {
+    pub sources: Vec<VideoPlaySource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoSubtitle {
+    pub sid: String,
+    pub name: String,
+}
+
+pub async fn get_video_play_info(
+    http: &HttpClient,
+    access_token: &str,
+    file_id: &str,
+) -> Result<VideoPlayInfo, CoreError> {
+    if !is_file_id(file_id) {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let response = http
+        .get_authorized(
+            VIDEO_PLAY_URL,
+            &[("file_id", file_id.to_owned())],
+            access_token,
+        )
+        .await?;
+    parse_play_info(&response)
+}
+
+pub async fn get_video_subtitle_list(
+    http: &HttpClient,
+    access_token: &str,
+    file_id: &str,
+) -> Result<Vec<VideoSubtitle>, CoreError> {
+    if !is_file_id(file_id) {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let response = http
+        .get_authorized(
+            VIDEO_SUBTITLE_URL,
+            &[("file_id", file_id.to_owned())],
+            access_token,
+        )
+        .await?;
+    parse_subtitle_list(&response)
+}
+
+/// 保存观看进度；`watch_end` 表示是否看完。
+pub async fn save_video_progress(
+    http: &HttpClient,
+    access_token: &str,
+    pick_code: &str,
+    position_seconds: u64,
+    watch_end: bool,
+) -> Result<(), CoreError> {
+    let pick_code = pick_code.trim();
+    if pick_code.is_empty() || pick_code.len() > 128 || pick_code.contains('\0') {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let watch_end = if watch_end { "1" } else { "0" };
+    let response = http
+        .post_form_authorized(
+            VIDEO_HISTORY_URL,
+            &[
+                ("pick_code", pick_code),
+                ("time", &position_seconds.to_string()),
+                ("watch_end", watch_end),
+            ],
+            access_token,
+        )
+        .await?;
+    let _ = unwrap_envelope(read_envelope(&response)?)?;
+    Ok(())
+}
+
+fn is_file_id(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn parse_play_info(value: &Value) -> Result<VideoPlayInfo, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let video_url = object.get("video_url").ok_or(CoreError::INVALID_RESPONSE)?;
+    let entries = json::object(video_url)?;
+    let mut sources = Vec::with_capacity(entries.len());
+    for (definition, url_value) in entries {
+        if definition.is_empty() {
+            return Err(CoreError::INVALID_RESPONSE);
+        }
+        let url = json::string(url_value)?;
+        validate_https_url(url)?;
+        sources.push(VideoPlaySource {
+            definition: definition.clone(),
+            url: url.to_owned(),
+        });
+    }
+    if sources.is_empty() {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    Ok(VideoPlayInfo { sources })
+}
+
+fn parse_subtitle_list(value: &Value) -> Result<Vec<VideoSubtitle>, CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    let subtitles = match object.get("list") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err(CoreError::INVALID_RESPONSE),
+    };
+    let mut out = Vec::with_capacity(subtitles.len());
+    for item in subtitles {
+        let entry = json::object(item)?;
+        let sid = match entry.get("sid") {
+            Some(Value::String(text)) if !text.is_empty() => text.clone(),
+            _ => return Err(CoreError::INVALID_RESPONSE),
+        };
+        let name = match entry.get("name") {
+            Some(Value::String(text)) if !text.is_empty() => text.clone(),
+            _ => return Err(CoreError::INVALID_RESPONSE),
+        };
+        out.push(VideoSubtitle { sid, name });
+    }
+    Ok(out)
+}
+
+fn validate_https_url(url_text: &str) -> Result<(), CoreError> {
+    let url = Url::parse(url_text).map_err(|_| CoreError::INVALID_RESPONSE)?;
+    match url.scheme() == "https" && url.host_str().is_some_and(|host| !host.is_empty()) {
+        true => Ok(()),
+        false => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn parses_play_info_definitions() {
+        let value = json!({
+            "state": 1,
+            "data": {
+                "video_url": {
+                    "SD": "https://cdn.example.invalid/sd.m3u8?sign=1",
+                    "HD": "https://cdn.example.invalid/hd.m3u8?sign=2"
+                }
+            }
+        });
+        let info = parse_play_info(&value).unwrap();
+        assert_eq!(info.sources.len(), 2);
+        // serde_json 按 key 排序迭代，不依赖插入顺序。
+        let sd = info
+            .sources
+            .iter()
+            .find(|source| source.definition == "SD")
+            .unwrap();
+        assert!(sd.url.ends_with("sign=1"));
+        let hd = info
+            .sources
+            .iter()
+            .find(|source| source.definition == "HD")
+            .unwrap();
+        assert!(hd.url.ends_with("sign=2"));
+    }
+
+    #[test]
+    fn rejects_play_info_without_sources_or_http_url() {
+        let empty = json!({ "state": 1, "data": { "video_url": {} } });
+        assert_eq!(
+            parse_play_info(&empty).unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
+        let insecure = json!({
+            "state": 1,
+            "data": { "video_url": { "SD": "http://cdn.example.invalid/sd.m3u8" } }
+        });
+        assert_eq!(
+            parse_play_info(&insecure).unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
+    }
+
+    #[test]
+    fn parses_subtitle_list_and_tolerates_missing_block() {
+        let value = json!({
+            "state": true,
+            "data": {
+                "list": [
+                    { "sid": "s1", "name": "简体.srt" },
+                    { "sid": "s2", "name": "繁体.ass" }
+                ]
+            }
+        });
+        let subtitles = parse_subtitle_list(&value).unwrap();
+        assert_eq!(subtitles.len(), 2);
+        assert_eq!(subtitles[0].sid, "s1");
+
+        let none = json!({ "state": 1, "data": {} });
+        assert!(parse_subtitle_list(&none).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn save_progress_validates_pick_code() {
+        let http = HttpClient::new().unwrap();
+        assert_eq!(
+            save_video_progress(&http, "token", "  ", 10, false)
+                .await
+                .unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+    }
+}

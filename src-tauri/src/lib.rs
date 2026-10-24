@@ -14,6 +14,9 @@ mod storage;
 mod tray;
 mod upload;
 mod user;
+/// 播放地址只在本 crate 内流转；前端经 `video_proxy` 的本地代理播放。
+pub mod video;
+pub mod video_proxy;
 
 pub use app::{AppCore, AppSnapshot};
 pub use auth::{AuthStatus, LoginChallenge, LoginStatus};
@@ -156,6 +159,9 @@ pub fn run() {
             commands::download_cancel,
             commands::download_retry,
             commands::download_snapshot,
+            commands::video_open,
+            commands::video_save_progress,
+            commands::video_close,
         ])
         .build(tauri::generate_context!())
         .expect("Yun115 启动失败")

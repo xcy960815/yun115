@@ -14,11 +14,17 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 base64 = "0.22"
+# futures-core 为 reqwest 传递依赖（零新增 crate），用于类型擦除代理字节流。
+futures-core = "0.3"
 hmac = "0.12"
+# hyper 三件与 reqwest 的传递依赖同版本（零新增 crate），供本地视频代理的 HTTP 服务。
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["http1", "server", "tokio"] }
 httpdate = "1"
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-reqwest = { version = "0.13", default-features = false, features = ["charset", "form", "http2", "json", "native-tls", "query", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["charset", "form", "http2", "json", "native-tls", "query", "stream", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
@@ -29,7 +35,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 

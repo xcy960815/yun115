@@ -32,6 +32,9 @@ pub const OFFLINE_ADD_BT_URL: &str = "https://proapi.115.com/open/offline/add_ta
 pub const UPLOAD_INIT_URL: &str = "https://proapi.115.com/open/upload/init";
 pub const UPLOAD_GET_TOKEN_URL: &str = "https://proapi.115.com/open/upload/get_token";
 pub const UPLOAD_RESUME_URL: &str = "https://proapi.115.com/open/upload/resume";
+pub const VIDEO_PLAY_URL: &str = "https://proapi.115.com/open/video/play";
+pub const VIDEO_SUBTITLE_URL: &str = "https://proapi.115.com/open/video/subtitle";
+pub const VIDEO_HISTORY_URL: &str = "https://proapi.115.com/open/video/history";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const STATUS_TIMEOUT: Duration = Duration::from_secs(65);

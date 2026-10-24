@@ -49,6 +49,7 @@ import { useDownloads } from '../composables/useDownloads'
 import { useUploads } from '../composables/useUploads'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
+import VideoPlayerModal from '../components/VideoPlayerModal.vue'
 
 interface BatchFailure {
   name: string
@@ -127,6 +128,8 @@ const detail = ref<FileDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref<DesktopError | null>(null)
 let detailRequest = 0
+
+const playingFile = ref<CloudFile | null>(null)
 
 const selectedIds = ref<Set<string>>(new Set())
 const batchRunning = ref(false)
@@ -758,6 +761,43 @@ const detailOpen = computed({
   }
 })
 
+const ITEM_ICON_PATHS: Record<'folder' | 'video' | 'file', string[]> = {
+  folder: [
+    'M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h7A1.5 1.5 0 0 1 19 10v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 17V7.5Z'
+  ],
+  video: [
+    'M5.5 5.5h13A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17V7a1.5 1.5 0 0 1 1.5-1.5Z',
+    'M10.2 9.6v4.8l4.3-2.4-4.3-2.4Z'
+  ],
+  file: [
+    'M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z',
+    'M13.5 3.5V8H18'
+  ]
+}
+
+function itemIconNode(file: CloudFile) {
+  const kind = file.isDirectory ? 'folder' : file.isVideo ? 'video' : 'file'
+  return h(
+    'svg',
+    {
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      xmlns: 'http://www.w3.org/2000/svg',
+      class: 'item-icon',
+      'aria-hidden': 'true'
+    },
+    ITEM_ICON_PATHS[kind].map((d) =>
+      h('path', {
+        d,
+        stroke: 'currentColor',
+        'stroke-width': '1.7',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+      })
+    )
+  )
+}
+
 const fileColumns = computed<DataTableColumns<CloudFile>>(() => [
   { type: 'selection', width: 40, disabled: () => filesLoading.value },
   {
@@ -765,9 +805,8 @@ const fileColumns = computed<DataTableColumns<CloudFile>>(() => [
     key: 'name',
     ellipsis: { tooltip: true },
     render(file) {
-      const icon = file.isDirectory ? '▸' : file.isVideo ? '▶' : '·'
       return h('span', { class: 'item-name-cell' }, [
-        h('span', { class: 'item-icon', 'aria-hidden': 'true' }, icon),
+        itemIconNode(file),
         h('span', { class: 'item-name' }, file.name),
         file.starred ? h('span', { class: 'star', title: '已星标' }, '★') : null
       ])
@@ -801,8 +840,23 @@ const fileColumns = computed<DataTableColumns<CloudFile>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 120,
+    width: 140,
     render(file) {
+      if (file.isVideo && !file.isDirectory) {
+        return h(
+          NButton,
+          {
+            text: true,
+            type: 'primary',
+            disabled: playingFile.value !== null,
+            onClick: (e: MouseEvent) => {
+              e.stopPropagation()
+              playingFile.value = file
+            }
+          },
+          { default: () => '播放' }
+        )
+      }
       if (!file.isDirectory) return null
       return h(
         NButton,
@@ -1239,5 +1293,12 @@ function typeLabel(file: CloudFile) {
         </ul>
       </template>
     </section>
+
+    <VideoPlayerModal
+      v-if="playingFile"
+      :file-id="playingFile.id"
+      :file-name="playingFile.name"
+      @close="playingFile = null"
+    />
   </main>
 </template>
