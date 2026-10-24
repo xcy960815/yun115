@@ -21,6 +21,10 @@ use crate::keychain;
 
 const LOGIN_TTL: Duration = Duration::from_secs(5 * 60);
 const REFRESH_MARGIN_MS: i64 = 60_000;
+/// 刷新成功后的节流窗口：窗口内即使仍满足提前量也不再发起 refreshToken
+///（115-Desktop 同款 10 秒节流，见 analysis/auth.md；防御服务端返回极短
+/// expires_in 导致的连续刷新）。
+const REFRESH_THROTTLE: Duration = Duration::from_secs(10);
 const MAX_TOKEN_LENGTH: usize = 8192;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,6 +65,8 @@ struct AuthState {
     session: Option<Session>,
     pending: Option<PendingLogin>,
     next_login_id: u64,
+    /// 最近一次刷新成功的时间；节流窗口内跳过再次刷新。
+    last_refresh_at: Option<Instant>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +121,7 @@ impl AuthManager {
                 session: None,
                 pending: None,
                 next_login_id: 1,
+                last_refresh_at: None,
             }),
             refresh_lock: AsyncMutex::new(()),
         }
@@ -321,6 +328,13 @@ impl AuthManager {
         if !session.needs_refresh() {
             return Ok(session.access_token);
         }
+        if self
+            .lock_state()
+            .last_refresh_at
+            .is_some_and(|at| at.elapsed() < REFRESH_THROTTLE)
+        {
+            return Ok(session.access_token);
+        }
 
         let fields = [("refresh_token", session.refresh_token.as_str())];
         let response = match self.http.post_form(REFRESH_TOKEN_URL, &fields).await {
@@ -349,6 +363,7 @@ impl AuthManager {
         if !self.persist_refreshed_session(&session.refresh_token, refreshed.clone())? {
             return Err(CoreError::AUTH_REQUIRED);
         }
+        self.lock_state().last_refresh_at = Some(Instant::now());
         Ok(refreshed.access_token)
     }
 
@@ -729,5 +744,31 @@ mod tests {
                 .persist_refreshed_session("different-refresh", replacement)
                 .unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn refresh_throttle_returns_current_token_within_window() {
+        let manager = AuthManager::new(HttpClient::new().unwrap(), "app".to_owned());
+        {
+            let mut state = manager.lock_state();
+            state.session = Some(Session {
+                app_id: "app".to_owned(),
+                access_token: "access".to_owned(),
+                refresh_token: "refresh".to_owned(),
+                // 已满足提前量，但节流窗口内的调用不得发起网络刷新。
+                expires_at: 0,
+            });
+            state.last_refresh_at = Some(Instant::now());
+        }
+        let token = manager.access_token().await.unwrap();
+        assert_eq!(token, "access");
+        // 窗口外（模拟刚过 10 秒）恢复刷新路径：此处断言会走网络并失败，
+        // 证明节流确实拦截了刷新。
+        {
+            let mut state = manager.lock_state();
+            state.last_refresh_at =
+                Some(Instant::now() - REFRESH_THROTTLE - Duration::from_secs(1));
+        }
+        assert!(manager.access_token().await.is_err());
     }
 }
