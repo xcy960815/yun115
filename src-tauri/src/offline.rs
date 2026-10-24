@@ -2,7 +2,7 @@
 //!
 //! 端点、参数与状态取值已对照 115-Desktop 1.5.6 编译产物核实
 //! （`app.cpython-311-darwin.so`，SHA-256 42d09752…；证据与置信级别见
-//! analysis/offline-tasks.md）。7 个 `/open/offline/` 端点与原应用一致；
+//! docs/archive/analysis/offline-tasks.md）。7 个 `/open/offline/` 端点与原应用一致；
 //! 任务状态 -1/0/1/2 的映射由原应用筛选字典（0x3b52768）证实。
 //! BT/种子：`/open/offline/torrent` + `/open/offline/add_task_bt` 需要网盘内
 //! 种子文件的 `pick_code` 与 `torrent_sha1`；二者只在本 crate 内流转，不进入 IPC 展示层。
@@ -25,7 +25,7 @@ const MAX_ADD_URLS: usize = 50;
 
 /// `POST /open/offline/clear_task` 的 `flag`（0–5）。
 /// 语义对照 115-Desktop 1.5.6（`app.cpython-311-darwin.so` 内 choices 表，
-/// 文件偏移 0x3acf2b9，证据见 analysis/offline-tasks.md）：
+/// 文件偏移 0x3acf2b9，证据见 docs/archive/analysis/offline-tasks.md）：
 /// 0 已完成（不删源文件）；1 全部（不删源文件）；2 失败；3 进行中；
 /// 4 已完成（删除源文件）；5 全部（删除源文件）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -586,7 +586,7 @@ fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
 }
 
 /// 对齐 115-Desktop 的添加前清理：去零宽字符、解码 HTML 实体
-/// （`remove_zero_width_chars` + `html.unescape`，见 analysis/offline-tasks.md）。
+/// （`remove_zero_width_chars` + `html.unescape`，见 docs/archive/analysis/offline-tasks.md）。
 /// 实体解码只覆盖 `&amp;` 等五个命名实体与数字实体，不复制完整实体表。
 fn clean_url(raw: &str) -> String {
     let stripped: String = raw.trim().chars().filter(|c| !is_zero_width(*c)).collect();

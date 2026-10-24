@@ -1,7 +1,7 @@
 //! 官方 Open API 本地文件上传。
 //!
 //! 端点与字段已对照 115-Desktop 1.5.6 编译产物核实（`app.cpython-311-darwin.so`，
-//! SHA-256 42d09752…；证据与置信级别见 analysis/upload.md）：init 参数
+//! SHA-256 42d09752…；证据与置信级别见 docs/archive/analysis/upload.md）：init 参数
 //! `file_name/file_size/target/fileid/preid/pick_code/sign_key/sign_val`（原应用
 //! 另发送取值 -1/0/1/2 的 `topupload`，语义未证实，本实现不发送）；`target`
 //! 必须 `U_1_` 开头；预哈希 128 KiB；status 2 秒传、6/7/8 触发 sign_check 二次
@@ -1176,7 +1176,7 @@ async fn hash_sign_range(path: &Path, sign_check: &str) -> Result<String, CoreEr
 }
 
 /// 解析服务端二次认证的 `sign_check` 区间（"start-end"）。
-/// rename 等写操作复用同一格式（见 analysis/write-ops.md）。
+/// rename 等写操作复用同一格式（见 docs/archive/analysis/write-ops.md）。
 pub(crate) fn parse_sign_check(value: &str) -> Result<(u64, u64), CoreError> {
     let mut parts = value.split('-');
     let start = parts
@@ -1335,7 +1335,7 @@ async fn hash_local_file_plain(path: &Path, total: u64) -> Result<(String, Strin
 
 /// 校验携带回调头的 OSS 请求结果：OSS 在回调失败时返回 203（非 200），
 /// 成功时响应体为 115 回调结果 `{"state":…,"data":{"pick_code":…}}`。
-/// 原应用同样解析该响应并在回调失败时报错（analysis/upload.md 证据 #8）。
+/// 原应用同样解析该响应并在回调失败时报错（docs/archive/analysis/upload.md 证据 #8）。
 /// 返回回调数据中的 pick_code（可能缺省）。
 async fn verify_callback_response(
     response: reqwest::Response,

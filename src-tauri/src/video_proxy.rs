@@ -3,7 +3,7 @@
 //! 115 的转码播放地址与下载地址为一次性签名 URL，只在本 crate 内流转
 //!（与下载引擎同一安全边界）；前端只拿到指向本代理的 127.0.0.1 地址。
 //! m3u8 内容按 URI 逐行改写回代理，媒体分片与源文件按 Range 透传。
-//! 架构对齐 115-Desktop 的本地代理方案（analysis/video.md 证据 #5）。
+//! 架构对齐 115-Desktop 的本地代理方案（docs/archive/analysis/video.md 证据 #5）。
 
 use std::collections::HashMap;
 use std::error::Error as StdError;

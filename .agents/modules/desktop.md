@@ -1,0 +1,13 @@
+# 桌面、设置与打包
+
+入口：`src/App.vue`、`src/pages/SettingsPage.vue`、`src/ui/naive.ts`、`src/style.css`；Rust 为 `src-tauri/src/lib.rs`、`tray.rs`、`storage.rs`，配置为 `src-tauri/tauri.conf.json` 和 `capabilities/default.json`。
+
+- 启动、托盘、关闭到托盘、单实例和窗口状态都在原生层协作；修改关闭行为时区分隐藏、退出与任务清理。
+- 深色、浅色、跟随系统需同时检查 Naive UI theme 与 CSS 变量，不能只给单页写固定颜色。
+- app_id 保存在设置，入口不拦截主界面；账号退出与清空本地设置是不同操作。
+- Tauri identifier 和钥匙串沿用 `com.115free.desktop.next`。改显示名称不能顺手改应用身份，避免数据、钥匙串、单实例和签名兼容问题。
+- 设置由 Rust 原子写入，文件 0600/目录 0700；保留默认值及已存在设置兼容，不读取用户真实配置用于文档示例。
+- capabilities 按命令需要授予主窗口最小权限；不引入远程页面、前端 HTTP 插件或关闭 CSP。
+- `pnpm tauri build` 才是桌面打包；`pnpm build` 仅验证前端。签名验证、实际启动、公证和发布分别记录，不互相替代。
+
+验证重点：无配置启动、登录前后导航、关闭/退出、托盘唤醒、主题切换与设置恢复。启动同 bundle ID 发布包可能转发到正在运行的开发实例，不能误当作发布包启动成功。

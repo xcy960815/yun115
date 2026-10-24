@@ -1,8 +1,10 @@
+> 历史归档（2026-10-24 整理）：保留原记录的时间与结论，不作为现行指令或当前验收结果。当前入口见 [AGENTS.md](../../../AGENTS.md)。
+
 # 架构地图
 
 状态：M0/M1 完成并验收；M2 代码与打包完成，真实账号验收待用户自己的 app_id 与扫码；M3 下载（单文件、多选批量、文件夹递归、暂停/继续、并发与限速、任务持久化/跨重启恢复）已实现（真实下载验收待开放平台可用）。写操作、回收站、搜索与托盘尚未实现。
 
-硬性约束见 [AGENTS.md](AGENTS.md)，阶段与功能矩阵见 [analysis/rewrite-blueprint.md](analysis/rewrite-blueprint.md)，当前进度见 [AGENT-STATE.md](AGENT-STATE.md)。
+硬性约束见 [AGENTS.md](project-rules.md)，阶段与功能矩阵见 [analysis/rewrite-blueprint.md](analysis/rewrite-blueprint.md)，当前进度见 [AGENT-STATE.md](AGENT-STATE.md)。
 
 ## 真实调用链
 
@@ -101,19 +103,19 @@ Tauri command 只做参数形状、状态注入、调用 core 与稳定错误码
 
 纯 Rust 业务逻辑，不依赖 Tauri API；与薄壳同属一个 crate，经单元/集成测试覆盖。
 
-| 模块 | 职责 | 状态 |
-| --- | --- | --- |
-| `error` | 稳定本地错误码与中文说明 | M2 |
-| `json` | 响应字段类型校验、ID 字符串保持 | M2 |
-| `http` | 固定端点、Authorization 注入、超时、退避、错误归一化 | M2 |
-| `keychain` | service/account 命名空间；读写删除；不降级明文 | M1/M2 |
-| `storage` | app_id、下载并发/限速设置、版本、原子写入、0600/0700 | M2/M3 |
-| `auth` | PKCE、二维码、轮询、取消、token 换取、刷新、恢复、退出 | M2 |
-| `files` | 列表、路径、分页、排序、筛选、详情、下载源/地址、敏感字段剔除 | M2/M3 |
-| `download` | 任务状态机、暂停/继续、动态并发槽、全局限速、批量路径校验与入队、流式落盘、SHA-1 校验、断点续传、原子不覆盖发布、任务 JSON 持久化与恢复 | M3 |
-| `plan` | 文件夹递归分页计划、名称清洗、重名后缀、500 文件/2,000 目录上限与截断标记 | M3 |
-| `app` | settings/auth/files 编排、下载设置保存与应用快照 | M2/M3 |
-| 写操作/回收站 | 新建、重命名、移动、复制、删除、还原、清空 | M4 规划 |
+| 模块          | 职责                                                                                                                                    | 状态    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `error`       | 稳定本地错误码与中文说明                                                                                                                | M2      |
+| `json`        | 响应字段类型校验、ID 字符串保持                                                                                                         | M2      |
+| `http`        | 固定端点、Authorization 注入、超时、退避、错误归一化                                                                                    | M2      |
+| `keychain`    | service/account 命名空间；读写删除；不降级明文                                                                                          | M1/M2   |
+| `storage`     | app_id、下载并发/限速设置、版本、原子写入、0600/0700                                                                                    | M2/M3   |
+| `auth`        | PKCE、二维码、轮询、取消、token 换取、刷新、恢复、退出                                                                                  | M2      |
+| `files`       | 列表、路径、分页、排序、筛选、详情、下载源/地址、敏感字段剔除                                                                           | M2/M3   |
+| `download`    | 任务状态机、暂停/继续、动态并发槽、全局限速、批量路径校验与入队、流式落盘、SHA-1 校验、断点续传、原子不覆盖发布、任务 JSON 持久化与恢复 | M3      |
+| `plan`        | 文件夹递归分页计划、名称清洗、重名后缀、500 文件/2,000 目录上限与截断标记                                                               | M3      |
+| `app`         | settings/auth/files 编排、下载设置保存与应用快照                                                                                        | M2/M3   |
+| 写操作/回收站 | 新建、重命名、移动、复制、删除、还原、清空                                                                                              | M4 规划 |
 
 模块之间只通过显式类型交互。`auth` 不把 token 暴露给 `files` 或 Tauri 层；`files` 只接收当前请求的 access token，不持有钥匙串引用。
 
@@ -154,16 +156,16 @@ session JSON                -> 钥匙串 service `com.115free.desktop.next` / ac
 
 ### 敏感字段矩阵
 
-| 字段 | Rust 内存 | 钥匙串 | 任务 JSON | 前端 | 事件 | 日志/错误 |
-| --- | --- | --- | --- | --- | --- | --- |
-| access/refresh token | 是 | 是 | 否 | 否 | 否 | 否 |
-| PKCE verifier | 扫码期间是 | 否 | 否 | 否 | 否 | 否 |
-| pick_code | 详情/取址请求期间是 | 否 | 否 | 否 | 否 | 否 |
-| 下载 URL | 传输期间是 | 否 | 否 | 否 | 否 | 否 |
-| SHA-1 | 校验期间是 | 否 | 否 | 否 | 否 | 否 |
-| 文件/目录 ID | 是 | 否 | 是（仅恢复所需） | 是（导航/详情所需） | 否 | 否 |
-| 文件名/路径 | 是 | 否 | 是（仅恢复所需） | 是（展示） | 否 | 否 |
-| app_id | 是 | 否 | 设置 JSON | 是（配置界面） | 否 | 否 |
+| 字段                 | Rust 内存           | 钥匙串 | 任务 JSON        | 前端                | 事件 | 日志/错误 |
+| -------------------- | ------------------- | ------ | ---------------- | ------------------- | ---- | --------- |
+| access/refresh token | 是                  | 是     | 否               | 否                  | 否   | 否        |
+| PKCE verifier        | 扫码期间是          | 否     | 否               | 否                  | 否   | 否        |
+| pick_code            | 详情/取址请求期间是 | 否     | 否               | 否                  | 否   | 否        |
+| 下载 URL             | 传输期间是          | 否     | 否               | 否                  | 否   | 否        |
+| SHA-1                | 校验期间是          | 否     | 否               | 否                  | 否   | 否        |
+| 文件/目录 ID         | 是                  | 否     | 是（仅恢复所需） | 是（导航/详情所需） | 否   | 否        |
+| 文件名/路径          | 是                  | 否     | 是（仅恢复所需） | 是（展示）          | 否   | 否        |
+| app_id               | 是                  | 否     | 设置 JSON        | 是（配置界面）      | 否   | 否        |
 
 说明：
 
@@ -193,13 +195,13 @@ session JSON                -> 钥匙串 service `com.115free.desktop.next` / ac
 
 ## 应用隔离
 
-| 维度 | Electron 版 115-free | 本应用 |
-| --- | --- | --- |
-| 应用标识 | `com.115free.desktop` | `com.115free.desktop.next` |
-| 数据目录 | Electron 用户数据目录 | Tauri app data 目录，按新 bundle ID 解析 |
+| 维度     | Electron 版 115-free                | 本应用                                         |
+| -------- | ----------------------------------- | ---------------------------------------------- |
+| 应用标识 | `com.115free.desktop`               | `com.115free.desktop.next`                     |
+| 数据目录 | Electron 用户数据目录               | Tauri app data 目录，按新 bundle ID 解析       |
 | 凭证存储 | Electron safeStorage + 用户数据目录 | 系统钥匙串，service `com.115free.desktop.next` |
-| 单实例 | Electron 自有机制 | Tauri single-instance 插件，按新应用标识 |
-| 产物名 | `115 Free.app` | `115 Free Next.app` |
+| 单实例   | Electron 自有机制                   | Tauri single-instance 插件，按新应用标识       |
+| 产物名   | `115 Free.app`                      | `115 Free Next.app`                            |
 
 钥匙串账号：生产 session 使用 `auth-session`；M1 冒烟测试使用独立 `m1-smoke`，不用于生产凭证。
 

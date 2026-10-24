@@ -22,7 +22,7 @@ use crate::keychain;
 const LOGIN_TTL: Duration = Duration::from_secs(5 * 60);
 const REFRESH_MARGIN_MS: i64 = 60_000;
 /// 刷新成功后的节流窗口：窗口内即使仍满足提前量也不再发起 refreshToken
-///（115-Desktop 同款 10 秒节流，见 analysis/auth.md；防御服务端返回极短
+///（115-Desktop 同款 10 秒节流，见 docs/archive/analysis/auth.md；防御服务端返回极短
 /// expires_in 导致的连续刷新）。
 const REFRESH_THROTTLE: Duration = Duration::from_secs(10);
 const MAX_TOKEN_LENGTH: usize = 8192;

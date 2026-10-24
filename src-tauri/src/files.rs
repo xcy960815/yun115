@@ -131,7 +131,7 @@ impl SearchQuery {
             parameters.push(("cid", self.folder_id.clone()));
         }
         // 搜索接口的类别筛选参数是 `fc`（115-Desktop 证实；列表接口才是 `type`，
-        // 见 analysis/file-list.md 证据 #4/#5）。
+        // 见 docs/archive/analysis/file-list.md 证据 #4/#5）。
         match self.filter {
             FileFilter::All | FileFilter::Starred => {}
             FileFilter::Document => parameters.push(("fc", "1".to_owned())),
@@ -645,7 +645,7 @@ pub async fn rename_file(
         .await?;
     // 扩展名变更等操作会要求二次认证：按 sign_check 区间下载文件内容计算
     // SHA-1 后携带 sign_key/sign_val 重试一次（115-Desktop 同流程，
-    // 见 analysis/write-ops.md 证据 #4）。
+    // 见 docs/archive/analysis/write-ops.md 证据 #4）。
     if let Some((sign_key, sign_check)) = parse_update_auth(&response)? {
         let sign_val = download_range_sha1(http, access_token, file_id, &sign_check).await?;
         response = http
@@ -797,7 +797,7 @@ pub async fn copy_files(
 }
 
 /// ufile/delete 的单次请求分块上限（115-Desktop 证实为静默分块，
-/// 与回收站接口 1150 的显式校验上限不同，见 analysis/write-ops.md）。
+/// 与回收站接口 1150 的显式校验上限不同，见 docs/archive/analysis/write-ops.md）。
 const DELETE_CHUNK: usize = 500;
 /// ufile/move 的单次请求分块上限（同上）。
 const MOVE_CHUNK: usize = 300;
@@ -874,7 +874,7 @@ const MAX_RECYCLE_RESTORE_ALL_PAGES: u32 = 500;
 
 /// 一键还原全部回收站项目：分页拉取列表后按批量上限分批还原
 /// （115-Desktop 同行为：分页请求列表并把所有文件恢复到原位置，
-/// 见 analysis/recycle-bin.md）。
+/// 见 docs/archive/analysis/recycle-bin.md）。
 pub async fn restore_all_recycle(
     http: &HttpClient,
     access_token: &str,
@@ -937,7 +937,7 @@ pub async fn purge_recycle(
 
 /// 官方 `/open/rb/del` 在不传 `tid` 时清空回收站（蓝图与语雀开放文档一致）。
 /// 注意：115-Desktop 1.5.6 从不走该用法——其开放客户端强制 `tid` 非空且 ≤1150，
-/// 清空走 Cookie 接口（analysis/recycle-bin.md 证据 #6）；本函数保持未实测状态。
+/// 清空走 Cookie 接口（docs/archive/analysis/recycle-bin.md 证据 #6）；本函数保持未实测状态。
 pub async fn empty_recycle(http: &HttpClient, access_token: &str) -> Result<(), CoreError> {
     let response = http
         .post_form_authorized(RECYCLE_DELETE_URL, &[], access_token)

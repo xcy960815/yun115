@@ -1,3 +1,5 @@
+> 历史归档（2026-10-24 整理）：保留原记录的时间与结论，不作为现行指令或当前验收结果。当前入口见 [AGENTS.md](../../../AGENTS.md)。
+
 # 当前状态
 
 更新：2026-10-21
@@ -82,27 +84,27 @@ M3 前已单独获用户批准：核心新增 `sha1`；桌面层新增 `tauri-pl
 
 2026-10-21 在 Apple Silicon、macOS 15.8.1 上完成 M3 完整下载功能的代码、测试与打包验证（M2 证据见表后说明，2026-10-20）。
 
-| 项目 | 证据 |
-| --- | --- |
-| `pnpm typecheck` | 通过 |
-| `pnpm build` | 通过；JS 93.38 kB、CSS 11.84 kB、HTML 0.40 kB；gzip 合计 37,818 bytes |
-| `pnpm test` | 通过；53 个 Rust 单元测试（另 1 个钥匙串测试默认忽略）。覆盖原有鉴权/列表/下载测试，以及暂停/继续状态迁移、动态并发槽、批处理路径与符号链接逃逸、逐项错误、文件夹递归上限与重名后缀、`paused` 跨重启恢复、下载设置默认值/边界/旧设置兼容、限速字段与应用快照 |
-| `pnpm tauri build` | 通过；arm64、ad-hoc 签名；生成 `.app` 与 `.dmg` |
-| `codesign --verify --deep --strict` | 通过（`valid on disk`，满足 Designated Requirement） |
-| 打包应用启动（M3 冒烟） | 本轮未重复启动发布包：用户正运行 `pnpm tauri dev`，同 bundle ID 会触发单实例转发 |
-| 115 真实接口 | 未调用；没有真实 app_id 可用 |
-| 真实账号登录/文件列表/下载 | 未验证 |
-| 真实暂停/继续、批量、文件夹递归、断流与 SIGKILL 恢复 | 未验证 |
+| 项目                                                 | 证据                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm typecheck`                                     | 通过                                                                                                                                                                                                                                                         |
+| `pnpm build`                                         | 通过；JS 93.38 kB、CSS 11.84 kB、HTML 0.40 kB；gzip 合计 37,818 bytes                                                                                                                                                                                        |
+| `pnpm test`                                          | 通过；53 个 Rust 单元测试（另 1 个钥匙串测试默认忽略）。覆盖原有鉴权/列表/下载测试，以及暂停/继续状态迁移、动态并发槽、批处理路径与符号链接逃逸、逐项错误、文件夹递归上限与重名后缀、`paused` 跨重启恢复、下载设置默认值/边界/旧设置兼容、限速字段与应用快照 |
+| `pnpm tauri build`                                   | 通过；arm64、ad-hoc 签名；生成 `.app` 与 `.dmg`                                                                                                                                                                                                              |
+| `codesign --verify --deep --strict`                  | 通过（`valid on disk`，满足 Designated Requirement）                                                                                                                                                                                                         |
+| 打包应用启动（M3 冒烟）                              | 本轮未重复启动发布包：用户正运行 `pnpm tauri dev`，同 bundle ID 会触发单实例转发                                                                                                                                                                             |
+| 115 真实接口                                         | 未调用；没有真实 app_id 可用                                                                                                                                                                                                                                 |
+| 真实账号登录/文件列表/下载                           | 未验证                                                                                                                                                                                                                                                       |
+| 真实暂停/继续、批量、文件夹递归、断流与 SIGKILL 恢复 | 未验证                                                                                                                                                                                                                                                       |
 
 M2 关键证据保留（2026-10-20）：钥匙串显式集成测试通过；`cargo fmt --check` 当时通过；`codesign --verify --deep --strict` 通过；打包应用内用合成测试值验证 `save_app_id` IPC、`settings.json` 0600 与重启恢复（测试后已删除设置）；`dist` 无 115 域名；前端类型不含 token/pick_code/下载 URL/SHA-1。2026-10-21 本轮重新执行 `codesign --verify --deep --strict` 通过；未把格式化工具作为本轮门禁（仓库存在历史格式差异），新增代码按周围风格书写。
 
 ## 体积（2026-10-21，M3 完整包）
 
-| 指标 | 实测 | 预算 |
-| --- | --- | --- |
-| `.app` | 4300 KB（`du -sk`，4.19 MiB），arm64 | ≤ 25 MB |
-| `.dmg` | 2,066,831 bytes（1.97 MiB） | ≤ 30 MB |
-| 前端产物 | JS 93.38 kB（34.95 kB gzip）+ CSS 11.84 kB（3.11 kB gzip）+ HTML 0.40 kB（0.27 kB gzip）；gzip 合计 37,818 bytes | ≤ 2 MB |
+| 指标     | 实测                                                                                                             | 预算    |
+| -------- | ---------------------------------------------------------------------------------------------------------------- | ------- |
+| `.app`   | 4300 KB（`du -sk`，4.19 MiB），arm64                                                                             | ≤ 25 MB |
+| `.dmg`   | 2,066,831 bytes（1.97 MiB）                                                                                      | ≤ 30 MB |
+| 前端产物 | JS 93.38 kB（34.95 kB gzip）+ CSS 11.84 kB（3.11 kB gzip）+ HTML 0.40 kB（0.27 kB gzip）；gzip 合计 37,818 bytes | ≤ 2 MB  |
 
 相对单文件下载版本增长来自批量结果、文件夹递归入口、暂停/继续与下载设置界面；仍远低于预算。
 
@@ -115,14 +117,14 @@ src-tauri/target/release/bundle/dmg/115 Free Next_0.1.0_aarch64.dmg
 
 ## 应用隔离
 
-| 维度 | Electron 版 | 本应用 |
-| --- | --- | --- |
-| 应用标识 | `com.115free.desktop` | `com.115free.desktop.next` |
-| 数据目录 | `~/Library/Application Support/115 Free` | `~/Library/Application Support/com.115free.desktop.next` |
-| 钥匙串 service | Electron safeStorage / 用户数据目录 | `com.115free.desktop.next` |
-| 钥匙串账号 | 不共享 | `auth-session`；冒烟测试使用独立 `m1-smoke` |
-| 单实例 | Electron 自有机制 | Tauri 插件，socket 路径由新标识派生 |
-| 产物名 | `115 Free.app` | `115 Free Next.app` |
+| 维度           | Electron 版                              | 本应用                                                   |
+| -------------- | ---------------------------------------- | -------------------------------------------------------- |
+| 应用标识       | `com.115free.desktop`                    | `com.115free.desktop.next`                               |
+| 数据目录       | `~/Library/Application Support/115 Free` | `~/Library/Application Support/com.115free.desktop.next` |
+| 钥匙串 service | Electron safeStorage / 用户数据目录      | `com.115free.desktop.next`                               |
+| 钥匙串账号     | 不共享                                   | `auth-session`；冒烟测试使用独立 `m1-smoke`              |
+| 单实例         | Electron 自有机制                        | Tauri 插件，socket 路径由新标识派生                      |
+| 产物名         | `115 Free.app`                           | `115 Free Next.app`                                      |
 
 ## 未验证或未实现
 

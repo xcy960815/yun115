@@ -16,7 +16,7 @@ export default [
       '**/coverage/**',
       '**/src-tauri/**',
       '**/target/**',
-      '**/_archive/**'
+      '**/docs/archive/**'
     ]
   },
 

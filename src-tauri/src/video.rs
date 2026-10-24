@@ -1,7 +1,7 @@
 //! 官方 Open API 视频播放支持。
 //!
 //! 端点与字段对照 115-Desktop 1.5.6 编译产物核实（`app.cpython-311-darwin.so`，
-//! 证据见 analysis/video.md）：`GET /open/video/play` 响应 `data.video_url`
+//! 证据见 docs/archive/analysis/video.md）：`GET /open/video/play` 响应 `data.video_url`
 //! 为「清晰度 → 转码地址」字典（https m3u8）；`GET /open/video/subtitle`
 //! 响应 `data.list[]` 含 `sid`/`name`；进度保存 `POST /open/video/history`
 //! 参数 `pick_code`(非空)/`time`(≥0)/`watch_end`(0|1)。
@@ -114,7 +114,7 @@ pub async fn save_video_progress(
 
 /// 读取上次观看进度（秒）。无记录/字段缺省时为 `None`；
 /// 原应用打开视频时按 `pick_code` 读取 `data.time` 续播
-///（115-Desktop `_get_video_progress_seconds`，见 analysis/video.md）。
+///（115-Desktop `_get_video_progress_seconds`，见 docs/archive/analysis/video.md）。
 pub async fn get_video_progress(
     http: &HttpClient,
     access_token: &str,
