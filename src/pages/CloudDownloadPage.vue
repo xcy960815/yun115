@@ -443,18 +443,25 @@ function requestDeleteSelected(deleteSourceFile: boolean) {
   })
 }
 
+function withFileSuffix(flag: OfflineClearFlag): string {
+  return flag === 'doneWithFile' || flag === 'allWithFile' ? '任务对应的云端源文件会一并删除，' : ''
+}
+
 function requestClear(flag: OfflineClearFlag) {
   const labels: Record<OfflineClearFlag, string> = {
     done: '已完成',
     failed: '失败',
-    all: '全部'
+    inProgress: '进行中',
+    all: '全部',
+    doneWithFile: '已完成（含源文件）',
+    allWithFile: '全部（含源文件）'
   }
   askConfirm({
     title: `清空${labels[flag]}任务`,
     body:
-      flag === 'all'
-        ? '确认清空全部云下载任务？进行中的任务也会被清除，此操作不可恢复。'
-        : `确认清空所有「${labels[flag]}」状态的云下载任务？此操作不可恢复。`,
+      flag === 'all' || flag === 'allWithFile'
+        ? `确认清空全部云下载任务？进行中的任务也会被清除${withFileSuffix(flag)}，此操作不可恢复。`
+        : `确认清空所有「${labels[flag]}」状态的云下载任务？${withFileSuffix(flag)}此操作不可恢复。`,
     confirmLabel: `清空${labels[flag]}`,
     danger: true,
     run: async () => {
@@ -506,6 +513,14 @@ function requestClear(flag: OfflineClearFlag) {
           @click="requestClear('failed')"
         >
           清空失败…
+        </n-button>
+        <n-button
+          secondary
+          size="small"
+          :disabled="writing || previewLayout"
+          @click="requestClear('inProgress')"
+        >
+          清空进行中…
         </n-button>
         <n-button
           secondary

@@ -268,6 +268,10 @@ export interface BatchMutationResult {
   itemized: boolean
 }
 
+export interface RestoreAllRecycleResult extends BatchMutationResult {
+  discovered: number
+}
+
 export interface RecycleItem {
   id: string
   name: string
@@ -332,6 +336,10 @@ export function restoreRecycle(tids: string[]): Promise<BatchMutationResult> {
   return invoke<BatchMutationResult>('restore_recycle', { tids })
 }
 
+export function restoreAllRecycle(): Promise<RestoreAllRecycleResult> {
+  return invoke<RestoreAllRecycleResult>('restore_all_recycle')
+}
+
 export function purgeRecycle(tids: string[]): Promise<BatchMutationResult> {
   return invoke<BatchMutationResult>('purge_recycle', { tids })
 }
@@ -352,7 +360,8 @@ export function fetchUserInfo(): Promise<UserInfo> {
   return invoke<UserInfo>('user_info')
 }
 
-export type OfflineClearFlag = 'done' | 'all' | 'failed'
+export type OfflineClearFlag =
+  'done' | 'all' | 'failed' | 'inProgress' | 'doneWithFile' | 'allWithFile'
 
 export interface OfflineTask {
   infoHash: string

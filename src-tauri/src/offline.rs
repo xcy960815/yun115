@@ -1,8 +1,9 @@
 //! 官方 Open API 云下载 / 离线任务。
 //!
-//! 端点与字段以 OpenListTeam/115-sdk-go `offline.go` / `const.go` 为准；
-//! `clear_task` 的 `flag` 取值对齐 deadblue/elevengo `OfflineClearFlag`
-//!（语雀开放文档页不可公开抓取，不臆造未核对语义）。
+//! 端点、参数与状态取值已对照 115-Desktop 1.5.6 编译产物核实
+//! （`app.cpython-311-darwin.so`，SHA-256 42d09752…；证据与置信级别见
+//! analysis/offline-tasks.md）。7 个 `/open/offline/` 端点与原应用一致；
+//! 任务状态 -1/0/1/2 的映射由原应用筛选字典（0x3b52768）证实。
 //! BT/种子：`/open/offline/torrent` + `/open/offline/add_task_bt` 需要网盘内
 //! 种子文件的 `pick_code` 与 `torrent_sha1`；二者只在本 crate 内流转，不进入 IPC 展示层。
 
@@ -22,16 +23,20 @@ const MAX_OFFLINE_PAGE: u32 = 1000;
 /// 单次添加链接上限（开放接口未写死；取保守上限避免失控批量）。
 const MAX_ADD_URLS: usize = 50;
 
-/// `POST /open/offline/clear_task` 的 `flag`（elevengo OfflineClearFlag）。
+/// `POST /open/offline/clear_task` 的 `flag`（0–5）。
+/// 语义对照 115-Desktop 1.5.6（`app.cpython-311-darwin.so` 内 choices 表，
+/// 文件偏移 0x3acf2b9，证据见 analysis/offline-tasks.md）：
+/// 0 已完成（不删源文件）；1 全部（不删源文件）；2 失败；3 进行中；
+/// 4 已完成（删除源文件）；5 全部（删除源文件）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OfflineClearFlag {
-    /// 0：清空已完成
     Done = 0,
-    /// 1：清空全部
     All = 1,
-    /// 2：清空失败
     Failed = 2,
+    InProgress = 3,
+    DoneWithFile = 4,
+    AllWithFile = 5,
 }
 
 impl OfflineClearFlag {
@@ -40,6 +45,9 @@ impl OfflineClearFlag {
             Self::Done => "0",
             Self::All => "1",
             Self::Failed => "2",
+            Self::InProgress => "3",
+            Self::DoneWithFile => "4",
+            Self::AllWithFile => "5",
         }
     }
 }
@@ -65,9 +73,9 @@ pub struct OfflineTask {
     pub info_hash: String,
     pub name: String,
     pub size: u64,
-    /// 下载进度 0–100；服务端字段名 `percentDone`。
+    /// 下载进度 0–100；服务端字段名 `percentDone`（原应用表格读取，已证实）。
     pub percent_done: f64,
-    /// -1 失败；0 分配中；1 下载中；2 成功。
+    /// -1 失败；0 分配中；1 进行中；2 已完成（原应用筛选字典 0x3b52768 证实）。
     pub status: i32,
     pub url: String,
     pub add_time: Option<i64>,
@@ -558,7 +566,7 @@ fn sha1_hex_upper(sha1: &[u8; 20]) -> String {
 fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
     let mut cleaned = Vec::new();
     for raw in urls {
-        let trimmed = raw.trim();
+        let trimmed = clean_url(raw);
         if trimmed.is_empty() {
             continue;
         }
@@ -566,7 +574,7 @@ fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
             return Err(CoreError::INVALID_QUERY);
         }
         // 允许 http(s)/ftp/magnet/ed2k 等链接；不做协议白名单臆造，仅排除明显空白。
-        cleaned.push(trimmed.to_string());
+        cleaned.push(trimmed);
         if cleaned.len() > MAX_ADD_URLS {
             return Err(CoreError::INVALID_QUERY);
         }
@@ -575,6 +583,69 @@ fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
         return Err(CoreError::INVALID_QUERY);
     }
     Ok(cleaned)
+}
+
+/// 对齐 115-Desktop 的添加前清理：去零宽字符、解码 HTML 实体
+/// （`remove_zero_width_chars` + `html.unescape`，见 analysis/offline-tasks.md）。
+/// 实体解码只覆盖 `&amp;` 等五个命名实体与数字实体，不复制完整实体表。
+fn clean_url(raw: &str) -> String {
+    let stripped: String = raw.trim().chars().filter(|c| !is_zero_width(*c)).collect();
+    decode_html_entities(&stripped)
+}
+
+fn is_zero_width(c: char) -> bool {
+    matches!(c as u32, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0xFEFF)
+}
+
+fn decode_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        match parse_entity(tail) {
+            Some((decoded, consumed)) => {
+                out.push_str(&decoded);
+                rest = &tail[consumed..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 解析 `tail` 起始处的 HTML 实体，返回解码文本与含 `;` 的消耗长度。
+fn parse_entity(tail: &str) -> Option<(String, usize)> {
+    let semicolon = tail[1..].find(';')? + 1;
+    let body = &tail[1..semicolon];
+    if body.is_empty() || body.len() > 8 {
+        return None;
+    }
+    let consumed = semicolon + 1;
+    if let Some(hex) = body.strip_prefix("#x").or_else(|| body.strip_prefix("#X")) {
+        let code = u32::from_str_radix(hex, 16).ok()?;
+        return char::from_u32(code).map(|c| (c.to_string(), consumed));
+    }
+    if let Some(dec) = body.strip_prefix('#') {
+        let code = dec.parse::<u32>().ok()?;
+        return char::from_u32(code).map(|c| (c.to_string(), consumed));
+    }
+    let decoded = match body {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" => "'",
+        _ => return None,
+    };
+    Some((decoded.to_owned(), consumed))
 }
 
 fn normalize_wp_path_id(value: Option<&str>) -> Result<&str, CoreError> {
@@ -900,6 +971,42 @@ mod tests {
         assert_eq!(OfflineClearFlag::Done.as_str(), "0");
         assert_eq!(OfflineClearFlag::All.as_str(), "1");
         assert_eq!(OfflineClearFlag::Failed.as_str(), "2");
+        assert_eq!(OfflineClearFlag::InProgress.as_str(), "3");
+        assert_eq!(OfflineClearFlag::DoneWithFile.as_str(), "4");
+        assert_eq!(OfflineClearFlag::AllWithFile.as_str(), "5");
+    }
+
+    #[test]
+    fn normalize_urls_strips_zero_width_and_decodes_entities() {
+        let result = normalize_urls(&[
+            "https://example.invalid/a?x=1&amp;y=2".to_string(),
+            "magnet:?xt=urn:btih:ab\u{200B}cd".to_string(),
+            "https://example.invalid/&#x2F;path&#47;".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            result,
+            vec![
+                "https://example.invalid/a?x=1&y=2",
+                "magnet:?xt=urn:btih:abcd",
+                "https://example.invalid//path/",
+            ]
+        );
+    }
+
+    #[test]
+    fn normalize_urls_keeps_plain_ampersand_and_unknown_entity() {
+        let result =
+            normalize_urls(&["https://example.invalid/?a=1&b=2&foo=bar;".to_string()]).unwrap();
+        assert_eq!(result, vec!["https://example.invalid/?a=1&b=2&foo=bar;"]);
+    }
+
+    #[test]
+    fn normalize_urls_rejects_zero_width_only_input() {
+        assert_eq!(
+            normalize_urls(&["\u{FEFF}\u{200B}".to_string()]).unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
     }
 
     #[test]
