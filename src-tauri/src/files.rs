@@ -130,11 +130,13 @@ impl SearchQuery {
         if !self.folder_id.is_empty() {
             parameters.push(("cid", self.folder_id.clone()));
         }
+        // 搜索接口的类别筛选参数是 `fc`（115-Desktop 证实；列表接口才是 `type`，
+        // 见 analysis/file-list.md 证据 #4/#5）。
         match self.filter {
             FileFilter::All | FileFilter::Starred => {}
-            FileFilter::Document => parameters.push(("type", "1".to_owned())),
-            FileFilter::Image => parameters.push(("type", "2".to_owned())),
-            FileFilter::Video => parameters.push(("type", "4".to_owned())),
+            FileFilter::Document => parameters.push(("fc", "1".to_owned())),
+            FileFilter::Image => parameters.push(("fc", "2".to_owned())),
+            FileFilter::Video => parameters.push(("fc", "4".to_owned())),
         }
         parameters
     }
@@ -1323,7 +1325,7 @@ mod tests {
                 ("offset", "0".to_owned()),
                 ("limit", "50".to_owned()),
                 ("cid", "42".to_owned()),
-                ("type", "4".to_owned()),
+                ("fc", "4".to_owned()),
             ]
         );
     }
