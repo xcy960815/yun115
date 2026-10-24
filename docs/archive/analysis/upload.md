@@ -91,9 +91,31 @@ relativeDir}]` 与按深度排序的 `folders`；跳过符号链接与隐藏文�
 - 新增 3 个测试：持久化 round-trip（含 0600 权限与中断重试）、批内重复冲突、
   终态原样恢复。
 
+## 第十四轮：上传分片级断点续传
+
+对齐原应用续传行为（证据 #9/#11：upload_id/uploaded_parts/saved_part_size 持久化、
+merge_part_infos、source_mtime_ns 失效），安全边界决策：
+
+- **持久化扩展**：TaskRecord 增加 `upload_id/uploaded_parts/part_size/
+source_mtime_ns`（serde default 兼容旧记录）。这是下载 `.part` 文件的
+  同构物——upload_id 无 STS 凭证不可单独使用；仍不落盘 pick_code/bucket/
+  callback/SHA-1，重试时经 init+resume 接口重新取得会话。
+- **重试链路**：重哈希 → init（status 2 秒传优先命中）→ init/resume 取会话 →
+  `try_resume_multipart`：OSS ListParts（带分页）取远端分片 →
+  `merge_parts`（远端为准，按号升序）→ 只补缺失分片（seek 到分片偏移）→
+  complete 携带全量分片。每片完成后更新任务态并调度落盘。
+- **失效与回退**：ListParts 失败视为会话失效（SessionGone）→ 丢弃续传态走
+  全新上传；文件 mtime 与入队时不符 → 续传态作废；补传失败原样返回错误
+  （本 run 新传分片已入续传态，下次重试继续）；完成时清空续传态；
+  取消保留续传态（重试可续）。
+- **进度**：恢复时按 `uploaded_bytes_from_parts`（分片边界精确计算）展示。
+- 新增测试：合并（远端优先）、分片边界字节计算（含越界片记 0）、
+  ListParts XML 解析（引号 ETag/分页标记）、TaskRecord 续传字段
+  round-trip 与旧版记录兼容。
+
 ## 验证
 
-- `cargo test`：105 通过（持久化 round-trip/冲突/终态恢复 3 个新用例）。
+- `cargo test`：111 通过（续传纯函数 5 个新用例）。
 - `cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
 - 未验证：真实账号上传与目录创建（无 app_id/账号）；OSS 203 与回调失败
   路径仅单测覆盖解析层。

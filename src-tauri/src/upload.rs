@@ -142,6 +142,14 @@ struct TaskRecord {
     status: UploadStatus,
     error_code: Option<String>,
     created_at: i64,
+    #[serde(default)]
+    upload_id: Option<String>,
+    #[serde(default)]
+    uploaded_parts: Vec<UploadPart>,
+    #[serde(default)]
+    part_size: Option<u64>,
+    #[serde(default)]
+    source_mtime_ns: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -175,6 +183,8 @@ struct UploadTask {
     state: AsyncMutex<UploadTaskState>,
     cancel: AtomicBool,
     created_at: i64,
+    /// 入队时的文件 mtime（纳秒），用于续传失效判断。
+    source_mtime_ns: i64,
 }
 
 struct UploadTaskState {
@@ -185,6 +195,21 @@ struct UploadTaskState {
     /// 非秒传 init 返回的 pick_code；重试时可先 resume。
     pick_code: Option<String>,
     file_sha1: Option<String>,
+    /// 分片续传态：OSS upload_id 与已传分片。pick_code/bucket/callback 不落盘，
+    /// 重试时经 init+resume 重新取得；upload_id 无 STS 凭证不可单独使用，
+    /// 性质等同下载侧的本地 .part 文件。
+    upload_id: Option<String>,
+    uploaded_parts: Vec<UploadPart>,
+    part_size: Option<u64>,
+    /// 入队时的文件 mtime；变化说明内容已变，续传态作废。
+    source_mtime_ns: Option<i64>,
+}
+
+/// 单个已上传分片（part_number 从 1 起，etag 为 OSS 响应头原值）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct UploadPart {
+    pub number: i32,
+    pub etag: String,
 }
 
 impl UploadTask {
@@ -275,6 +300,10 @@ impl UploadTask {
             state.bytes_done = self.bytes_total;
             state.instant = instant;
             state.error = None;
+            // 上传已确认，分片续传态作废。
+            state.upload_id = None;
+            state.uploaded_parts.clear();
+            state.part_size = None;
         }
         self.emit(sink, self.view_async().await);
     }
@@ -798,10 +827,25 @@ const MAX_FOLDER_LOOKUP_PAGES: u32 = 3;
 impl UploadTask {
     fn record(&self) -> TaskRecord {
         let state = self.state.try_lock().ok();
-        let (status, error_code) = match state {
-            Some(state) => (state.status, state.error.map(|error| error.code.to_owned())),
-            None => (UploadStatus::Uploading, None),
-        };
+        let (status, error_code, upload_id, uploaded_parts, part_size, source_mtime_ns) =
+            match state {
+                Some(state) => (
+                    state.status,
+                    state.error.map(|error| error.code.to_owned()),
+                    state.upload_id.clone(),
+                    state.uploaded_parts.clone(),
+                    state.part_size,
+                    state.source_mtime_ns,
+                ),
+                None => (
+                    UploadStatus::Uploading,
+                    None,
+                    None,
+                    Vec::new(),
+                    None,
+                    Some(self.source_mtime_ns),
+                ),
+            };
         TaskRecord {
             id: self.id.clone(),
             file_name: self.file_name.clone(),
@@ -812,6 +856,10 @@ impl UploadTask {
             status,
             error_code,
             created_at: self.created_at,
+            upload_id,
+            uploaded_parts,
+            part_size,
+            source_mtime_ns,
         }
     }
 }
@@ -839,9 +887,14 @@ fn restore_task(record: TaskRecord) -> Arc<UploadTask> {
             error: interrupted.then_some(CoreError::UPLOAD_INTERRUPTED),
             pick_code: None,
             file_sha1: None,
+            upload_id: record.upload_id,
+            uploaded_parts: record.uploaded_parts,
+            part_size: record.part_size,
+            source_mtime_ns: record.source_mtime_ns,
         }),
         cancel: AtomicBool::new(false),
         created_at: record.created_at,
+        source_mtime_ns: record.source_mtime_ns.unwrap_or(0),
     })
 }
 
@@ -905,6 +958,17 @@ impl ManagerInner {
     }
 }
 
+#[cfg(unix)]
+fn mtime_of(metadata: &std::fs::Metadata) -> i64 {
+    use std::os::unix::fs::MetadataExt;
+    metadata.mtime_nsec()
+}
+
+#[cfg(not(unix))]
+fn mtime_of(_metadata: &std::fs::Metadata) -> i64 {
+    0
+}
+
 fn prepare_local_file(
     raw_path: &str,
     folder_id: &str,
@@ -941,9 +1005,14 @@ fn prepare_local_file(
             error: None,
             pick_code: None,
             file_sha1: None,
+            upload_id: None,
+            uploaded_parts: Vec::new(),
+            part_size: None,
+            source_mtime_ns: Some(mtime_of(&meta)),
         }),
         cancel: AtomicBool::new(false),
         created_at: now_ms(),
+        source_mtime_ns: mtime_of(&meta),
     }))
 }
 
@@ -1082,7 +1151,47 @@ async fn upload_one(
     ensure_not_cancelled(task)?;
 
     let token = upload_get_token(&inner.http, access_token).await?;
-    oss_upload_file(&inner.http, &token, &session, task, &inner.sink).await?;
+
+    // 分片续传：任务带未完成会话且文件未变化时，先尝试续传。
+    let resume_state = {
+        let state = task.state.lock().await;
+        match (&state.upload_id, state.part_size) {
+            (Some(upload_id), Some(part_size))
+                if state.source_mtime_ns == Some(task.source_mtime_ns) =>
+            {
+                Some((upload_id.clone(), part_size, state.uploaded_parts.clone()))
+            }
+            _ => None,
+        }
+    };
+    if let Some((upload_id, part_size, local_parts)) = resume_state {
+        match try_resume_multipart(
+            inner,
+            &token,
+            &session,
+            task,
+            &upload_id,
+            part_size,
+            &local_parts,
+        )
+        .await
+        {
+            Ok(ResumeOutcome::Completed) => {
+                task.set_completed(&inner.sink, false).await;
+                return Ok(());
+            }
+            Ok(ResumeOutcome::SessionGone) => {
+                // OSS 会话已失效：丢弃续传态，走全新上传。
+                let mut state = task.state.lock().await;
+                state.upload_id = None;
+                state.uploaded_parts.clear();
+                state.part_size = None;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    oss_upload_file(inner, &token, &session, task).await?;
     task.set_completed(&inner.sink, false).await;
     Ok(())
 }
@@ -1684,17 +1793,80 @@ fn cal_part_size(file_size: u64) -> u64 {
 }
 
 async fn oss_upload_file(
-    http: &HttpClient,
+    inner: &ManagerInner,
     token: &OssToken,
     session: &OssSession,
     task: &Arc<UploadTask>,
-    sink: &UploadSink,
 ) -> Result<(), CoreError> {
     if task.bytes_total <= DEFAULT_PART_SIZE {
-        oss_put_object(http, token, session, task, sink).await
+        oss_put_object(&inner.http, token, session, task, &inner.sink).await
     } else {
-        oss_multipart_upload(http, token, session, task, sink).await
+        oss_multipart_upload(inner, token, session, task).await
     }
+}
+
+/// 合并本地与远端已传分片：按分片号去重，远端为准（服务端是权威状态），
+/// 结果按分片号升序。
+fn merge_parts(local: &[UploadPart], remote: &[UploadPart]) -> Vec<UploadPart> {
+    let mut merged: Vec<UploadPart> = remote.to_vec();
+    for part in local {
+        if !merged.iter().any(|existing| existing.number == part.number) {
+            merged.push(part.clone());
+        }
+    }
+    merged.sort_by_key(|part| part.number);
+    merged
+}
+
+/// 已传分片对应的字节数：第 n 片大小 = min(part_size, total - (n-1)*part_size)。
+fn uploaded_bytes_from_parts(numbers: &[i32], part_size: u64, total: u64) -> u64 {
+    numbers
+        .iter()
+        .filter(|number| **number >= 1)
+        .map(|number| {
+            let offset = (u64::try_from(*number).unwrap_or(0).saturating_sub(1)) * part_size;
+            total.saturating_sub(offset).min(part_size)
+        })
+        .sum()
+}
+
+/// 从 OSS ListParts XML 提取分片列表；ETag 去掉包裹引号以与响应头形态一致。
+fn parse_list_parts_xml(xml: &str) -> Vec<UploadPart> {
+    let mut parts = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<Part>") {
+        let Some(end) = rest[start..].find("</Part>") else {
+            break;
+        };
+        let block = &rest[start..start + end];
+        let number =
+            extract_xml_tag(block, "PartNumber").and_then(|text| text.trim().parse::<i32>().ok());
+        let etag =
+            extract_xml_tag(block, "ETag").map(|text| text.trim().trim_matches('"').to_owned());
+        if let (Some(number), Some(etag)) = (number, etag) {
+            if !etag.is_empty() {
+                parts.push(UploadPart { number, etag });
+            }
+        }
+        rest = &rest[start + end + "</Part>".len()..];
+    }
+    parts
+}
+
+/// ListParts 分页是否未完（`<IsTruncated>true</IsTruncated>`）。
+fn list_parts_truncated(xml: &str) -> Option<i64> {
+    let truncated = extract_xml_tag(xml, "IsTruncated")?;
+    truncated.trim().eq_ignore_ascii_case("true").then(|| {
+        extract_xml_tag(xml, "NextPartNumberMarker")
+            .and_then(|text| text.trim().parse::<i64>().ok())
+            .unwrap_or_default()
+    })
+}
+
+/// 恢复分片的两种结果：完成，或 OSS 会话已失效（回退全新上传）。
+enum ResumeOutcome {
+    Completed,
+    SessionGone,
 }
 
 fn oss_host(token: &OssToken, bucket: &str) -> Result<String, CoreError> {
@@ -1795,52 +1967,162 @@ async fn oss_put_object(
     Ok(())
 }
 
-async fn oss_multipart_upload(
-    http: &HttpClient,
+/// 按分片号逐片上传（seek 到分片偏移），每片完成后更新任务续传态并调度落盘。
+async fn upload_selected_parts(
+    inner: &ManagerInner,
     token: &OssToken,
     session: &OssSession,
     task: &Arc<UploadTask>,
-    sink: &UploadSink,
-) -> Result<(), CoreError> {
-    let host = oss_host(token, &session.bucket)?;
-    let upload_id = oss_initiate_multipart(http, token, session, &host).await?;
-    let part_size = cal_part_size(task.bytes_total);
-    let part_count = task.bytes_total.div_ceil(part_size);
-    let mut etags = Vec::with_capacity(part_count as usize);
-    let mut file = File::open(&task.local_path)
-        .await
-        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
-    let mut offset = 0u64;
-    let mut last_emit = Instant::now() - PROGRESS_INTERVAL;
-
-    for part_number in 1..=part_count {
+    host: &str,
+    upload_id: &str,
+    part_size: u64,
+    numbers: &[i32],
+    file: &mut File,
+) -> Result<Vec<UploadPart>, CoreError> {
+    let mut uploaded = Vec::with_capacity(numbers.len());
+    for &number in numbers {
         ensure_not_cancelled(task)?;
+        let offset = (u64::try_from(number).unwrap_or(1).saturating_sub(1)) * part_size;
         let this_size = (task.bytes_total - offset).min(part_size);
+        file.seek(SeekFrom::Start(offset))
+            .await
+            .map_err(|_| CoreError::LOCAL_FILE)?;
         let mut buf = vec![0u8; this_size as usize];
         file.read_exact(&mut buf)
             .await
             .map_err(|_| CoreError::LOCAL_FILE)?;
-        let etag = oss_upload_part(
-            http,
-            token,
-            session,
-            &host,
-            &upload_id,
-            part_number as i32,
-            &buf,
+        let etag =
+            oss_upload_part(&inner.http, token, session, host, upload_id, number, &buf).await?;
+        let part = UploadPart {
+            number,
+            etag: etag.clone(),
+        };
+        uploaded.push(part.clone());
+        {
+            let mut state = task.state.lock().await;
+            state.upload_id = Some(upload_id.to_owned());
+            state.part_size = Some(part_size);
+            if !state
+                .uploaded_parts
+                .iter()
+                .any(|existing| existing.number == number)
+            {
+                state.uploaded_parts.push(part);
+            }
+            let done = uploaded_bytes_from_parts(
+                &state
+                    .uploaded_parts
+                    .iter()
+                    .map(|p| p.number)
+                    .collect::<Vec<_>>(),
+                part_size,
+                task.bytes_total,
+            );
+            drop(state);
+            task.set_progress(
+                &inner.sink,
+                done.min(task.bytes_total),
+                UploadStatus::Uploading,
+            )
+            .await;
+        }
+        inner.persist_wake.notify_one();
+    }
+    Ok(uploaded)
+}
+
+async fn oss_multipart_upload(
+    inner: &ManagerInner,
+    token: &OssToken,
+    session: &OssSession,
+    task: &Arc<UploadTask>,
+) -> Result<(), CoreError> {
+    let host = oss_host(token, &session.bucket)?;
+    let upload_id = oss_initiate_multipart(&inner.http, token, session, &host).await?;
+    let part_size = cal_part_size(task.bytes_total);
+    {
+        let mut state = task.state.lock().await;
+        state.upload_id = Some(upload_id.clone());
+        state.part_size = Some(part_size);
+        state.uploaded_parts.clear();
+    }
+    let part_count = task.bytes_total.div_ceil(part_size);
+    let numbers: Vec<i32> = (1..=i64::try_from(part_count).unwrap_or(1) as i32).collect();
+    let mut file = File::open(&task.local_path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    let uploaded = upload_selected_parts(
+        inner, token, session, task, &host, &upload_id, part_size, &numbers, &mut file,
+    )
+    .await?;
+    ensure_not_cancelled(task)?;
+    let etags: Vec<(i32, String)> = uploaded
+        .into_iter()
+        .map(|part| (part.number, part.etag))
+        .collect();
+    oss_complete_multipart(&inner.http, token, session, &host, &upload_id, &etags).await
+}
+
+/// 分片续传：列举远端分片并与本地记录合并，只补缺失分片后 complete。
+/// ListParts 失败视为会话失效（返回 SessionGone，调用方回退全新上传）；
+/// 补传失败原样返回错误——本 run 新传的分片已入续传态，下次重试继续。
+async fn try_resume_multipart(
+    inner: &ManagerInner,
+    token: &OssToken,
+    session: &OssSession,
+    task: &Arc<UploadTask>,
+    upload_id: &str,
+    part_size: u64,
+    local_parts: &[UploadPart],
+) -> Result<ResumeOutcome, CoreError> {
+    let host = oss_host(token, &session.bucket)?;
+    let remote_parts = match oss_list_parts(&inner.http, token, session, &host, upload_id).await {
+        Ok(parts) => parts,
+        Err(_) => return Ok(ResumeOutcome::SessionGone),
+    };
+    let merged = merge_parts(local_parts, &remote_parts);
+    let merged_numbers: Vec<i32> = merged.iter().map(|part| part.number).collect();
+    let done = uploaded_bytes_from_parts(&merged_numbers, part_size, task.bytes_total);
+    task.set_progress(
+        &inner.sink,
+        done.min(task.bytes_total),
+        UploadStatus::Uploading,
+    )
+    .await;
+
+    let part_count = task.bytes_total.div_ceil(part_size);
+    let missing: Vec<i32> = (1..=i64::try_from(part_count).unwrap_or(1) as i32)
+        .filter(|number| !merged_numbers.contains(number))
+        .collect();
+
+    // 以 merged 为基准补传；complete 需要全部分片按号升序。
+    let mut all_parts = merged;
+    if !missing.is_empty() {
+        let mut file = File::open(&task.local_path)
+            .await
+            .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+        let uploaded = upload_selected_parts(
+            inner, token, session, task, &host, upload_id, part_size, &missing, &mut file,
         )
         .await?;
-        etags.push((part_number as i32, etag));
-        offset += this_size;
-        if last_emit.elapsed() >= PROGRESS_INTERVAL || offset == task.bytes_total {
-            last_emit = Instant::now();
-            task.set_progress(sink, offset, UploadStatus::Uploading)
-                .await;
+        // 远端已确认的分片与本 run 新传的合并（新传已入 state，去重合入）。
+        for part in uploaded {
+            if !all_parts
+                .iter()
+                .any(|existing| existing.number == part.number)
+            {
+                all_parts.push(part);
+            }
         }
+        all_parts.sort_by_key(|part| part.number);
     }
-
     ensure_not_cancelled(task)?;
-    oss_complete_multipart(http, token, session, &host, &upload_id, &etags).await
+    let etags: Vec<(i32, String)> = all_parts
+        .into_iter()
+        .map(|part| (part.number, part.etag))
+        .collect();
+    oss_complete_multipart(&inner.http, token, session, &host, upload_id, &etags).await?;
+    Ok(ResumeOutcome::Completed)
 }
 
 async fn oss_initiate_multipart(
@@ -1878,6 +2160,60 @@ async fn oss_initiate_multipart(
     }
     let text = response.text().await.map_err(|_| CoreError::NETWORK)?;
     extract_xml_tag(&text, "UploadId").ok_or(CoreError::INVALID_RESPONSE)
+}
+
+/// 列举已上传分片（含分页）；任何失败原样返回 Err 由调用方决定回退。
+async fn oss_list_parts(
+    http: &HttpClient,
+    token: &OssToken,
+    session: &OssSession,
+    host: &str,
+    upload_id: &str,
+) -> Result<Vec<UploadPart>, CoreError> {
+    let mut parts = Vec::new();
+    let mut marker: Option<i64> = None;
+    for _ in 0..100 {
+        let query = match marker {
+            Some(value) => {
+                format!("uploadId={upload_id}&part-number-marker={value}&max-parts=1000")
+            }
+            None => format!("uploadId={upload_id}&max-parts=1000"),
+        };
+        let url = format!("https://{host}/{}?{query}", session.object);
+        let date = gmt_now();
+        let canonical_headers = format!("x-oss-security-token:{}\n", token.security_token);
+        let resource = format!("/{}/{}?uploadId", session.bucket, session.object);
+        let signature = oss_sign(
+            &token.access_key_secret,
+            "GET",
+            "",
+            "",
+            &date,
+            &canonical_headers,
+            &resource,
+        )?;
+        let authorization = format!("OSS {}:{}", token.access_key_id, signature);
+        let response = http
+            .raw_client()
+            .get(&url)
+            .header("Date", &date)
+            .header("Authorization", authorization)
+            .header("x-oss-security-token", &token.security_token)
+            .timeout(OSS_REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| CoreError::NETWORK)?;
+        if !response.status().is_success() {
+            return Err(CoreError::UPSTREAM_REJECTED);
+        }
+        let text = response.text().await.map_err(|_| CoreError::NETWORK)?;
+        parts.extend(parse_list_parts_xml(&text));
+        match list_parts_truncated(&text) {
+            Some(next) if next > 0 => marker = Some(next),
+            _ => break,
+        }
+    }
+    Ok(parts)
 }
 
 async fn oss_upload_part(
@@ -2318,6 +2654,127 @@ mod tests {
         assert_eq!(snapshot[0].status, UploadStatus::Completed);
         assert!(snapshot[0].error.is_none());
         let _ = std::fs::remove_dir_all(data_dir);
+    }
+
+    #[test]
+    fn merges_parts_preferring_remote() {
+        let local = vec![
+            UploadPart {
+                number: 1,
+                etag: "L1".into(),
+            },
+            UploadPart {
+                number: 3,
+                etag: "L3".into(),
+            },
+        ];
+        let remote = vec![
+            UploadPart {
+                number: 2,
+                etag: "R2".into(),
+            },
+            UploadPart {
+                number: 3,
+                etag: "R3b".into(),
+            },
+        ];
+        let merged = merge_parts(&local, &remote);
+        assert_eq!(
+            merged,
+            vec![
+                UploadPart {
+                    number: 1,
+                    etag: "L1".into()
+                },
+                UploadPart {
+                    number: 2,
+                    etag: "R2".into()
+                },
+                UploadPart {
+                    number: 3,
+                    etag: "R3b".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn uploaded_bytes_respects_part_boundaries() {
+        let total = 50u64;
+        let part_size = 20u64;
+        // 第 1/2/3 片已传：20 + 20 + 10 = 50（第 4 片越界记 0）
+        assert_eq!(uploaded_bytes_from_parts(&[1, 2, 3], part_size, total), 50);
+        assert_eq!(uploaded_bytes_from_parts(&[1, 2, 4], part_size, total), 40);
+        assert_eq!(uploaded_bytes_from_parts(&[1], part_size, total), 20);
+        assert_eq!(uploaded_bytes_from_parts(&[3], part_size, total), 10);
+        assert_eq!(uploaded_bytes_from_parts(&[], part_size, total), 0);
+        assert_eq!(uploaded_bytes_from_parts(&[0], part_size, total), 0);
+    }
+
+    #[test]
+    fn parses_list_parts_xml_with_quoted_etags() {
+        let xml = r#"<?xml version="1.0"?>
+<ListPartsResult>
+  <IsTruncated>true</IsTruncated>
+  <NextPartNumberMarker>2</NextPartNumberMarker>
+  <Part><PartNumber>1</PartNumber><ETag>"ABC123"</ETag><Size>100</Size></Part>
+  <Part><PartNumber>2</PartNumber><ETag>"DEF456"</ETag><Size>50</Size></Part>
+</ListPartsResult>"#;
+        let parts = parse_list_parts_xml(xml);
+        assert_eq!(
+            parts,
+            vec![
+                UploadPart {
+                    number: 1,
+                    etag: "ABC123".into()
+                },
+                UploadPart {
+                    number: 2,
+                    etag: "DEF456".into()
+                },
+            ]
+        );
+        assert_eq!(list_parts_truncated(xml), Some(2));
+        let last = r#"<ListPartsResult><IsTruncated>false</IsTruncated></ListPartsResult>"#;
+        assert_eq!(list_parts_truncated(last), None);
+    }
+
+    #[test]
+    fn task_record_round_trips_resume_state() {
+        let record = TaskRecord {
+            id: "t1".into(),
+            file_name: "a.bin".into(),
+            relative_path: "d/a.bin".into(),
+            local_path: "/tmp/a.bin".into(),
+            target_folder_id: "9".into(),
+            bytes_total: 100,
+            status: UploadStatus::Failed,
+            error_code: Some(CoreError::UPLOAD_INTERRUPTED.code.to_owned()),
+            created_at: 42,
+            upload_id: Some("uid-1".into()),
+            uploaded_parts: vec![UploadPart {
+                number: 1,
+                etag: "E1".into(),
+            }],
+            part_size: Some(50),
+            source_mtime_ns: Some(777),
+        };
+        let file = TaskFile {
+            version: TASKS_VERSION,
+            tasks: vec![record.clone()],
+        };
+        let bytes = serde_json::to_vec(&file).unwrap();
+        let parsed: TaskFile = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed.tasks[0].upload_id.as_deref(), Some("uid-1"));
+        assert_eq!(parsed.tasks[0].uploaded_parts.len(), 1);
+        assert_eq!(parsed.tasks[0].part_size, Some(50));
+        // 旧版记录（无续传字段）可读取。
+        let legacy: TaskFile = serde_json::from_slice(
+            br#"{"version":1,"tasks":[{"id":"t2","fileName":"b.txt","relativePath":"","localPath":"/tmp/b.txt","targetFolderId":"0","bytesTotal":5,"status":"completed","errorCode":null,"createdAt":1}]}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.tasks[0].upload_id, None);
+        assert!(legacy.tasks[0].uploaded_parts.is_empty());
     }
 
     #[test]
