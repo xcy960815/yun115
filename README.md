@@ -2,11 +2,11 @@
 
 独立第三方 115 网盘桌面客户端，macOS 优先。技术栈为 Tauri 2 + Vue 3 + TypeScript + Vite + Rust stable + pnpm。
 
-当前状态：**M0/M1/M2 与 M3 全部已批准下载功能（单文件、多选批量、文件夹递归、暂停/继续、并发与限速设置、任务持久化与跨重启恢复）的代码、测试与打包已完成；M2/M3 真实账号验收均待用户自己的 app_id 与扫码（2026-10-21）。** 应用支持运行时 app_id、PKCE 扫码、token 刷新/钥匙串恢复/退出，只读文件列表、路径导航、分页、排序、筛选和详情，以及完整下载链路（系统保存对话框、SHA-1 校验、断点续传、原子不覆盖发布、暂停/继续/取消/重试、多选批量、文件夹递归、任务记录持久化、跨重启自动恢复、并发与全局限速、打开文件）。写操作、回收站、搜索与托盘尚未实现；本构建不是已完成真实账号验收的可用客户端。
+当前状态：**M0–M3 之外，写操作（建目录/重命名/星标/移动/复制/删除，含重命名二次认证与批量分块）、回收站（列表/还原/一键还原全部/永久删除/清空）、搜索、离线云下载（链接/BT 种子、清空 flag 0–5）、上传（秒传/分片、OSS 回调校验）与视频播放（本地代理、转码/源文件、进度保存）均已实现，并对照 115-Desktop 1.5.6 编译产物完成契约核实（证据见 [analysis/](analysis/)）。全部真实账号验收仍待用户自己的 app_id 与扫码。** 应用支持运行时 app_id、PKCE 扫码、token 刷新（10 秒节流）/钥匙串恢复/退出，文件列表、路径导航、分页、排序、筛选和详情，以及完整下载链路（系统保存对话框、SHA-1 校验、断点续传、原子不覆盖发布、暂停/继续/取消/重试、多选批量、文件夹递归、任务记录持久化、跨重启自动恢复、并发与全局限速、打开文件）。托盘已实现；视频断点续播、上传任务持久化尚未实现；本构建不是已完成真实账号验收的可用客户端。
 
-注意：2026-08-09 起 115 官方公告将面向第三方应用的 API 开放平台转入“服务调整优化”，外部报道称接口一度暂停。截至 2026-10-21 未确认全面恢复；M2/M3 真实验收可能因此继续受阻。本项目不使用官方端或他人 app_id 绕过。
+注意：2026-08-09 起 115 官方公告将面向第三方应用的 API 开放平台转入“服务调整优化”，外部报道称接口一度暂停。截至 2026-10-24 未确认全面恢复；真实账号验收可能因此继续受阻。本项目不使用官方端或他人 app_id 绕过。
 
-2026-10-21 已重新执行 `pnpm typecheck`、`pnpm build`、`pnpm test`，均通过（53 个 Rust 测试，另 1 个钥匙串测试默认忽略）。真实账号验收尚未开始；可执行清单见 [analysis/acceptance-m2-m3.md](analysis/acceptance-m2-m3.md)。
+2026-10-24 已重新执行 `pnpm typecheck`、`pnpm build`、`pnpm test`，均通过（97 个 Rust 测试，另 1 个钥匙串测试默认忽略）。真实账号验收尚未开始；可执行清单见 [_archive/analysis/acceptance-m2-m3.md](_archive/analysis/acceptance-m2-m3.md)。
 
 ## 快速开始
 
@@ -92,7 +92,7 @@ cargo test --manifest-path src-tauri/Cargo.toml \
 - 未验证真实目录列表、两层子目录、真实分页、排序、筛选和详情。
 - 已用合成测试值验证 `save_app_id` 的 camelCase IPC、设置持久化与重启恢复；未验证真实 app_id 的开放平台权限。
 - 未验证 ad-hoc 签名变化后的钥匙串 ACL 行为。
-- 未实现写操作、回收站、搜索、托盘、自动更新；只构建 arm64。
+- 未实现视频断点续播、上传任务持久化与文件夹结构保留、自动更新；只构建 arm64。
 
 ## M3 已实现（下载：单文件、批量、递归、暂停/继续与设置）
 
@@ -154,7 +154,7 @@ cargo test --manifest-path src-tauri/Cargo.toml \
 - 启动时未登录的自动恢复任务会直接失败，登录后需手动重试；失败任务重启后不保留具体错误文案。
 - `.part` 只按目标路径复用、不绑定 file_id；不同文件保存到同一路径时会先 SHA-1 失败并清理分片。取消后立即对同一路径新建下载存在短暂清理竞态。
 - 下载地址 host 集合未由官方文档确认；当前只校验 https 与 host 存在，未做白名单。
-- 未实现写操作、回收站、搜索、托盘、自动更新；只构建 arm64；未公证。
+- 未实现视频断点续播、上传任务持久化与文件夹结构保留、自动更新；只构建 arm64；未公证。
 
 ## 安全边界
 
@@ -164,9 +164,9 @@ cargo test --manifest-path src-tauri/Cargo.toml \
 - 前端不发起 115 网络请求，不使用 `tauri-plugin-http`，不携带 Cookie，不使用远程页面。
 - CSP 不允许前端连接 115 域名；capabilities 只绑定主窗口，除 `core:default` 外仅授予保存/选择目录对话框与作用域化的 `opener` 打开/显示路径权限。
 - 错误、日志和文档不记录账号、文件名、目录名、文件 ID、token、下载 URL、pick_code；本地任务 JSON 只保存恢复所需的 file_id、展示名、目标路径、大小、状态与时间，不含 token/refresh_token/pick_code/下载 URL/SHA-1。
-- 删除、覆盖、清空回收站等破坏性操作尚未实现；实现后必须二次确认。
+- 删除、永久删除、清空回收站等破坏性操作均已实现二次确认；本地下载绝不覆盖已有文件。
 
-详细约束见 [AGENTS.md](AGENTS.md)，模块边界见 [ARCHITECTURE.md](ARCHITECTURE.md)，重写蓝图见 [analysis/rewrite-blueprint.md](analysis/rewrite-blueprint.md)。
+详细约束见 [_archive/AGENTS.md](_archive/AGENTS.md)，模块边界见 [_archive/ARCHITECTURE.md](_archive/ARCHITECTURE.md)，重写蓝图见 [_archive/analysis/rewrite-blueprint.md](_archive/analysis/rewrite-blueprint.md)；逐功能契约核实记录见 [analysis/](analysis/)。
 
 ## 目录
 
@@ -179,7 +179,8 @@ cargo test --manifest-path src-tauri/Cargo.toml \
 │   ├── tests/              集成测试（如钥匙串冒烟）
 │   ├── capabilities/       最小权限
 │   └── tauri.conf.json     CSP、窗口、打包配置
-├── analysis/               蓝图与阶段性分析
+├── analysis/               逐功能契约核实记录（对照 115-Desktop）
+│   （历史蓝图与验收清单在 _archive/analysis/）
 ├── index.html
 ├── package.json
 └── vite.config.ts
