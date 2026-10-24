@@ -541,8 +541,15 @@ export function pickTorrentFiles(): Promise<string[] | null> {
   })
 }
 
+export interface ExpandedFile {
+  path: string
+  relativePath: string
+  relativeDir: string
+}
+
 export interface ExpandLocalPathsResult {
-  paths: string[]
+  files: ExpandedFile[]
+  folders: string[]
   truncated: boolean
   scannedDirs: number
   skipped: number
@@ -557,6 +564,7 @@ export type UploadStatus = 'queued' | 'hashing' | 'uploading' | 'completed' | 'c
 export interface UploadTaskView {
   id: string
   fileName: string
+  relativePath: string
   localPath: string
   targetFolderId: string
   status: UploadStatus
@@ -583,13 +591,19 @@ export function pickUploadFiles(): Promise<string[] | null> {
   })
 }
 
+export interface UploadItem {
+  localPath: string
+  relativeDir: string
+  relativePath: string
+}
+
 export function enqueueUploads(
   targetFolderId: string,
-  paths: string[]
+  items: UploadItem[]
 ): Promise<UploadEnqueueOutcome[]> {
   return invoke<UploadEnqueueOutcome[]>('upload_enqueue', {
     targetFolderId,
-    paths
+    items
   })
 }
 

@@ -7,8 +7,8 @@ use crate::{
     FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag, OfflineListQuery,
     OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
     PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery, RestoreAllRecycleResult,
-    SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome, UploadManager, UploadTaskView,
-    UserInfo, expand_local_paths,
+    SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome, UploadItem, UploadManager,
+    UploadTaskView, UserInfo, expand_local_paths,
 };
 use serde::Serialize;
 use tauri::State;
@@ -405,11 +405,15 @@ pub fn upload_expand_paths(paths: Vec<String>) -> Result<ExpandLocalPathsResult,
 
 #[tauri::command]
 pub async fn upload_enqueue(
+    core: State<'_, AppCore>,
     manager: State<'_, UploadManager>,
     target_folder_id: String,
-    paths: Vec<String>,
+    items: Vec<UploadItem>,
 ) -> Result<Vec<UploadEnqueueOutcome>, CommandError> {
-    Ok(manager.enqueue_paths(&target_folder_id, paths).await?)
+    let access_token = core.upload_access_token().await?;
+    Ok(manager
+        .enqueue_paths(&core.http_client(), &access_token, &target_folder_id, items)
+        .await?)
 }
 
 #[tauri::command]

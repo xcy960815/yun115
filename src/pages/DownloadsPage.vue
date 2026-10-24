@@ -70,7 +70,9 @@ function refreshAll() {
       <ul v-else class="download-list">
         <li v-for="task in uploads" :key="task.id" class="download-item">
           <div class="download-summary">
-            <span class="download-name" :title="task.localPath">{{ task.fileName }}</span>
+            <span class="download-name" :title="task.localPath">
+              {{ task.relativePath || task.fileName }}
+            </span>
             <span class="download-status" :class="{ [`status--${task.status}`]: true }">
               {{ uploadStatusText(task) }}
             </span>

@@ -40,8 +40,8 @@ pub use offline::{
 };
 pub use plan::{FolderDownloadPlan, FolderPlanFile};
 pub use upload::{
-    ExpandLocalPathsResult, StagedCloudFile, UploadEnqueueOutcome, UploadManager, UploadStatus,
-    UploadTaskView, expand_local_paths,
+    ExpandLocalPathsResult, StagedCloudFile, UploadEnqueueOutcome, UploadItem, UploadManager,
+    UploadStatus, UploadTaskView, expand_local_paths,
 };
 pub use user::UserInfo;
 

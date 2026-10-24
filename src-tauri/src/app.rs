@@ -711,6 +711,12 @@ impl AppCore {
         }
     }
 
+    /// 上传入队等命令所需的访问令牌（校验设置后取用）。
+    pub async fn upload_access_token(&self) -> Result<String, CoreError> {
+        self.ensure_settings()?;
+        self.auth.access_token().await
+    }
+
     async fn ensure_video_proxy(&self) -> Result<Arc<crate::video_proxy::VideoProxy>, CoreError> {
         if let Some(proxy) = self.video_proxy.get() {
             return Ok(proxy.clone());

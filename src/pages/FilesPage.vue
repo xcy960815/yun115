@@ -654,19 +654,26 @@ async function enqueueLocalPaths(paths: string[]) {
   uploadRunning.value = true
   try {
     const expanded = await expandUploadPaths(paths)
-    if (expanded.paths.length === 0) {
+    if (expanded.files.length === 0) {
       batchNotice.value = {
         added: 0,
         failures: [],
         truncated: expanded.truncated,
         note:
           expanded.skipped > 0
-            ? `未找到可上传的普通文件（已跳过 ${expanded.skipped} 项）。文件夹会递归展开，符号链接会被跳过。`
+            ? `未找到可上传的普通文件（已跳过 ${expanded.skipped} 项）。文件夹会递归展开，符号链接与隐藏文件会被跳过。`
             : '未找到可上传的普通文件。'
       }
       return
     }
-    const outcomes = await enqueueUploads(folderId.value, expanded.paths)
+    const outcomes = await enqueueUploads(
+      folderId.value,
+      expanded.files.map((file) => ({
+        localPath: file.path,
+        relativeDir: file.relativeDir,
+        relativePath: file.relativePath
+      }))
+    )
     let added = 0
     const failures: BatchFailure[] = []
     for (const outcome of outcomes) {
@@ -685,14 +692,16 @@ async function enqueueLocalPaths(paths: string[]) {
     if (added > 0) {
       notes.push(`已加入 ${added} 个上传任务，可在「传输」查看进度。`)
     }
-    if (expanded.scannedDirs > 0) {
-      notes.push(`已展开 ${expanded.scannedDirs} 个文件夹（上传到当前目录，不保留子目录结构）。`)
+    if (expanded.folders.length > 0) {
+      notes.push(
+        `将保留目录结构：云端${expanded.folders.length > 0 ? `创建/复用 ${expanded.folders.length} 个子目录` : ''}。`
+      )
     }
     if (expanded.truncated) {
       notes.push('文件较多，本次最多加入 100 个，其余请分批拖放。')
     }
     if (expanded.skipped > 0) {
-      notes.push(`已跳过 ${expanded.skipped} 项（符号链接或不可读）。`)
+      notes.push(`已跳过 ${expanded.skipped} 项（符号链接、隐藏文件或不可读）。`)
     }
     batchNotice.value = {
       added,

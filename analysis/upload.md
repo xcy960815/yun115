@@ -49,12 +49,34 @@ STS 过期/NoSuchUpload 重试机、token 缓存、`enable_crc`（yun115 未启�
 分片阈值（yun115 ≤20 MiB 走整文件 PUT）与原应用（oss2，阈值/preferred 未知）不同，
 属策略差异。
 
+## 第十一轮：保留文件夹结构上传
+
+对齐原应用 FolderUploadPlanner（证据 #12）：拖放目录不再扁平展开。
+
+- **展开计划**（`expand_local_paths` 重写）：返回 `files[{path, relativePath,
+relativeDir}]` 与按深度排序的 `folders`；跳过符号链接与隐藏文件
+  （`.` 开头）；多目录根拖放用根目录名作前缀避免相对路径冲突；
+  直接拖入的文件保持裸文件名（relativeDir 为空）。
+- **云端目录映射**（`ensure_relative_dir`/`ensure_subfolder`）：入队时按
+  相对目录逐级解析——先扫描父目录列表找同名子目录（最多 3 页×200，
+  防重复拖放产生重名目录），找不到才 `folder/add` 创建；批内缓存
+  path→id 映射。目录链校验拒绝空段/`.`/`..`/反斜杠/超长。
+- **任务展示**：UploadTask/View 增加 `relativePath`；传输页任务名显示
+  相对路径（悬停仍显示本地绝对路径）。
+- **IPC**：`upload_enqueue` 收 `items[{localPath, relativeDir, relativePath}]`，
+  命令层经 `AppCore::upload_access_token` 取令牌；目录解析失败逐项报错。
+
+已知限制：目录查找仅扫 3 页（600 项）——父目录条目极多时可能误建重名
+目录（创建非破坏性）；目录创建无并发去重（单批串行解析，批间重复拖放
+靠查找兜底）；上传任务持久化仍未实现（重启丢队列）。
+
 ## 验证
 
-- `cargo test`：86 通过（新增 `parses_oss_callback_body` 覆盖 state 真/假/数字、
-  空体、非 JSON）。
-- `pnpm typecheck`、`pnpm build`：通过。
-- 未验证：真实账号上传（无 app_id/账号）；OSS 203 与回调失败路径仅单测覆盖解析层。
+- `cargo test`：102 通过（结构化展开 5 个新用例：嵌套目录、隐藏文件跳过、
+  多根前缀、裸文件、路径校验）。
+- `cargo fmt --check`、`pnpm typecheck`、`pnpm build`：通过。
+- 未验证：真实账号上传与目录创建（无 app_id/账号）；OSS 203 与回调失败
+  路径仅单测覆盖解析层。
 
 ## 未知项
 
