@@ -1,14 +1,21 @@
 //! 官方 Open API 本地文件上传。
 //!
-//! 端点与字段以 OpenListTeam/115-sdk-go `upload.go` / `const.go` 为准：
-//! `/open/upload/init`、`/open/upload/get_token`、`/open/upload/resume`。
-//! OSS 落地使用 STS 临时凭证 + 经典 OSS HMAC-SHA1 签名（含回调头），
+//! 端点与字段已对照 115-Desktop 1.5.6 编译产物核实（`app.cpython-311-darwin.so`，
+//! SHA-256 42d09752…；证据与置信级别见 analysis/upload.md）：init 参数
+//! `file_name/file_size/target/fileid/preid/pick_code/sign_key/sign_val`（原应用
+//! 另发送取值 -1/0/1/2 的 `topupload`，语义未证实，本实现不发送）；`target`
+//! 必须 `U_1_` 开头；预哈希 128 KiB；status 2 秒传、6/7/8 触发 sign_check 二次
+//! 认证；resume 参数 `file_size/target/fileid/pick_code`。OSS 回调结果内嵌在
+//! PUT/complete 的响应体（`state/data/pick_code`），回调失败时 OSS 返回 203，
+//! 必须显式校验。OSS 落地使用 STS 临时凭证 + 经典 OSS HMAC-SHA1 签名（含回调头），
 //! 不引入 Cookie / 非开放接口。
 //!
 //! 已知差距（MVP）：拖放文件夹会在入队前展开为文件路径（扁平上传到目标目录，
-//! 不保留子目录结构）；任务仅内存队列，进程退出后不恢复未完成分片；不实现
-//! 暂停/断点续传 UI（重试会重新 init，已秒传文件仍会走秒传成功路径；若仍有
-//! pick_code 则先调 resume）。
+//! 不保留子目录结构；原应用 FolderUploadPlanner 保留结构并按映射建目录）；任务
+//! 仅内存队列，进程退出后不恢复未完成分片（原应用以 SQLite 持久化 upload_id、
+//! 已传分片与 saved_part_size 并 merge 远端分片续传）；无 STS 过期/NoSuchUpload
+//! 重试机（原应用按错误类别刷新 token 或重新 init）；每次上传重新取 token
+//! （原应用按 expiration 缓存）。
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
@@ -852,9 +859,11 @@ pub async fn stage_local_file(
         .ok_or(CoreError::INVALID_RESPONSE)?;
     let session = oss_session_from_init(&init)?;
     let token = upload_get_token(http, access_token).await?;
-    oss_put_object_plain(http, &token, &session, local_path, file_size).await?;
+    let callback_pick_code =
+        oss_put_object_plain(http, &token, &session, local_path, file_size).await?;
     Ok(StagedCloudFile {
-        pick_code,
+        // 回调数据中的 pick_code 是 115 落库后的权威值；缺失时回退 init 返回值。
+        pick_code: callback_pick_code.unwrap_or(pick_code),
         sha1_hex: file_sha1,
     })
 }
@@ -892,13 +901,49 @@ async fn hash_local_file_plain(path: &Path, total: u64) -> Result<(String, Strin
     ))
 }
 
+/// 校验携带回调头的 OSS 请求结果：OSS 在回调失败时返回 203（非 200），
+/// 成功时响应体为 115 回调结果 `{"state":…,"data":{"pick_code":…}}`。
+/// 原应用同样解析该响应并在回调失败时报错（analysis/upload.md 证据 #8）。
+/// 返回回调数据中的 pick_code（可能缺省）。
+async fn verify_callback_response(
+    response: reqwest::Response,
+) -> Result<Option<String>, CoreError> {
+    if response.status().as_u16() != 200 {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    let body = response.text().await.map_err(|_| CoreError::NETWORK)?;
+    parse_callback_body(&body)
+}
+
+fn parse_callback_body(body: &str) -> Result<Option<String>, CoreError> {
+    let value: Value =
+        serde_json::from_str(body.trim()).map_err(|_| CoreError::INVALID_RESPONSE)?;
+    let object = json::object(&value)?;
+    let state_ok = match object.get("state") {
+        Some(Value::Bool(passed)) => *passed,
+        Some(Value::Number(number)) => number.as_i64().unwrap_or(1) != 0,
+        _ => false,
+    };
+    if !state_ok {
+        return Err(CoreError::UPSTREAM_REJECTED);
+    }
+    let data = object.get("data").ok_or(CoreError::INVALID_RESPONSE)?;
+    let data = json::object(data)?;
+    match data.get("pick_code") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
 async fn oss_put_object_plain(
     http: &HttpClient,
     token: &OssToken,
     session: &OssSession,
     local_path: &Path,
     file_size: u64,
-) -> Result<(), CoreError> {
+) -> Result<Option<String>, CoreError> {
     let host = oss_host(token, &session.bucket)?;
     let url = format!("https://{host}/{}", session.object);
     let date = gmt_now();
@@ -946,10 +991,7 @@ async fn oss_put_object_plain(
         .await
         .map_err(|_| CoreError::NETWORK)?;
 
-    if !response.status().is_success() {
-        return Err(CoreError::UPSTREAM_REJECTED);
-    }
-    Ok(())
+    verify_callback_response(response).await
 }
 
 struct UploadInitParams<'a> {
@@ -1315,9 +1357,7 @@ async fn oss_put_object(
         .await
         .map_err(|_| CoreError::NETWORK)?;
 
-    if !response.status().is_success() {
-        return Err(CoreError::UPSTREAM_REJECTED);
-    }
+    verify_callback_response(response).await?;
     task.set_progress(sink, task.bytes_total, UploadStatus::Uploading)
         .await;
     Ok(())
@@ -1514,9 +1554,7 @@ async fn oss_complete_multipart(
         .send()
         .await
         .map_err(|_| CoreError::NETWORK)?;
-    if !response.status().is_success() {
-        return Err(CoreError::UPSTREAM_REJECTED);
-    }
+    verify_callback_response(response).await?;
     Ok(())
 }
 
@@ -1598,6 +1636,31 @@ mod tests {
         assert_eq!(target_param("0"), "U_1_0");
         assert_eq!(cal_part_size(1024), DEFAULT_PART_SIZE);
         assert!(cal_part_size(200 * 1024 * 1024) >= DEFAULT_PART_SIZE);
+    }
+
+    #[test]
+    fn parses_oss_callback_body() {
+        let ok = parse_callback_body(r#"{"state":true,"data":{"pick_code":"PC1"}}"#).unwrap();
+        assert_eq!(ok.as_deref(), Some("PC1"));
+        let numeric_state = parse_callback_body(r#"{"state":1,"data":{}}"#).unwrap();
+        assert_eq!(numeric_state, None);
+
+        assert_eq!(
+            parse_callback_body(r#"{"state":false,"data":{}}"#).unwrap_err(),
+            CoreError::UPSTREAM_REJECTED
+        );
+        assert_eq!(
+            parse_callback_body(r#"{"state":0,"data":{}}"#).unwrap_err(),
+            CoreError::UPSTREAM_REJECTED
+        );
+        assert_eq!(
+            parse_callback_body("").unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
+        assert_eq!(
+            parse_callback_body("not json").unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
     }
 
     #[test]
