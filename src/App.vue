@@ -8,6 +8,7 @@ import {
   NLayoutSider,
   NMenu,
   NMessageProvider,
+  darkTheme,
   type MenuOption
 } from 'naive-ui'
 import { computed, h, onMounted, watch } from 'vue'
@@ -15,7 +16,82 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDownloadListenerLifecycle } from './composables/useDownloads'
 import { useUploadListenerLifecycle } from './composables/useUploads'
 import { useSession } from './composables/useSession'
-import { dateZhCN, themeOverrides, zhCN } from './ui/naive'
+import { dateZhCN, useAppTheme, zhCN } from './ui/naive'
+import type { Appearance } from './ui/naive'
+
+const { appearance, isDark, setAppearance, themeOverrides: activeThemeOverrides } = useAppTheme()
+
+const appearanceOptions: { value: Appearance; label: string }[] = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'system', label: '跟随系统' }
+]
+const appearanceLabel = computed(
+  () => appearanceOptions.find((item) => item.value === appearance.value)?.label ?? '浅色'
+)
+
+function appearanceIcon() {
+  const paths =
+    appearance.value === 'light'
+      ? [
+          h('circle', {
+            cx: '12',
+            cy: '12',
+            r: '3.2',
+            stroke: 'currentColor',
+            'stroke-width': '1.8'
+          }),
+          h('path', {
+            d: 'M12 3.5v2.2m0 12.6v2.2m8.5-8.5h-2.2m-12.6 0H3.5m14.4-5.9-1.6 1.6M8.2 15.8l-1.6 1.6m0-11.8 1.6 1.6m9.6 9.6 1.6 1.6',
+            stroke: 'currentColor',
+            'stroke-width': '1.8',
+            'stroke-linecap': 'round'
+          })
+        ]
+      : appearance.value === 'dark'
+        ? [
+            h('path', {
+              d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z',
+              stroke: 'currentColor',
+              'stroke-width': '1.8',
+              'stroke-linejoin': 'round'
+            })
+          ]
+        : [
+            h('rect', {
+              x: '3.5',
+              y: '4.5',
+              width: '17',
+              height: '11.5',
+              rx: '2',
+              stroke: 'currentColor',
+              'stroke-width': '1.8'
+            }),
+            h('path', {
+              d: 'M9 20h6m-3-4v4',
+              stroke: 'currentColor',
+              'stroke-width': '1.8',
+              'stroke-linecap': 'round'
+            })
+          ]
+  return () =>
+    h(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        xmlns: 'http://www.w3.org/2000/svg',
+        style: { width: '15px', height: '15px' }
+      },
+      paths
+    )
+}
+
+function cycleAppearance() {
+  const index = appearanceOptions.findIndex((item) => item.value === appearance.value)
+  const next = appearanceOptions[(index + 1) % appearanceOptions.length]
+  if (next) setAppearance(next.value)
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -163,15 +239,19 @@ watch([authenticated, configured, bootstrapping], () => {
 </script>
 
 <template>
-  <n-config-provider :locale="zhCN" :date-locale="dateZhCN" :theme-overrides="themeOverrides">
+  <n-config-provider
+    :locale="zhCN"
+    :date-locale="dateZhCN"
+    :theme="isDark ? darkTheme : undefined"
+    :theme-overrides="activeThemeOverrides"
+  >
     <n-message-provider>
       <n-dialog-provider>
         <n-layout v-if="showSidebar" has-sider class="app-layout" position="absolute">
           <n-layout-sider
-            bordered
             :width="200"
             :native-scrollbar="false"
-            content-style="display: flex; flex-direction: column; height: 100%; padding: 18px 10px 16px;"
+            content-style="display: flex; flex-direction: column; height: 100%; padding: 16px 10px 14px;"
             aria-label="主导航"
           >
             <div class="sidebar-brand">
@@ -201,6 +281,18 @@ watch([authenticated, configured, bootstrapping], () => {
             />
 
             <div class="sidebar-footer">
+              <n-button
+                secondary
+                size="small"
+                class="sidebar-action"
+                title="切换应用外观(浅色 / 深色 / 跟随系统)"
+                @click="cycleAppearance"
+              >
+                <template #icon>
+                  <component :is="appearanceIcon()" />
+                </template>
+                {{ appearanceLabel }}
+              </n-button>
               <span class="phase-tag">{{ phaseTag }}</span>
               <n-button
                 v-if="!authenticated && configured"
@@ -228,7 +320,7 @@ watch([authenticated, configured, bootstrapping], () => {
 
           <n-layout-content
             class="app-frame"
-            content-style="padding: 20px 24px 18px; min-height: 100%; display: flex; flex-direction: column;"
+            content-style="padding: 22px 28px 24px; min-height: 100%; display: flex; flex-direction: column;"
           >
             <div class="app-content">
               <RouterView />
