@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { NButton, NInput, NInputNumber, NSpin, NSwitch } from 'naive-ui'
+import { check } from '@tauri-apps/plugin-updater'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api/desktop'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
 import { useSettingsSearch } from '../composables/useSettingsSearch'
+import { message } from '../ui/naive'
 import { formatBytes } from '../utils/format'
 
 type SettingsTab = 'account' | 'transfer' | 'app'
@@ -66,6 +68,70 @@ const displayName = computed(() => {
   if (info.userName) return info.userName
   return null
 })
+
+const checkingUpdate = ref(false)
+const updateCheckNote = ref<string | null>(null)
+const appVersionLabel = computed(() => bootstrap.value?.appVersion ?? '—')
+
+function updaterUnavailableMessage(error: unknown): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : error && typeof error === 'object' && 'message' in error
+          ? String((error as { message: unknown }).message)
+          : ''
+  const lower = raw.toLowerCase()
+  if (
+    !raw.trim() ||
+    lower.includes('endpoint') ||
+    lower.includes('pubkey') ||
+    lower.includes('public key') ||
+    lower.includes('publickey') ||
+    lower.includes('updater is disabled') ||
+    lower.includes('no updater') ||
+    lower.includes('empty') ||
+    lower.includes('not configured') ||
+    lower.includes('__tauri') ||
+    lower.includes('ipc') ||
+    lower.includes('plugin not') ||
+    lower.includes('not allowed') ||
+    lower.includes('command not found') ||
+    lower.includes('webview')
+  ) {
+    return '尚未配置更新端点或签名公钥，暂时无法检查更新。发布前需填写 endpoints 并配置可用公钥，详见 README。'
+  }
+  return raw.trim()
+}
+
+async function checkForUpdates() {
+  if (checkingUpdate.value) return
+  checkingUpdate.value = true
+  updateCheckNote.value = null
+  try {
+    const update = await check()
+    if (!update) {
+      const note = `当前已是最新版本（v${appVersionLabel.value}）。`
+      updateCheckNote.value = note
+      message.success(note)
+      return
+    }
+    try {
+      const note = `发现新版本 v${update.version}（当前 v${update.currentVersion}）。更新通道就绪后可在此安装。`
+      updateCheckNote.value = note
+      message.info(note)
+    } finally {
+      await update.close()
+    }
+  } catch (error) {
+    const note = updaterUnavailableMessage(error)
+    updateCheckNote.value = note
+    message.warning(note)
+  } finally {
+    checkingUpdate.value = false
+  }
+}
 
 // 搜索索引与下方实际渲染的设置行一一对应；新增、删除或改文案时同步维护。
 interface SettingsSearchEntry {
@@ -170,9 +236,18 @@ const userSearchEntries = computed<SettingsSearchEntry[]>(() => {
   return entries
 })
 
+const updateSearchEntry: SettingsSearchEntry = {
+  id: 'account-update',
+  tab: 'account',
+  title: '检查更新',
+  description: '使用内置更新器检查是否有新版本；未配置更新端点或签名公钥时会给出说明。',
+  keywords: ['更新', '检查更新', '版本', '自动更新', 'updater', '升级', '应用更新']
+}
+
 const accountSearchEntries = computed<SettingsSearchEntry[]>(() => {
   const status = accountStatusEntry.value
-  return status ? [status, ...userSearchEntries.value] : userSearchEntries.value
+  const base = status ? [status, ...userSearchEntries.value] : [...userSearchEntries.value]
+  return [...base, updateSearchEntry]
 })
 
 const transferSearchEntries: SettingsSearchEntry[] = [
@@ -649,6 +724,40 @@ async function loadUserInfo() {
           </div>
           <div class="settings-row-control">
             <n-button secondary size="small" @click="loadUserInfo">刷新</n-button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 4v4m0 8v4M4 12h4m8 0h4"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.7" />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>应用更新</strong>
+            <p>
+              当前版本 v{{
+                appVersionLabel
+              }}。使用内置更新器检查新版本；未配置更新端点或签名公钥时会提示原因。
+            </p>
+            <p v-if="updateCheckNote">{{ updateCheckNote }}</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button
+              secondary
+              size="small"
+              :loading="checkingUpdate"
+              :disabled="checkingUpdate"
+              @click="checkForUpdates"
+            >
+              {{ checkingUpdate ? '正在检查…' : '检查更新' }}
+            </n-button>
           </div>
         </div>
       </div>

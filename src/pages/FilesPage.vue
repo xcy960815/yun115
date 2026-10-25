@@ -190,13 +190,49 @@ function applyFolderQuery() {
   return true
 }
 
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  return target.closest('input, textarea, select, [contenteditable="true"]') !== null
+}
+
+function onFilesPageKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.defaultPrevented) return
+  if (isEditableKeyboardTarget(event.target)) return
+
+  const meta = event.metaKey || event.ctrlKey
+  const key = event.key
+
+  if (key === 'F5' || (meta && (key === 'r' || key === 'R'))) {
+    event.preventDefault()
+    reloadFirstPage()
+    return
+  }
+
+  if (meta && (key === 'a' || key === 'A')) {
+    event.preventDefault()
+    selectAllPage()
+    return
+  }
+
+  if (key === 'Delete' || key === 'Backspace') {
+    if (writing.value || searchActive.value || selectedItems.value.length === 0) return
+    event.preventDefault()
+    requestDeleteSelected()
+  }
+}
+
 onMounted(() => {
   applyFolderQuery()
   if (authenticated.value) void loadFiles(0)
   void setupDragDropUpload()
+  window.addEventListener('keydown', onFilesPageKeydown)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onFilesPageKeydown)
   dropUnlisten?.()
   dropUnlisten = null
   dropActive.value = false
