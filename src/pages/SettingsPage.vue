@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NEmpty, NInput, NInputNumber, NSpin } from 'naive-ui'
+import { NButton, NInput, NInputNumber, NSpin, NSwitch } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api/desktop'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
 import { formatBytes } from '../utils/format'
+
+type SettingsTab = 'account' | 'transfer' | 'app'
 
 const {
   bootstrap,
@@ -32,6 +34,13 @@ const {
   loadDownloadSettings,
   saveDownloadSettingsFlow
 } = useDownloads()
+
+const activeTab = ref<SettingsTab>(!configured.value || editingAppId.value ? 'app' : 'account')
+const tabTitle = computed(() => {
+  if (activeTab.value === 'transfer') return '传输设置'
+  if (activeTab.value === 'app') return '开放平台'
+  return '账号'
+})
 
 const showAppIdForm = computed(() => !configured.value || editingAppId.value)
 
@@ -70,6 +79,14 @@ watch(authenticated, (value) => {
   }
 })
 
+watch(editingAppId, (value) => {
+  if (value) activeTab.value = 'app'
+})
+
+watch(configured, (value) => {
+  if (!value) activeTab.value = 'app'
+})
+
 async function loadUserInfo() {
   const gate = liveAccessError()
   if (gate) {
@@ -98,162 +115,535 @@ async function loadUserInfo() {
 </script>
 
 <template>
-  <main class="browser-view">
-    <section class="browser-header">
-      <div>
-        <p class="eyebrow">设置</p>
-        <h2>应用与下载</h2>
-      </div>
-    </section>
-
-    <section class="panel settings-panel" aria-label="账号信息">
-      <header class="download-head">
-        <div>
-          <p class="eyebrow">账号</p>
-          <h3>账号信息</h3>
-        </div>
-        <div v-if="authenticated" class="download-head-actions">
-          <n-button
-            secondary
-            size="small"
-            :loading="userInfoLoading"
-            :disabled="userInfoLoading"
-            @click="loadUserInfo"
-          >
-            {{ userInfoLoading ? '正在刷新…' : '刷新' }}
-          </n-button>
-        </div>
-      </header>
-      <n-button
-        v-if="!authenticated && configured"
-        type="primary"
-        @click="router.push({ name: 'login' })"
+  <main class="files-page settings-page">
+    <header class="settings-tabs" role="tablist" aria-label="设置分类">
+      <button
+        type="button"
+        role="tab"
+        class="settings-tab"
+        :class="{ 'is-active': activeTab === 'account' }"
+        :aria-selected="activeTab === 'account'"
+        @click="activeTab = 'account'"
       >
-        登录
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
+          <path
+            d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+        账号
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="settings-tab"
+        :class="{ 'is-active': activeTab === 'transfer' }"
+        :aria-selected="activeTab === 'transfer'"
+        @click="activeTab = 'transfer'"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        传输设置
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="settings-tab"
+        :class="{ 'is-active': activeTab === 'app' }"
+        :aria-selected="activeTab === 'app'"
+        @click="activeTab = 'app'"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
+          <path
+            d="M11 13 19 5m-3 0h3v3"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        开放平台
+      </button>
+    </header>
+
+    <div class="files-title-row settings-title-row">
+      <h1>{{ tabTitle }}</h1>
+      <n-button
+        v-if="activeTab === 'account' && authenticated"
+        text
+        type="primary"
+        size="small"
+        :loading="userInfoLoading"
+        :disabled="userInfoLoading"
+        @click="loadUserInfo"
+      >
+        {{ userInfoLoading ? '正在刷新…' : '刷新' }}
       </n-button>
-      <p class="muted">
-        来自官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。
-      </p>
+    </div>
 
-      <n-spin
-        v-if="userInfoLoading && !userInfo"
-        show
-        description="正在读取账号信息…"
-        class="panel-empty panel-empty--compact"
-      />
-      <p v-else-if="userInfoError" class="error-banner">{{ userInfoError.message }}</p>
-      <dl v-else-if="userInfo" class="user-info-list">
-        <div v-if="displayName">
-          <dt>昵称</dt>
-          <dd>{{ displayName }}</dd>
+    <template v-if="activeTab === 'account'">
+      <div class="settings-list">
+        <div v-if="!authenticated" class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>未登录</strong>
+            <p>登录后可查看昵称、用户 ID、空间用量与会员等级。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button
+              v-if="configured"
+              type="primary"
+              size="small"
+              @click="router.push({ name: 'login' })"
+            >
+              登录
+            </n-button>
+            <n-button v-else secondary size="small" @click="activeTab = 'app'">
+              配置 app_id
+            </n-button>
+          </div>
         </div>
-        <div>
-          <dt>用户 ID</dt>
-          <dd>{{ userInfo.userId }}</dd>
+
+        <div v-else-if="userInfoError" class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M12 7.5v5M12 16h.01"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>无法读取账号信息</strong>
+            <p>{{ userInfoError.message }}</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button secondary size="small" @click="loadUserInfo">重试</n-button>
+          </div>
         </div>
-        <div v-if="spaceLabel">
-          <dt>已用 / 总空间</dt>
-          <dd>{{ spaceLabel }}</dd>
+
+        <div v-else-if="userInfoLoading && !userInfo" class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>正在读取账号信息…</strong>
+            <p>来自官方 Open API /open/user/info。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-spin size="small" />
+          </div>
         </div>
-        <div v-if="userInfo.vipLevelName">
-          <dt>会员</dt>
-          <dd>{{ userInfo.vipLevelName }}</dd>
-        </div>
-      </dl>
-      <n-empty v-else class="panel-empty panel-empty--compact">
-        <template #default>
-          <strong>未登录</strong>
-          <p class="muted empty-desc">登录后可查看昵称、用户 ID、空间用量与会员等级。</p>
+
+        <template v-else-if="userInfo">
+          <div v-if="displayName" class="settings-row">
+            <span class="settings-row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
+                <path
+                  d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </span>
+            <div class="settings-row-copy">
+              <strong>昵称</strong>
+              <p>账号显示名称。</p>
+            </div>
+            <div class="settings-row-control">
+              <span class="settings-value">{{ displayName }}</span>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <span class="settings-row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect
+                  x="3.5"
+                  y="5.5"
+                  width="17"
+                  height="13"
+                  rx="2.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <circle cx="9" cy="11" r="2" stroke="currentColor" stroke-width="1.5" />
+                <path
+                  d="M6 16c.6-1.4 1.6-2.1 3-2.1s2.4.7 3 2.1M14 10h4M14 14h3"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </span>
+            <div class="settings-row-copy">
+              <strong>用户 ID</strong>
+              <p>115 账号的唯一标识。</p>
+            </div>
+            <div class="settings-row-control">
+              <span class="settings-value settings-value--mono">{{ userInfo.userId }}</span>
+            </div>
+          </div>
+
+          <div v-if="spaceLabel" class="settings-row">
+            <span class="settings-row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <ellipse cx="12" cy="6.5" rx="7" ry="3" stroke="currentColor" stroke-width="1.7" />
+                <path
+                  d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+              </svg>
+            </span>
+            <div class="settings-row-copy">
+              <strong>已用 / 总空间</strong>
+              <p>官方接口返回的空间用量。</p>
+            </div>
+            <div class="settings-row-control">
+              <span class="settings-value">{{ spaceLabel }}</span>
+            </div>
+          </div>
+
+          <div v-if="userInfo.vipLevelName" class="settings-row">
+            <span class="settings-row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path
+                  d="m4 7 4 4 4-6 4 6 4-4-1.5 11h-13L4 7Z"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+            <div class="settings-row-copy">
+              <strong>会员</strong>
+              <p>当前账号的会员等级。</p>
+            </div>
+            <div class="settings-row-control">
+              <span class="settings-value">{{ userInfo.vipLevelName }}</span>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <span class="settings-row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
+                <path
+                  d="M12 11v5M12 8h.01"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </span>
+            <div class="settings-row-copy">
+              <strong>数据来源</strong>
+              <p>
+                官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。
+              </p>
+            </div>
+          </div>
         </template>
-      </n-empty>
-    </section>
 
-    <section class="panel settings-panel" aria-label="app_id 设置">
-      <p class="eyebrow">开放平台</p>
-      <h3>app_id</h3>
-      <p class="muted">仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
-
-      <template v-if="!showAppIdForm">
-        <code class="app-id">{{ bootstrap?.appId }}</code>
-        <div class="form-actions">
-          <n-button secondary @click="beginAppIdEdit">更换 app_id</n-button>
+        <div v-else class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M12 11v5M12 8h.01"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>暂无账号信息</strong>
+            <p>可以刷新后重试，或确认当前登录状态。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button secondary size="small" @click="loadUserInfo">刷新</n-button>
+          </div>
         </div>
-      </template>
+      </div>
+    </template>
 
-      <form v-else class="setup-form" @submit.prevent="saveAppIdHandler">
-        <label for="settings-app-id">app_id</label>
-        <n-input
-          id="settings-app-id"
-          v-model:value="appIdInput"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="请输入你自己的开放平台 app_id"
-          :disabled="savingAppId"
-        />
-        <p v-if="settingsError" class="error-banner">{{ settingsError.message }}</p>
-        <div class="form-actions">
-          <n-button
-            type="primary"
-            attr-type="submit"
-            :loading="savingAppId"
-            :disabled="savingAppId"
-          >
-            {{ savingAppId ? '正在保存…' : '保存' }}
-          </n-button>
-          <n-button v-if="configured" secondary :disabled="savingAppId" @click="cancelAppIdEdit">
-            取消
-          </n-button>
+    <template v-else-if="activeTab === 'transfer'">
+      <form class="settings-list" @submit.prevent="saveDownloadSettingsFlow">
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <path
+                d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>同时下载任务数</strong>
+            <p>并发范围 1–5，调整后立即生效。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-input-number
+              v-model:value="downloadConcurrencyInput"
+              class="settings-number"
+              :min="1"
+              :max="5"
+              :step="1"
+              :disabled="savingDownloadSettings"
+            />
+          </div>
         </div>
-      </form>
-    </section>
 
-    <section class="panel download-panel" aria-label="下载设置">
-      <header class="download-head">
-        <p class="eyebrow">下载设置</p>
-      </header>
-      <form class="download-settings" @submit.prevent="saveDownloadSettingsFlow">
-        <label>
-          <span>并发任务数</span>
-          <n-input-number
-            v-model:value="downloadConcurrencyInput"
-            :min="1"
-            :max="5"
-            :step="1"
-            :disabled="savingDownloadSettings"
-          />
-        </label>
-        <label>
-          <span>限速（KiB/s）</span>
-          <n-input-number
-            v-model:value="downloadRateLimitInput"
-            :min="0"
-            :max="1048576"
-            :step="1"
-            :disabled="savingDownloadSettings"
-          />
-        </label>
-        <n-checkbox v-model:checked="closeToTrayInput" :disabled="savingDownloadSettings">
-          关闭时最小化到托盘
-        </n-checkbox>
-        <div class="download-settings-actions">
-          <n-button
-            type="primary"
-            size="small"
-            attr-type="submit"
-            :loading="savingDownloadSettings"
-            :disabled="savingDownloadSettings"
-          >
-            {{ savingDownloadSettings ? '正在保存…' : '保存设置' }}
-          </n-button>
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M5 18a8 8 0 1 1 14 0"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <path
+                d="m12 14 4-4"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <circle cx="12" cy="14" r="1" fill="currentColor" />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>下载速度限制</strong>
+            <p>填 0 表示不限速，否则范围 128–1,048,576 KiB/s。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-input-number
+              v-model:value="downloadRateLimitInput"
+              class="settings-number"
+              :min="0"
+              :max="1048576"
+              :step="1"
+              :disabled="savingDownloadSettings"
+            />
+            <span class="settings-unit">KiB/s</span>
+          </div>
         </div>
-        <p class="hint download-settings-hint">
-          并发 1–5；限速填 0 表示不限速，否则 128–1,048,576
-          KiB/s。开启「关闭时最小化到托盘」后，点窗口关闭会隐藏到菜单栏托盘，可再打开；关闭该选项则退出应用。设置立即生效并保存到本机。
-        </p>
-        <p v-if="downloadSettingsError" class="error-banner download-settings-hint">
+
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M4 13h4l1.5 3h5L16 13h4"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M6 5h12l2 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l2-8Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>关闭时最小化到托盘</strong>
+            <p>开启后点窗口关闭会隐藏到菜单栏托盘，可再次打开；关闭该选项则退出应用。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-switch v-model:value="closeToTrayInput" :disabled="savingDownloadSettings" />
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M5 4h11l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M8 4v5h7V4M8 20v-6h8v6"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>保存设置</strong>
+            <p>设置立即生效并保存到本机。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button
+              type="primary"
+              size="small"
+              attr-type="submit"
+              :loading="savingDownloadSettings"
+              :disabled="savingDownloadSettings"
+            >
+              {{ savingDownloadSettings ? '正在保存…' : '保存设置' }}
+            </n-button>
+          </div>
+        </div>
+
+        <p v-if="downloadSettingsError" class="error-banner settings-error">
           {{ downloadSettingsError.message }}
         </p>
       </form>
-    </section>
+    </template>
+
+    <template v-else>
+      <p v-if="settingsError" class="error-banner settings-error">{{ settingsError.message }}</p>
+
+      <form v-if="showAppIdForm" class="settings-list" @submit.prevent="saveAppIdHandler">
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M11 13 19 5m-3 0h3v3"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <label class="settings-row-title" for="settings-app-id">app_id</label>
+            <p>仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
+          </div>
+          <div class="settings-row-control settings-app-form">
+            <n-input
+              id="settings-app-id"
+              v-model:value="appIdInput"
+              class="settings-app-input"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="请输入你自己的开放平台 app_id"
+              :disabled="savingAppId"
+            />
+            <n-button
+              type="primary"
+              size="small"
+              attr-type="submit"
+              :loading="savingAppId"
+              :disabled="savingAppId"
+            >
+              {{ savingAppId ? '正在保存…' : '保存' }}
+            </n-button>
+            <n-button
+              v-if="configured"
+              secondary
+              size="small"
+              :disabled="savingAppId"
+              @click="cancelAppIdEdit"
+            >
+              取消
+            </n-button>
+          </div>
+        </div>
+      </form>
+
+      <div v-else class="settings-list">
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M11 13 19 5m-3 0h3v3"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>app_id</strong>
+            <p>仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
+          </div>
+          <div class="settings-row-control">
+            <code class="settings-code">{{ bootstrap?.appId }}</code>
+            <n-button secondary size="small" @click="beginAppIdEdit">更换 app_id</n-button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <span class="settings-row-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 3.5 19 6v5.2c0 4.2-2.8 7.3-7 9.3-4.2-2-7-5.1-7-9.3V6l7-2.5Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <path
+                d="m9 12 2 2 4-4"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>扫码授权</strong>
+            <p>
+              授权后的 token 与刷新凭证只保存在 Rust 与系统钥匙串，页面只接收二维码图片和展示字段。
+            </p>
+          </div>
+        </div>
+      </div>
+    </template>
   </main>
 </template>

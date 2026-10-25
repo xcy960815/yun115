@@ -14,11 +14,17 @@
       {
         "label": "main",
         "title": "Yun115",
-        "width": 1120,
-        "height": 760,
+        "width": 1000,
+        "height": 700,
         "minWidth": 860,
         "minHeight": 620,
-        "center": true
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 13
+        }
       }
     ],
     "security": {

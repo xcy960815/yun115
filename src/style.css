@@ -83,7 +83,8 @@ button {
   width: min(100% - 56px, 1160px);
   min-height: 100vh;
   margin: 0 auto;
-  padding: 32px 0 24px;
+  /* 启动/错误态没有自绘标题栏，仍需避开 macOS overlay 的红绿灯。 */
+  padding: 52px 0 24px;
 }
 
 .sidebar-brand {
@@ -217,8 +218,7 @@ button {
   letter-spacing: 0.02em;
 }
 
-.setup-panel h2,
-.auth-copy h2 {
+.setup-panel h2 {
   margin: 0;
   font-size: 22px;
   line-height: 1.3;
@@ -270,80 +270,61 @@ button {
   line-height: 1.6;
 }
 
-.auth-panel {
+/* 登录页：二维码与说明双栏卡片，沿用设置页的页题、行卡片与控件语言 */
+.login-page {
+  padding: 24px 0;
+}
+
+.login-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 34px;
-  width: min(100%, 960px);
-  padding: 36px;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 36px;
+  width: min(100%, 820px);
+  padding: 32px;
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  background: var(--panel);
 }
 
-.auth-copy > .muted {
-  max-width: 520px;
-  margin: 14px 0 0;
-  font-size: 14px;
-  line-height: 1.7;
+.login-qr-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.auth-aside {
-  padding: 22px;
-  border-radius: 14px;
-  background: var(--accent-soft);
-}
-
-.aside-label {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-}
-
-.app-id {
-  display: block;
-  margin-top: 8px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.privacy-list {
+.login-qr-box {
   display: grid;
-  gap: 10px;
-  margin: 24px 0 0;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.privacy-list li {
-  position: relative;
-  padding-left: 16px;
-}
-
-.privacy-list li::before {
-  position: absolute;
-  left: 0;
-  color: var(--accent);
-  content: '—';
-}
-
-.qr-panel {
-  display: grid;
+  align-content: center;
   justify-items: center;
   gap: 14px;
-  width: min(100%, 340px);
-  margin-top: 24px;
-  padding: 20px;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 18px;
   border: 1px solid var(--panel-border);
   border-radius: 14px;
   background: var(--panel-solid);
+  color: var(--faint);
+}
+
+.login-qr-box.is-live {
+  background: #fff;
+}
+
+.login-qr-placeholder {
+  width: 88px;
+  height: 88px;
+}
+
+.login-qr-box p {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12.5px;
 }
 
 .qr-image {
   display: block;
-  width: 260px;
-  max-width: 100%;
+  width: 100%;
+  max-width: 260px;
   height: auto;
   padding: 10px;
   border-radius: 12px;
@@ -351,10 +332,143 @@ button {
 }
 
 .qr-status {
-  margin: 0;
+  margin: 14px 0 0;
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
+  text-align: center;
+}
+
+.login-qr-actions {
+  display: flex;
+  margin-top: 16px;
+}
+
+.login-qr-actions .n-button {
+  width: 100%;
+}
+
+.login-error {
+  margin-top: 12px;
+}
+
+.login-qr-hint {
+  margin: 12px 0 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.login-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.login-copy h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.login-lead {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.login-steps {
+  display: grid;
+  gap: 14px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.login-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.login-step-index {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.login-steps strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.login-steps p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.login-app-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--panel-border);
+}
+
+.login-app-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.login-app-id {
+  max-width: 190px;
+}
+
+.login-app-row .n-button {
+  margin-left: auto;
+}
+
+.login-privacy {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.login-privacy li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.login-privacy li::before {
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+  content: '—';
 }
 
 .error-banner {
@@ -542,10 +656,6 @@ button {
   padding: 18px 20px;
 }
 
-.settings-panel {
-  padding: 18px 20px;
-}
-
 .batch-summary {
   margin: 4px 0 0;
   font-size: 13px;
@@ -594,40 +704,6 @@ button {
   display: flex;
   gap: 14px;
   font-size: 12px;
-}
-
-.download-settings {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(140px, 200px)) auto;
-  align-items: end;
-  gap: 12px;
-  margin: 12px 0 16px;
-  padding: 14px;
-  border: none;
-  border-radius: 12px;
-  background: var(--inset);
-}
-
-.download-settings label {
-  display: grid;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.download-settings-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.download-settings-hint {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-.download-settings .error-banner {
-  margin: 0;
 }
 
 .download-list {
@@ -722,10 +798,21 @@ button {
   font-size: 11px;
 }
 
-@media (max-width: 900px) {
-  .auth-panel,
-  .auth-aside {
-    order: -1;
+@media (max-width: 760px) {
+  .login-card {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 24px;
+  }
+
+  .login-qr-column {
+    width: 100%;
+    max-width: 320px;
+    margin: 0 auto;
+  }
+
+  .login-copy {
+    padding: 0;
   }
 }
 
@@ -739,8 +826,7 @@ button {
     align-items: flex-end;
   }
 
-  .setup-panel,
-  .auth-panel {
+  .setup-panel {
     padding: 26px;
   }
 
@@ -752,14 +838,6 @@ button {
   .count-label {
     width: 100%;
     margin-left: 0;
-  }
-
-  .download-settings {
-    grid-template-columns: 1fr;
-  }
-
-  .download-settings-actions {
-    flex-wrap: wrap;
   }
 
   .app-footer {
@@ -805,37 +883,6 @@ button {
 
 .recycle-panel {
   margin-top: 4px;
-}
-
-.user-info-list {
-  display: grid;
-  gap: 10px;
-  margin: 14px 0 0;
-  padding: 0;
-}
-
-.user-info-list > div {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 8px 16px;
-  align-items: baseline;
-  padding: 8px 12px;
-  border: none;
-  border-radius: 10px;
-  background: var(--inset);
-}
-
-.user-info-list dt {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.user-info-list dd {
-  margin: 0;
-  font-size: 14px;
-  word-break: break-all;
 }
 
 .browser-view.is-drop-target {
@@ -948,9 +995,67 @@ button {
 
 .app-shell-frame {
   display: flex;
+  flex-direction: column;
   height: 100vh;
   min-height: 100vh;
   background: var(--page);
+}
+
+/* macOS overlay 标题栏：红绿灯由系统绘制，左侧预留 84px 避让。 */
+.app-titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 38px;
+  padding: 0 16px 0 84px;
+  border-bottom: 1px solid var(--sidebar-border);
+  background: var(--sidebar-bg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.titlebar-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+
+.titlebar-name {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.titlebar-version {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.app-shell-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .app-main {
@@ -975,7 +1080,7 @@ button {
   flex: none;
   background: var(--sidebar-bg);
   border-right: 1px solid var(--sidebar-border);
-  padding: 10px 0 12px;
+  padding: 6px 0 12px;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
@@ -1651,4 +1756,344 @@ button {
 
 .files-page .batch-failure-list {
   margin-top: 10px;
+}
+
+/* 传输页：参考端「下载管理/上传管理」分段标签、无底色操作行、任务表与空态 */
+.transfer-tabs {
+  display: flex;
+  flex: none;
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--inset);
+}
+
+.transfer-tab {
+  position: relative;
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.transfer-tab:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+}
+
+.transfer-tab.is-active {
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.transfer-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 16px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.transfer-actions {
+  min-height: 44px;
+  margin-top: 6px;
+}
+
+.transfer-table-panel {
+  margin-top: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--page);
+  overflow: hidden;
+}
+
+.transfer-table {
+  table-layout: fixed;
+}
+
+.transfer-table th {
+  height: 34px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.transfer-table td {
+  height: 56px;
+  overflow: hidden;
+}
+
+.transfer-table tbody tr {
+  cursor: default;
+}
+
+.transfer-table .files-name-url {
+  max-width: 100%;
+}
+
+.transfer-task-error {
+  max-width: 100%;
+  color: var(--error);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-progress-cell .n-progress {
+  width: 100%;
+}
+
+.transfer-progress-meta {
+  display: block;
+  margin-top: 3px;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-table .download-status {
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+}
+
+.transfer-task-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.transfer-task-actions .n-button {
+  flex: none;
+}
+
+.transfer-empty {
+  flex: 1;
+  align-content: center;
+}
+
+.transfer-empty svg {
+  width: 104px;
+  height: 104px;
+}
+
+.transfer-empty strong {
+  margin-top: 22px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.transfer-empty p {
+  margin-top: 14px;
+  color: var(--faint);
+  line-height: 1.6;
+}
+
+.files-count--selected {
+  color: var(--accent);
+}
+
+/* 设置页：参考端分类标签、26px 页题与图标行卡片 */
+.settings-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--inset);
+}
+
+.settings-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.settings-tab svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-tab:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+  color: var(--text);
+}
+
+.settings-tab.is-active {
+  margin: 1px 0;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 16px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.settings-title-row {
+  margin-top: 12px;
+  padding: 0 2px;
+}
+
+.settings-title-row h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.settings-title-row .n-button {
+  margin-left: auto;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 14px;
+  min-height: 0;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 70px;
+  padding: 10px 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--panel-solid);
+}
+
+.settings-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text);
+}
+
+.settings-row-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-row-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settings-row-copy strong,
+.settings-row-title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.settings-row-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-row-copy code {
+  font-size: 11.5px;
+}
+
+.settings-row-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings-value {
+  max-width: 320px;
+  color: var(--text);
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-value--mono,
+.settings-code {
+  font-family: 'SF Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-code {
+  max-width: 280px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--inset);
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-number {
+  width: 118px;
+}
+
+.settings-unit {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settings-app-form {
+  max-width: 420px;
+}
+
+.settings-app-input {
+  width: 240px;
+}
+
+.settings-error {
+  margin-top: 2px;
 }

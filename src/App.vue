@@ -3,6 +3,7 @@ import { NButton, NConfigProvider, NDialogProvider, NMessageProvider, darkTheme 
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppSidebar from './components/AppSidebar.vue'
+import AppTitlebar from './components/AppTitlebar.vue'
 import { useDownloadListenerLifecycle } from './composables/useDownloads'
 import { useUploadListenerLifecycle } from './composables/useUploads'
 import { useSession } from './composables/useSession'
@@ -44,9 +45,12 @@ watch([authenticated, configured, bootstrapping], () => {
     <n-message-provider>
       <n-dialog-provider>
         <div v-if="showSidebar" class="app-shell-frame">
-          <AppSidebar />
-          <div class="app-main">
-            <RouterView />
+          <AppTitlebar />
+          <div class="app-shell-body">
+            <AppSidebar />
+            <div class="app-main">
+              <RouterView />
+            </div>
           </div>
         </div>
 

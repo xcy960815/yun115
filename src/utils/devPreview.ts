@@ -117,7 +117,7 @@ function samplePage(rawArgs: Record<string, unknown>) {
 const bootstrap = {
   appVersion: '0.1.0',
   coreVersion: '0.1.0-preview',
-  appId: '',
+  appId: 'dev-preview-app-id',
   appIdConfigured: true,
   // 预览态恒为已登录，以便浏览器里直接验证列表布局；真实运行不受影响。
   authenticated: true,
@@ -225,12 +225,135 @@ function sampleOfflinePage(rawArgs: Record<string, unknown>) {
   }
 }
 
+const DOWNLOAD_SAMPLES = [
+  {
+    id: 'dev-download-1',
+    fileId: 'dev-file-1',
+    fileName: 'sample-video-01.mp4',
+    destination: '/Users/demo/Downloads/sample-video-01.mp4',
+    status: 'downloading',
+    bytesDone: 734_003_200,
+    bytesTotal: 1_342_177_280,
+    error: null
+  },
+  {
+    id: 'dev-download-2',
+    fileId: 'dev-file-2',
+    fileName: '示例文档-产品说明.pdf',
+    destination: '/Users/demo/Downloads/示例文档-产品说明.pdf',
+    status: 'paused',
+    bytesDone: 1_887_436,
+    bytesTotal: 6_291_456,
+    error: null
+  },
+  {
+    id: 'dev-download-3',
+    fileId: 'dev-file-3',
+    fileName: 'archive-2024.zip',
+    destination: '/Users/demo/Downloads/archive-2024.zip',
+    status: 'completed',
+    bytesDone: 1_073_741_824,
+    bytesTotal: 1_073_741_824,
+    error: null
+  },
+  {
+    id: 'dev-download-4',
+    fileId: 'dev-file-4',
+    fileName: 'sample-video-02.mp4',
+    destination: '/Users/demo/Downloads/sample-video-02.mp4',
+    status: 'failed',
+    bytesDone: 268_435_456,
+    bytesTotal: 943_718_400,
+    error: { code: 'DOWNLOAD_FAILED', message: '示例：网络中断，已保留分片' }
+  },
+  {
+    id: 'dev-download-5',
+    fileId: 'dev-file-5',
+    fileName: 'notes.txt',
+    destination: '/Users/demo/Downloads/notes.txt',
+    status: 'queued',
+    bytesDone: 0,
+    bytesTotal: 12_288,
+    error: null
+  }
+]
+
+const UPLOAD_SAMPLES = [
+  {
+    id: 'dev-upload-1',
+    fileName: 'sample-video-01.mp4',
+    relativePath: '示例文件夹/sample-video-01.mp4',
+    localPath: '/Users/demo/Documents/示例文件夹/sample-video-01.mp4',
+    targetFolderId: '0',
+    status: 'uploading',
+    bytesDone: 528_482_304,
+    bytesTotal: 1_342_177_280,
+    instant: false,
+    error: null
+  },
+  {
+    id: 'dev-upload-2',
+    fileName: '季度报表-01.xlsx',
+    relativePath: '季度报表-01.xlsx',
+    localPath: '/Users/demo/Documents/季度报表-01.xlsx',
+    targetFolderId: '0',
+    status: 'hashing',
+    bytesDone: 0,
+    bytesTotal: 2_097_152,
+    instant: false,
+    error: null
+  },
+  {
+    id: 'dev-upload-3',
+    fileName: '示例图片-风景.jpg',
+    relativePath: '示例图片-风景.jpg',
+    localPath: '/Users/demo/Documents/示例图片-风景.jpg',
+    targetFolderId: '0',
+    status: 'completed',
+    bytesDone: 4_194_304,
+    bytesTotal: 4_194_304,
+    instant: true,
+    error: null
+  },
+  {
+    id: 'dev-upload-4',
+    fileName: 'demo-presentation.pptx',
+    relativePath: '示例文件夹/demo-presentation.pptx',
+    localPath: '/Users/demo/Documents/示例文件夹/demo-presentation.pptx',
+    targetFolderId: '0',
+    status: 'failed',
+    bytesDone: 1_048_576,
+    bytesTotal: 8_388_608,
+    error: { code: 'UPLOAD_FAILED', message: '示例：上传连接中断' }
+  },
+  {
+    id: 'dev-upload-5',
+    fileName: 'notes.txt',
+    relativePath: 'notes.txt',
+    localPath: '/Users/demo/Documents/notes.txt',
+    targetFolderId: '0',
+    status: 'queued',
+    bytesDone: 0,
+    bytesTotal: 12_288,
+    instant: false,
+    error: null
+  }
+]
+
+// ?loginPreview=1 只影响浏览器预览的登录态，用于观察未登录页面布局。
+const loginPreview =
+  import.meta.env.DEV && new URLSearchParams(window.location.search).has('loginPreview')
+
+function sampleBootstrap() {
+  return loginPreview ? { ...bootstrap, authenticated: false } : bootstrap
+}
+
 function invoke(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   switch (command) {
     case 'app_bootstrap':
     case 'save_app_id':
     case 'save_download_settings':
-      return Promise.resolve(bootstrap)
+      return Promise.resolve(sampleBootstrap())
     case 'list_files':
     case 'search_files':
       return Promise.resolve(samplePage(args))
@@ -240,6 +363,18 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
       return Promise.resolve({ count: 500, used: 12, surplus: null })
     case 'list_offline_tasks':
       return Promise.resolve(sampleOfflinePage(args))
+    case 'download_snapshot':
+      return Promise.resolve(DOWNLOAD_SAMPLES)
+    case 'upload_snapshot':
+      return Promise.resolve(UPLOAD_SAMPLES)
+    case 'user_info':
+      return Promise.resolve({
+        userId: '100000001',
+        userName: '示例用户',
+        spaceUsed: 32_212_254_720,
+        spaceTotal: 115_343_360_000,
+        vipLevelName: '年费 VIP'
+      })
     case 'file_detail':
       return Promise.resolve({
         id: String(args.fileId ?? ''),
