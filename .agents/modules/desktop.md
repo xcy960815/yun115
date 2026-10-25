@@ -9,6 +9,7 @@
 - 设置由 Rust 原子写入，文件 0600/目录 0700；保留默认值及已存在设置兼容，不读取用户真实配置用于文档示例。
 - capabilities 按命令需要授予主窗口最小权限；不引入远程页面、前端 HTTP 插件或关闭 CSP。
 - 自绘标题栏使用 macOS `titleBarStyle: Overlay` + `hiddenTitle` + `trafficLightPosition`，38px 的 `AppTitlebar` 横跨侧边栏与内容区；拖拽依赖 `data-tauri-drag-region="deep"` 与 `core:window:allow-start-dragging`，两者缺一不可。
+- 设置页搜索框只出现在设置路由，使用前端临时查询；不写路由、本机设置或云端请求，离开设置页清空，结果只对应当前真实可见的设置行。
 - `pnpm tauri build` 才是桌面打包；`pnpm build` 仅验证前端。签名验证、实际启动、公证和发布分别记录，不互相替代。
 
 验证重点：无配置启动、登录前后导航、关闭/退出、托盘唤醒、主题切换与设置恢复。启动同 bundle ID 发布包可能转发到正在运行的开发实例，不能误当作发布包启动成功。
