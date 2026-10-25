@@ -568,6 +568,8 @@ pub struct RecycleItem {
     pub size: u64,
     pub deleted_at: Option<i64>,
     pub parent_name: String,
+    /// 原位置目录 ID（开放平台字段 `cid`）。缺失时前端不可跳转。
+    pub parent_id: Option<String>,
     /// 还原状态：-1 还原中，0 正常。
     pub status: i64,
 }
@@ -1210,6 +1212,16 @@ fn parse_recycle_item(key: &str, value: &Value) -> Result<RecycleItem, CoreError
         return Err(CoreError::INVALID_RESPONSE);
     }
     let parent_name = json::optional_text(object.get("parent_name"))?;
+    let parent_id = match object.get("cid") {
+        None | Some(Value::Null) => None,
+        Some(value) => match json::id(value) {
+            Ok(id) => Some(id),
+            Err(_) => match value {
+                Value::String(text) if text.is_empty() => None,
+                _ => return Err(CoreError::INVALID_RESPONSE),
+            },
+        },
+    };
     let status = match object.get("status") {
         None => 0,
         Some(value) => json::i64(value)?,
@@ -1222,6 +1234,7 @@ fn parse_recycle_item(key: &str, value: &Value) -> Result<RecycleItem, CoreError
         size,
         deleted_at,
         parent_name,
+        parent_id,
         status,
     })
 }
@@ -1730,6 +1743,7 @@ mod tests {
                         "dtime": "1770000000",
                         "status": "0",
                         "parent_name": "资料",
+                        "cid": "555",
                         "pick_code": "private-pick-code",
                         "thumb_url": "https://private.invalid/thumb"
                     },
@@ -1741,6 +1755,7 @@ mod tests {
                         "dtime": "1770000001",
                         "status": "-1",
                         "parent_name": "",
+                        "cid": "0",
                         "pick_code": "private-pick-code-2"
                     }
                 }
@@ -1754,6 +1769,8 @@ mod tests {
         assert!(page.items[0].is_directory);
         assert_eq!(page.items[0].status, -1);
         assert_eq!(page.items[1].name, "旧文件.txt");
+        assert_eq!(page.items[1].parent_id.as_deref(), Some("555"));
+        assert_eq!(page.items[0].parent_id.as_deref(), Some("0"));
         assert!(!page.password_protected);
         let serialized = serde_json::to_value(&page).unwrap();
         assert!(!serialized.to_string().contains("private-pick-code"));

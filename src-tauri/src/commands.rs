@@ -353,6 +353,11 @@ pub async fn clear_offline_tasks(
 }
 
 #[tauri::command]
+pub async fn read_local_text_file(path: String) -> Result<String, CommandError> {
+    Ok(crate::offline::read_local_text_file(&path).await?)
+}
+
+#[tauri::command]
 pub async fn add_offline_bt(
     core: State<'_, AppCore>,
     request: AddOfflineBtRequest,

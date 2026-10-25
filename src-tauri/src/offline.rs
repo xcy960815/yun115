@@ -847,6 +847,28 @@ fn parse_add_urls(value: &Value, submitted: &[String]) -> Result<AddOfflineUrlsR
     Ok(AddOfflineUrlsResult { outcomes })
 }
 
+/// 读取本地链接列表文本（.txt），上限 1 MiB，供云下载弹层解析。
+pub async fn read_local_text_file(path: &str) -> Result<String, CoreError> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    let meta = tokio::fs::metadata(path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    if !meta.is_file() {
+        return Err(CoreError::UPLOAD_PATH_INVALID);
+    }
+    const MAX_BYTES: u64 = 1024 * 1024;
+    if meta.len() > MAX_BYTES {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+    String::from_utf8(bytes).map_err(|_| CoreError::INVALID_QUERY)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

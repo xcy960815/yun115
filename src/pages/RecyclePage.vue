@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NEmpty, NSelect, NSpin } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   emptyRecycle,
   listRecycle,
@@ -30,6 +31,7 @@ interface MutationNotice {
 
 const { authenticated, liveAccessError, handleAuthError } = useSession()
 const { askConfirm } = useConfirm()
+const router = useRouter()
 
 const recycleItems = ref<RecycleItem[]>([])
 const recycleCount = ref(0)
@@ -245,6 +247,17 @@ function requestPurgeSelected() {
   })
 }
 
+function jumpToParent(item: RecycleItem) {
+  if (!item.parentId) return
+  void router.push({ name: 'files', query: { folderId: item.parentId } })
+}
+
+function parentLabel(item: RecycleItem): string {
+  if (item.parentName) return item.parentName
+  if (item.parentId === '0') return '根目录'
+  return item.parentId ? `目录 ${item.parentId}` : '—'
+}
+
 function requestEmptyRecycle() {
   askConfirm({
     title: '清空回收站',
@@ -425,8 +438,17 @@ function requestEmptyRecycle() {
                   {{ item.isDirectory ? '—' : formatBytes(item.size) }}
                 </td>
                 <td class="files-cell-center files-cell-muted">
-                  <span class="item-name" :title="item.parentName">{{
-                    item.parentName || '—'
+                  <button
+                    v-if="item.parentId"
+                    type="button"
+                    class="files-link-btn recycle-parent-link"
+                    :title="`跳转到原位置（${parentLabel(item)}）`"
+                    @click="jumpToParent(item)"
+                  >
+                    {{ parentLabel(item) }}
+                  </button>
+                  <span v-else class="item-name" :title="item.parentName || undefined">{{
+                    parentLabel(item)
                   }}</span>
                 </td>
                 <td class="files-cell-center files-cell-muted">

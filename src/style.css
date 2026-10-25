@@ -1241,6 +1241,32 @@ button {
   height: 24px;
 }
 
+.rail-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+}
+
+.rail-badge {
+  position: absolute;
+  top: -5px;
+  right: -9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--sidebar-bg);
+}
+
 .rail-spacer {
   flex: 1;
   min-height: 12px;
@@ -1991,6 +2017,124 @@ button {
   border-color: #434343;
   background: #434343;
   color: #8a8a8a;
+}
+
+.cloud-add-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cloud-add-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--muted) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cloud-add-drop.is-active,
+.cloud-add-modal.is-drop-active .cloud-add-drop {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+.cloud-add-drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-add-folder-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cloud-add-folder-row .n-input {
+  flex: 1;
+}
+
+.cloud-add-txt-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cloud-add-modal.is-compact .cloud-add-body {
+  gap: 10px;
+}
+
+.cloud-folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+}
+
+.cloud-folder-picker__head,
+.cloud-folder-picker__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cloud-folder-picker__crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cloud-folder-picker__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.cloud-folder-picker__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.cloud-folder-picker__item:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.recycle-parent-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme='dark'] .cloud-add-drop {
+  background: #222222;
+  border-color: #4a4a4a;
+}
+
+:root[data-theme='dark'] .cloud-folder-picker {
+  background: #222222;
+  border-color: #3a3a3a;
 }
 
 /* 云下载页：无面板底色的操作行、名称+链接双行单元格、参考端样式空态 */

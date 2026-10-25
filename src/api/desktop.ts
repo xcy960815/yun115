@@ -279,6 +279,8 @@ export interface RecycleItem {
   size: number
   deletedAt: number | null
   parentName: string
+  /** 原位置目录 ID（开放平台 `cid`）；缺失时不可跳转。 */
+  parentId: string | null
   status: number
 }
 
@@ -539,6 +541,22 @@ export function pickTorrentFiles(): Promise<string[] | null> {
     if (result === null) return null
     return Array.isArray(result) ? result : [result]
   })
+}
+
+export function pickOfflineLinkFile(): Promise<string | null> {
+  return openDialog({
+    multiple: false,
+    directory: false,
+    title: '选择链接列表 TXT',
+    filters: [{ name: 'Text', extensions: ['txt'] }]
+  }).then((result) => {
+    if (result === null) return null
+    return Array.isArray(result) ? (result[0] ?? null) : result
+  })
+}
+
+export function readLocalTextFile(path: string): Promise<string> {
+  return invoke<string>('read_local_text_file', { path })
 }
 
 export interface ExpandedFile {

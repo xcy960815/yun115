@@ -1,22 +1,29 @@
 <script setup lang="ts">
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin } from 'naive-ui'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
   addOfflineUrls,
   cancelOfflineTorrentPreview,
   clearOfflineTasks,
   confirmOfflineTorrentLocal,
+  createFolder,
   deleteOfflineTask,
   fetchOfflineQuota,
+  listFiles,
   listOfflineTasks,
+  pickOfflineLinkFile,
   pickTorrentFiles,
   previewOfflineBt,
   previewOfflineTorrentLocal,
+  readLocalTextFile,
   toDesktopError,
   type AddOfflineBtResult,
   type AddOfflineTorrentLocalOutcome,
   type AddOfflineUrlOutcome,
+  type CloudFile,
+  type CloudPath,
   type DesktopError,
   type OfflineClearFlag,
   type OfflineQuota,
@@ -24,6 +31,7 @@ import {
   type TorrentPreview
 } from '../api/desktop'
 import { useConfirm } from '../composables/useConfirm'
+import { bumpOfflineActiveCount } from '../composables/useOfflineActiveCount'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
@@ -98,6 +106,19 @@ const addMenuOptions = [
 
 const addModalOpen = ref(false)
 const addMode = ref<'urls' | 'bt'>('urls')
+const compactMode = ref(false)
+const dropActive = ref(false)
+let dropUnlisten: (() => void) | null = null
+
+const txtCreateFolder = ref(false)
+const txtSourceName = ref('')
+
+const folderPickerOpen = ref(false)
+const folderPickerId = ref('0')
+const folderPickerPath = ref<CloudPath[]>([{ id: '0', name: '根目录' }])
+const folderPickerDirs = ref<CloudFile[]>([])
+const folderPickerLoading = ref(false)
+const folderPickerError = ref<DesktopError | null>(null)
 
 function openAddModal(mode: 'urls' | 'bt') {
   addMode.value = mode
@@ -123,6 +144,10 @@ function onAddModalClosed() {
   if (addModalOpen.value) return
   addOutcomes.value = null
   writeError.value = null
+  folderPickerOpen.value = false
+  txtCreateFolder.value = false
+  txtSourceName.value = ''
+  dropActive.value = false
   void clearTorrentPreview()
 }
 
@@ -130,6 +155,12 @@ onMounted(() => {
   if (authenticated.value) {
     void refreshAll()
   }
+  void setupModalDrop()
+})
+
+onUnmounted(() => {
+  dropUnlisten?.()
+  dropUnlisten = null
 })
 
 watch(authenticated, (value) => {
@@ -138,6 +169,7 @@ watch(authenticated, (value) => {
 
 async function refreshAll() {
   await Promise.all([loadTasks(1), loadQuota()])
+  bumpOfflineActiveCount()
 }
 
 async function loadQuota() {
@@ -237,11 +269,14 @@ async function submitUrls() {
   writeError.value = null
   addOutcomes.value = null
   try {
-    const result = await addOfflineUrls(urls, wpPathId.value.trim() || '0')
+    const folderId = await resolveSaveFolderId()
+    if (!folderId) return
+    const result = await addOfflineUrls(urls, folderId)
     addOutcomes.value = result.outcomes
     const succeeded = result.outcomes.filter((item) => item.ok).length
     if (succeeded > 0) {
       urlInput.value = ''
+      txtSourceName.value = ''
       await refreshAll()
     }
     if (result.outcomes.length > 0 && succeeded === result.outcomes.length) {
@@ -410,6 +445,183 @@ async function confirmTorrentAdd() {
   }
 }
 
+async function setupModalDrop() {
+  dropUnlisten?.()
+  dropUnlisten = null
+  try {
+    dropUnlisten = await getCurrentWebview().onDragDropEvent((event) => {
+      const kind = event.payload.type
+      if (!addModalOpen.value) {
+        dropActive.value = false
+        return
+      }
+      if (kind === 'enter' || kind === 'over') {
+        dropActive.value = true
+        return
+      }
+      if (kind === 'leave') {
+        dropActive.value = false
+        return
+      }
+      if (kind === 'drop') {
+        dropActive.value = false
+        const paths = event.payload.paths ?? []
+        void handleDroppedPaths(paths)
+      }
+    })
+  } catch {
+    // 浏览器预览无 webview 拖放；忽略。
+  }
+}
+
+function fileStem(path: string): string {
+  const base = path.split(/[/\\]/).pop() || path
+  return base.replace(/\.[^.]+$/, '') || base
+}
+
+async function handleDroppedPaths(paths: string[]) {
+  if (writing.value || previewingTorrent.value || loggedOut.value) return
+  const torrent = paths.find((p) => p.toLowerCase().endsWith('.torrent'))
+  const txt = paths.find((p) => p.toLowerCase().endsWith('.txt'))
+  if (torrent) {
+    addMode.value = 'bt'
+    await previewBtFromPath(torrent)
+    return
+  }
+  if (txt) {
+    addMode.value = 'urls'
+    await loadTxtLinks(txt)
+    return
+  }
+  writeError.value = {
+    code: 'INVALID_QUERY',
+    message: '请拖入 .torrent 种子或包含下载链接的 .txt 文件'
+  }
+}
+
+async function previewBtFromPath(localPath: string) {
+  const gate = liveAccessError()
+  if (gate) {
+    writeError.value = gate
+    return
+  }
+  previewingTorrent.value = true
+  writeError.value = null
+  btResult.value = null
+  torrentLocalOutcomes.value = null
+  await clearTorrentPreview()
+  try {
+    const result = await previewOfflineTorrentLocal(localPath, wpPathId.value.trim() || '0')
+    applyTorrentPreview(result.preview, {
+      kind: 'local',
+      sessionId: result.sessionId,
+      path: result.path
+    })
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    writeError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    previewingTorrent.value = false
+  }
+}
+
+async function loadTxtLinks(localPath: string) {
+  const gate = liveAccessError()
+  if (gate) {
+    writeError.value = gate
+    return
+  }
+  writeError.value = null
+  try {
+    const content = await readLocalTextFile(localPath)
+    urlInput.value = content.trim()
+    txtSourceName.value = fileStem(localPath)
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    writeError.value = normalized
+    await handleAuthError(normalized)
+  }
+}
+
+async function pickTxtLinks() {
+  const path = await pickOfflineLinkFile()
+  if (!path) return
+  addMode.value = 'urls'
+  await loadTxtLinks(path)
+}
+
+async function openFolderPicker() {
+  folderPickerOpen.value = true
+  folderPickerId.value = wpPathId.value.trim() || '0'
+  folderPickerPath.value = [{ id: '0', name: '根目录' }]
+  await loadFolderPicker(folderPickerId.value)
+}
+
+async function loadFolderPicker(folderId: string) {
+  const gate = liveAccessError()
+  if (gate) {
+    folderPickerError.value = gate
+    return
+  }
+  folderPickerLoading.value = true
+  folderPickerError.value = null
+  try {
+    const page = await listFiles({
+      folderId,
+      offset: 0,
+      limit: 200,
+      order: 'file_name',
+      ascending: true,
+      filter: 'all'
+    })
+    folderPickerId.value = folderId
+    folderPickerPath.value =
+      page.path.length > 0
+        ? page.path
+        : [{ id: folderId, name: folderId === '0' ? '根目录' : folderId }]
+    folderPickerDirs.value = page.files.filter((file) => file.isDirectory)
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    folderPickerError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    folderPickerLoading.value = false
+  }
+}
+
+function enterFolderPickerDir(file: CloudFile) {
+  void loadFolderPicker(file.id)
+}
+
+function goFolderPickerPath(item: CloudPath) {
+  void loadFolderPicker(item.id)
+}
+
+function confirmFolderPicker() {
+  wpPathId.value = folderPickerId.value
+  folderPickerOpen.value = false
+}
+
+async function resolveSaveFolderId(): Promise<string | null> {
+  let target = wpPathId.value.trim() || '0'
+  if (txtCreateFolder.value && txtSourceName.value) {
+    const name = txtSourceName.value.slice(0, 255)
+    try {
+      const created = await createFolder(target, name)
+      target = created.id
+      wpPathId.value = created.id
+      txtCreateFolder.value = false
+    } catch (error) {
+      const normalized = toDesktopError(error)
+      writeError.value = normalized
+      await handleAuthError(normalized)
+      return null
+    }
+  }
+  return target
+}
+
 function requestDeleteSelected(deleteSourceFile: boolean) {
   if (selectedTasks.value.length === 0) return
   const targets = selectedTasks.value.slice()
@@ -430,6 +642,7 @@ function requestDeleteSelected(deleteSourceFile: boolean) {
           await deleteOfflineTask(task.infoHash, deleteSourceFile)
         }
         await loadTasks(1)
+        bumpOfflineActiveCount()
       } finally {
         writing.value = false
       }
@@ -464,6 +677,7 @@ function requestClear(flag: OfflineClearFlag) {
       try {
         await clearOfflineTasks(flag)
         await loadTasks(1)
+        bumpOfflineActiveCount()
       } finally {
         writing.value = false
       }
@@ -609,6 +823,22 @@ function requestClear(flag: OfflineClearFlag) {
         @click="requestClear('all')"
       >
         清空全部…
+      </button>
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || loggedOut"
+        @click="requestClear('doneWithFile')"
+      >
+        清空已完成（含源文件）…
+      </button>
+      <button
+        type="button"
+        class="files-action"
+        :disabled="writing || loggedOut"
+        @click="requestClear('allWithFile')"
+      >
+        清空全部（含源文件）…
       </button>
     </section>
 
@@ -772,49 +1002,150 @@ function requestClear(flag: OfflineClearFlag) {
       :close-on-esc="!writing && !previewingTorrent"
       @after-leave="onAddModalClosed"
     >
-      <section class="cloud-add-modal" role="dialog" aria-modal="true" aria-label="创建云下载任务">
+      <section
+        class="cloud-add-modal"
+        :class="{ 'is-compact': compactMode, 'is-drop-active': dropActive }"
+        role="dialog"
+        aria-modal="true"
+        aria-label="创建云下载任务"
+      >
         <header class="cloud-add-head">
           <h2>创建云下载任务</h2>
-          <button
-            type="button"
-            class="cloud-add-close"
-            :disabled="writing || previewingTorrent"
-            title="关闭"
-            aria-label="关闭"
-            @click="closeAddModal"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m6 6 12 12M18 6 6 18"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
-          </button>
+          <div class="cloud-add-head-actions">
+            <button
+              type="button"
+              class="files-link-btn"
+              :disabled="writing || previewingTorrent"
+              @click="compactMode = !compactMode"
+            >
+              {{ compactMode ? '标准模式' : '精简模式' }}
+            </button>
+            <button
+              type="button"
+              class="cloud-add-close"
+              :disabled="writing || previewingTorrent"
+              title="关闭"
+              aria-label="关闭"
+              @click="closeAddModal"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="m6 6 12 12M18 6 6 18"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </div>
         </header>
 
         <div class="cloud-add-body">
-          <label class="cloud-add-label">
+          <div class="cloud-add-drop" :class="{ 'is-active': dropActive }" aria-label="拖放区域">
+            <p>
+              {{
+                dropActive
+                  ? '松开以添加 .torrent 或链接 .txt'
+                  : '可将 .torrent 或包含链接的 .txt 拖放到此处'
+              }}
+            </p>
+            <div class="cloud-add-drop-actions">
+              <n-button
+                secondary
+                size="small"
+                :disabled="writing || previewingTorrent || loggedOut"
+                @click="pickTxtLinks"
+              >
+                选择 TXT…
+              </n-button>
+              <n-button
+                secondary
+                size="small"
+                :disabled="writing || previewingTorrent || loggedOut"
+                @click="
+                  addMode = 'bt'
+                  previewBtFromLocal()
+                "
+              >
+                选择种子…
+              </n-button>
+            </div>
+          </div>
+
+          <label v-if="!compactMode || addMode === 'urls'" class="cloud-add-label">
             <span>下载链接</span>
             <n-input
               v-model:value="urlInput"
               type="textarea"
-              :rows="7"
+              :rows="compactMode ? 4 : 7"
               :disabled="writing || loggedOut"
               placeholder="支持 HTTP、HTTPS、FTP、磁力链接和电驴链接格式，通过换行可一次性添加多条链接！"
             />
           </label>
 
           <div class="cloud-add-folder">
-            <span>保存到文件夹 ID</span>
-            <n-input
-              v-model:value="wpPathId"
-              inputmode="numeric"
-              :disabled="writing || loggedOut"
-              placeholder="0"
-            />
+            <span>保存到文件夹</span>
+            <div class="cloud-add-folder-row">
+              <n-input
+                v-model:value="wpPathId"
+                inputmode="numeric"
+                :disabled="writing || loggedOut"
+                placeholder="0"
+              />
+              <n-button secondary :disabled="writing || loggedOut" @click="openFolderPicker">
+                选择…
+              </n-button>
+            </div>
           </div>
+
+          <label v-if="txtSourceName" class="cloud-add-txt-opt">
+            <n-checkbox v-model:checked="txtCreateFolder" :disabled="writing || loggedOut">
+              用 TXT「{{ txtSourceName }}」在保存目录下新建文件夹
+            </n-checkbox>
+          </label>
+
+          <section v-if="folderPickerOpen" class="cloud-folder-picker" aria-label="选择保存目录">
+            <header class="cloud-folder-picker__head">
+              <strong>选择保存目录</strong>
+              <button type="button" class="files-link-btn" @click="folderPickerOpen = false">
+                收起
+              </button>
+            </header>
+            <nav class="cloud-folder-picker__crumbs" aria-label="目录路径">
+              <button
+                v-for="(item, index) in folderPickerPath"
+                :key="`${item.id}-${index}`"
+                type="button"
+                class="files-link-btn"
+                :disabled="folderPickerLoading"
+                @click="goFolderPickerPath(item)"
+              >
+                {{ item.name || item.id }}
+              </button>
+            </nav>
+            <p v-if="folderPickerError" class="error-banner">{{ folderPickerError.message }}</p>
+            <n-spin :show="folderPickerLoading">
+              <ul v-if="folderPickerDirs.length" class="cloud-folder-picker__list">
+                <li v-for="dir in folderPickerDirs" :key="dir.id">
+                  <button
+                    type="button"
+                    class="cloud-folder-picker__item"
+                    :disabled="folderPickerLoading"
+                    @click="enterFolderPickerDir(dir)"
+                  >
+                    {{ dir.name }}
+                  </button>
+                </li>
+              </ul>
+              <p v-else-if="!folderPickerLoading" class="muted">此目录下没有子文件夹</p>
+            </n-spin>
+            <footer class="cloud-folder-picker__foot">
+              <span class="muted">当前：{{ folderPickerId }}</span>
+              <n-button type="primary" size="small" @click="confirmFolderPicker">
+                使用此目录
+              </n-button>
+            </footer>
+          </section>
 
           <div class="cloud-add-bt-toggle">
             <button

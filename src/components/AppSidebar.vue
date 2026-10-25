@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, h, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useOfflineActiveCount } from '../composables/useOfflineActiveCount'
 import { useSession } from '../composables/useSession'
 import { useAppTheme } from '../ui/naive'
 
 const route = useRoute()
 const router = useRouter()
 const { authenticated, configured, phaseTag, signOut, bootstrap } = useSession()
+const { activeCount: offlineActiveCount } = useOfflineActiveCount()
 const { appearance, setAppearance } = useAppTheme()
 
 interface RailItem {
@@ -143,7 +145,17 @@ function onSelect(key: string) {
         :class="{ 'is-active': activeKey === item.key }"
         @click="onSelect(item.key)"
       >
-        <component :is="activeKey === item.key && item.activeIcon ? item.activeIcon : item.icon" />
+        <span class="rail-icon-wrap">
+          <component
+            :is="activeKey === item.key && item.activeIcon ? item.activeIcon : item.icon"
+          />
+          <span
+            v-if="item.key === 'cloud' && offlineActiveCount > 0"
+            class="rail-badge"
+            :title="`进行中 ${offlineActiveCount} 个`"
+            >{{ offlineActiveCount > 99 ? '99+' : offlineActiveCount }}</span
+          >
+        </span>
         <span>{{ item.label }}</span>
       </button>
     </div>

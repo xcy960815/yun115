@@ -10,6 +10,7 @@ import {
   NSpin
 } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   copyFiles,
@@ -73,6 +74,7 @@ type PendingTransfer = {
   names: Map<string, string>
 }
 
+const route = useRoute()
 const { authenticated, liveAccessError, handleAuthError } = useSession()
 const { downloadStartError, savingPath, mergeDownloadView } = useDownloads()
 const { uploadStartError, mergeUploadView } = useUploads()
@@ -165,7 +167,23 @@ const bottomSummary = computed(() => {
   return rangeLabel.value
 })
 
+function applyFolderQuery() {
+  const raw = route.query.folderId
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string' || !value.trim()) return false
+  const next = value.trim()
+  if (!/^\d+$/.test(next)) return false
+  if (folderId.value !== next) folderId.value = next
+  if (searchActive.value) {
+    searchInput.value = ''
+    searchKeyword.value = ''
+    searchActive.value = false
+  }
+  return true
+}
+
 onMounted(() => {
+  applyFolderQuery()
   if (authenticated.value) void loadFiles(0)
   void setupDragDropUpload()
 })
@@ -177,8 +195,18 @@ onUnmounted(() => {
 })
 
 watch(authenticated, (value) => {
-  if (value) void loadFiles(0)
+  if (value) {
+    applyFolderQuery()
+    void loadFiles(0)
+  }
 })
+watch(
+  () => route.query.folderId,
+  () => {
+    if (!applyFolderQuery()) return
+    if (authenticated.value) void loadFiles(0)
+  }
+)
 
 function clearFileSelection() {
   selectedIds.value = new Set()

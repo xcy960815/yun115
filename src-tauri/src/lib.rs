@@ -59,6 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_directory = app.path().app_data_dir()?;
             let core = AppCore::new(data_directory.clone())?;
@@ -141,6 +142,7 @@ pub fn run() {
             commands::add_offline_urls,
             commands::delete_offline_task,
             commands::clear_offline_tasks,
+            commands::read_local_text_file,
             commands::add_offline_bt,
             commands::preview_offline_bt,
             commands::preview_offline_torrent_local,
