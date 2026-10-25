@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin } from 'naive-ui'
+import {
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NInput,
+  NModal,
+  NSpin,
+  type DropdownDividerOption,
+  type DropdownOption
+} from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
@@ -69,6 +78,11 @@ const torrentWanted = ref<Set<number>>(new Set())
 const previewingTorrent = ref(false)
 
 const selectedHashes = ref<Set<string>>(new Set())
+
+const ctxMenuShow = ref(false)
+const ctxMenuX = ref(0)
+const ctxMenuY = ref(0)
+const ctxTarget = ref<OfflineTask | null>(null)
 
 const selectedTasks = computed(() =>
   tasks.value.filter((task) => selectedHashes.value.has(task.infoHash))
@@ -684,6 +698,123 @@ function requestClear(flag: OfflineClearFlag) {
     }
   })
 }
+
+function openCtxMenu(event: MouseEvent) {
+  ctxMenuX.value = event.clientX
+  ctxMenuY.value = event.clientY
+  ctxMenuShow.value = true
+}
+
+function onRowContextMenu(event: MouseEvent, task: OfflineTask) {
+  event.preventDefault()
+  event.stopPropagation()
+  if (!selectedHashes.value.has(task.infoHash)) {
+    selectedHashes.value = new Set([task.infoHash])
+  }
+  ctxTarget.value = task
+  openCtxMenu(event)
+}
+
+function onEmptyContextMenu(event: MouseEvent) {
+  event.preventDefault()
+  ctxTarget.value = null
+  openCtxMenu(event)
+}
+
+const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
+  const busy = writing.value || loading.value || loggedOut.value
+  const options: Array<DropdownOption | DropdownDividerOption> = []
+
+  if (ctxTarget.value && selectedTasks.value.length > 0) {
+    const count = selectedTasks.value.length
+    options.push({
+      label: count > 1 ? `删除所选（${count}）…` : '删除任务…',
+      key: 'delete',
+      disabled: busy
+    })
+    options.push({
+      label: count > 1 ? `删除所选并删源文件（${count}）…` : '删除任务与源文件…',
+      key: 'delete-with-file',
+      disabled: busy
+    })
+    options.push({ type: 'divider', key: 'd-clear' })
+  }
+
+  options.push({
+    label: '清空已完成…',
+    key: 'clear-done',
+    disabled: busy
+  })
+  options.push({
+    label: '清空失败…',
+    key: 'clear-failed',
+    disabled: busy
+  })
+  options.push({
+    label: '清空进行中…',
+    key: 'clear-in-progress',
+    disabled: busy
+  })
+  options.push({
+    label: '清空全部…',
+    key: 'clear-all',
+    disabled: busy
+  })
+  options.push({
+    label: '清空已完成（含源文件）…',
+    key: 'clear-done-with-file',
+    disabled: busy
+  })
+  options.push({
+    label: '清空全部（含源文件）…',
+    key: 'clear-all-with-file',
+    disabled: busy
+  })
+  options.push({ type: 'divider', key: 'd-refresh' })
+  options.push({ label: '刷新', key: 'refresh', disabled: loading.value || loggedOut.value })
+  return options
+})
+
+function onCtxMenuShowUpdate(show: boolean) {
+  ctxMenuShow.value = show
+}
+
+function onCtxMenuSelect(key: string | number) {
+  ctxMenuShow.value = false
+  const action = String(key)
+
+  switch (action) {
+    case 'delete':
+      requestDeleteSelected(false)
+      break
+    case 'delete-with-file':
+      requestDeleteSelected(true)
+      break
+    case 'clear-done':
+      requestClear('done')
+      break
+    case 'clear-failed':
+      requestClear('failed')
+      break
+    case 'clear-in-progress':
+      requestClear('inProgress')
+      break
+    case 'clear-all':
+      requestClear('all')
+      break
+    case 'clear-done-with-file':
+      requestClear('doneWithFile')
+      break
+    case 'clear-all-with-file':
+      requestClear('allWithFile')
+      break
+    case 'refresh':
+      void refreshAll()
+      break
+    default:
+      break
+  }
+}
 </script>
 
 <template>
@@ -851,7 +982,7 @@ function requestClear(flag: OfflineClearFlag) {
 
     <section class="files-table-wrap">
       <n-spin :show="loading">
-        <div v-if="tasks.length" class="files-table-scroll">
+        <div v-if="tasks.length" class="files-table-scroll" @contextmenu="onEmptyContextMenu">
           <table class="files-table">
             <thead>
               <tr>
@@ -868,6 +999,7 @@ function requestClear(flag: OfflineClearFlag) {
                 v-for="task in tasks"
                 :key="task.infoHash"
                 :class="{ 'is-selected': rowChecked(task) }"
+                @contextmenu="onRowContextMenu($event, task)"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -902,7 +1034,7 @@ function requestClear(flag: OfflineClearFlag) {
           </table>
         </div>
         <div v-else-if="loading" class="spin-placeholder" />
-        <div v-else class="files-empty">
+        <div v-else class="files-empty" @contextmenu="onEmptyContextMenu">
           <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
             <path
               d="M28 70a15 15 0 0 1-1.6-29.9 22 22 0 0 1 42.7-5.6A13.5 13.5 0 0 1 68.5 61"
@@ -1293,5 +1425,16 @@ function requestClear(flag: OfflineClearFlag) {
         </footer>
       </section>
     </n-modal>
+
+    <n-dropdown
+      placement="bottom-start"
+      trigger="manual"
+      :x="ctxMenuX"
+      :y="ctxMenuY"
+      :show="ctxMenuShow"
+      :options="ctxMenuOptions"
+      @select="onCtxMenuSelect"
+      @update:show="onCtxMenuShowUpdate"
+    />
   </main>
 </template>

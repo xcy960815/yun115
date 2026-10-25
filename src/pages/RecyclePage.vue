@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NEmpty, NSelect, NSpin } from 'naive-ui'
+import {
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NEmpty,
+  NSelect,
+  NSpin,
+  type DropdownDividerOption,
+  type DropdownOption
+} from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -47,6 +56,11 @@ let recycleRequest = 0
 const writing = ref(false)
 const writeError = ref<DesktopError | null>(null)
 const mutationNotice = ref<MutationNotice | null>(null)
+
+const ctxMenuShow = ref(false)
+const ctxMenuX = ref(0)
+const ctxMenuY = ref(0)
+const ctxTarget = ref<RecycleItem | null>(null)
 
 const recyclePageSizeOptions = [
   { label: '20', value: 20 },
@@ -287,6 +301,94 @@ function requestEmptyRecycle() {
     }
   })
 }
+
+function openCtxMenu(event: MouseEvent) {
+  ctxMenuX.value = event.clientX
+  ctxMenuY.value = event.clientY
+  ctxMenuShow.value = true
+}
+
+function onRowContextMenu(event: MouseEvent, item: RecycleItem) {
+  event.preventDefault()
+  event.stopPropagation()
+  if (!recycleSelectedIds.value.has(item.id)) {
+    recycleSelectedIds.value = new Set([item.id])
+  }
+  ctxTarget.value = item
+  openCtxMenu(event)
+}
+
+function onEmptyContextMenu(event: MouseEvent) {
+  event.preventDefault()
+  ctxTarget.value = null
+  openCtxMenu(event)
+}
+
+const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
+  const busy = writing.value || recycleLoading.value
+  const items = recycleSelectedItems.value
+  const single = items.length === 1 ? items[0] : null
+
+  if (!ctxTarget.value) {
+    return [{ label: '刷新', key: 'refresh', disabled: busy }]
+  }
+
+  const options: Array<DropdownOption | DropdownDividerOption> = []
+  if (items.length > 0) {
+    options.push({
+      label: items.length > 1 ? `还原所选（${items.length}）…` : '还原…',
+      key: 'restore',
+      disabled: busy
+    })
+    options.push({
+      label: items.length > 1 ? `永久删除所选（${items.length}）…` : '永久删除…',
+      key: 'purge',
+      disabled: busy
+    })
+  }
+
+  if (single?.parentId) {
+    options.push({ type: 'divider', key: 'd-parent' })
+    options.push({
+      label: '打开原位置',
+      key: 'open-parent',
+      disabled: busy
+    })
+  }
+
+  options.push({ type: 'divider', key: 'd-refresh' })
+  options.push({ label: '刷新', key: 'refresh', disabled: busy })
+  return options
+})
+
+function onCtxMenuShowUpdate(show: boolean) {
+  ctxMenuShow.value = show
+}
+
+function onCtxMenuSelect(key: string | number) {
+  ctxMenuShow.value = false
+  const action = String(key)
+  const single = recycleSelectedItems.value.length === 1 ? recycleSelectedItems.value[0] : null
+
+  switch (action) {
+    case 'restore':
+      requestRestoreSelected()
+      break
+    case 'purge':
+      requestPurgeSelected()
+      break
+    case 'open-parent': {
+      const item = single ?? ctxTarget.value
+      if (item) jumpToParent(item)
+      break
+    }
+    case 'refresh':
+      void loadRecycle(0)
+      break
+    default:
+      break
+  }
+}
 </script>
 
 <template>
@@ -376,7 +478,11 @@ function requestEmptyRecycle() {
 
     <section class="files-table-wrap">
       <n-spin :show="recycleLoading">
-        <div v-if="recycleItems.length" class="files-table-scroll">
+        <div
+          v-if="recycleItems.length"
+          class="files-table-scroll"
+          @contextmenu="onEmptyContextMenu"
+        >
           <table class="files-table">
             <thead>
               <tr>
@@ -390,7 +496,12 @@ function requestEmptyRecycle() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in recycleItems" :key="item.id">
+              <tr
+                v-for="item in recycleItems"
+                :key="item.id"
+                :class="{ 'is-selected': rowChecked(item) }"
+                @contextmenu="onRowContextMenu($event, item)"
+              >
                 <td @click.stop>
                   <n-checkbox
                     size="small"
@@ -465,7 +576,7 @@ function requestEmptyRecycle() {
           </table>
         </div>
         <div v-else-if="recycleLoading" class="spin-placeholder" />
-        <n-empty v-else class="panel-empty">
+        <n-empty v-else class="panel-empty" @contextmenu="onEmptyContextMenu">
           <template #default>
             <strong>{{ !authenticated ? '未登录' : '回收站为空' }}</strong>
             <p class="muted empty-desc">
@@ -566,5 +677,16 @@ function requestEmptyRecycle() {
         </li>
       </ul>
     </section>
+
+    <n-dropdown
+      placement="bottom-start"
+      trigger="manual"
+      :x="ctxMenuX"
+      :y="ctxMenuY"
+      :show="ctxMenuShow"
+      :options="ctxMenuOptions"
+      @select="onCtxMenuSelect"
+      @update:show="onCtxMenuShowUpdate"
+    />
   </main>
 </template>

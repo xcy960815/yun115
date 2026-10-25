@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NProgress } from 'naive-ui'
+import {
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NProgress,
+  type DropdownDividerOption,
+  type DropdownOption
+} from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import type { DownloadTaskView, UploadTaskView } from '../api/desktop'
 import { useDownloads } from '../composables/useDownloads'
@@ -38,6 +45,11 @@ const {
 const activeTab = ref<TransferTab>('downloads')
 const selectedDownloads = ref<Set<string>>(new Set())
 const selectedUploads = ref<Set<string>>(new Set())
+
+const ctxMenuShow = ref(false)
+const ctxMenuX = ref(0)
+const ctxMenuY = ref(0)
+const ctxTarget = ref<DownloadTaskView | UploadTaskView | null>(null)
 
 const currentTasks = computed<Array<DownloadTaskView | UploadTaskView>>(() =>
   activeTab.value === 'downloads' ? downloads.value : uploads.value
@@ -105,6 +117,113 @@ function invertSelection() {
 function clearSelection() {
   updateSelection(new Set())
 }
+
+function openCtxMenu(event: MouseEvent) {
+  ctxMenuX.value = event.clientX
+  ctxMenuY.value = event.clientY
+  ctxMenuShow.value = true
+}
+
+function onRowContextMenu(event: MouseEvent, task: DownloadTaskView | UploadTaskView) {
+  event.preventDefault()
+  event.stopPropagation()
+  if (!currentSelectedIds.value.has(task.id)) {
+    updateSelection(new Set([task.id]))
+  }
+  ctxTarget.value = task
+  openCtxMenu(event)
+}
+
+function onEmptyContextMenu(event: MouseEvent) {
+  event.preventDefault()
+  ctxTarget.value = null
+  openCtxMenu(event)
+}
+
+function isDownloadTask(task: DownloadTaskView | UploadTaskView): task is DownloadTaskView {
+  return 'destination' in task
+}
+
+const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
+  if (!ctxTarget.value) {
+    return [{ label: '刷新', key: 'refresh' }]
+  }
+
+  const task = ctxTarget.value
+  const options: Array<DropdownOption | DropdownDividerOption> = []
+
+  if (activeTab.value === 'downloads' && isDownloadTask(task)) {
+    if (task.status === 'queued' || task.status === 'downloading') {
+      options.push({ label: '暂停', key: 'pause' })
+    }
+    if (task.status === 'paused') {
+      options.push({ label: '继续', key: 'resume' })
+    }
+    if (task.status === 'queued' || task.status === 'downloading' || task.status === 'paused') {
+      options.push({ label: '取消', key: 'cancel' })
+    }
+    if (task.status === 'cancelled' || task.status === 'failed') {
+      options.push({ label: '重试', key: 'retry' })
+    }
+    if (task.status === 'completed') {
+      options.push({ label: '打开文件', key: 'open' })
+      options.push({ label: '所在文件夹', key: 'reveal' })
+    }
+  } else if (!isDownloadTask(task)) {
+    if (task.status === 'queued' || task.status === 'hashing' || task.status === 'uploading') {
+      options.push({ label: '取消', key: 'cancel' })
+    }
+    if (task.status === 'cancelled' || task.status === 'failed') {
+      options.push({ label: '重试', key: 'retry' })
+    }
+  }
+
+  if (options.length > 0) {
+    options.push({ type: 'divider', key: 'd-refresh' })
+  }
+  options.push({ label: '刷新', key: 'refresh' })
+  return options
+})
+
+function onCtxMenuShowUpdate(show: boolean) {
+  ctxMenuShow.value = show
+}
+
+function onCtxMenuSelect(key: string | number) {
+  ctxMenuShow.value = false
+  const action = String(key)
+  const task = ctxTarget.value
+
+  switch (action) {
+    case 'refresh':
+      refreshAll()
+      break
+    case 'pause':
+      if (task && isDownloadTask(task)) void pauseDownloadFlow(task)
+      break
+    case 'resume':
+      if (task && isDownloadTask(task)) void resumeDownloadFlow(task)
+      break
+    case 'cancel':
+      if (!task) break
+      if (isDownloadTask(task)) void cancelDownloadFlow(task)
+      else void cancelUploadFlow(task)
+      break
+    case 'retry':
+      if (!task) break
+      if (isDownloadTask(task)) void retryDownloadFlow(task)
+      else void retryUploadFlow(task)
+      break
+    case 'open':
+      if (task && isDownloadTask(task)) void openDownloadedFile(task)
+      break
+    case 'reveal':
+      if (task && isDownloadTask(task)) void revealDownloadedFile(task)
+      break
+    default:
+      break
+  }
+}
 </script>
 
 <template>
@@ -155,7 +274,7 @@ function clearSelection() {
         class="files-table-wrap transfer-table-panel"
         aria-label="下载任务"
       >
-        <div class="files-table-scroll">
+        <div class="files-table-scroll" @contextmenu="onEmptyContextMenu">
           <table class="files-table transfer-table">
             <thead>
               <tr>
@@ -172,6 +291,7 @@ function clearSelection() {
                 v-for="task in downloads"
                 :key="task.id"
                 :class="{ 'is-selected': rowChecked(task.id) }"
+                @contextmenu="onRowContextMenu($event, task)"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -284,7 +404,7 @@ function clearSelection() {
         </div>
       </section>
 
-      <div v-else class="files-empty transfer-empty">
+      <div v-else class="files-empty transfer-empty" @contextmenu="onEmptyContextMenu">
         <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
           <path
             d="M48 16v40m0 0 15-15M48 56 33 41"
@@ -315,7 +435,7 @@ function clearSelection() {
         class="files-table-wrap transfer-table-panel"
         aria-label="上传任务"
       >
-        <div class="files-table-scroll">
+        <div class="files-table-scroll" @contextmenu="onEmptyContextMenu">
           <table class="files-table transfer-table">
             <thead>
               <tr>
@@ -332,6 +452,7 @@ function clearSelection() {
                 v-for="task in uploads"
                 :key="task.id"
                 :class="{ 'is-selected': rowChecked(task.id) }"
+                @contextmenu="onRowContextMenu($event, task)"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -423,7 +544,7 @@ function clearSelection() {
         </div>
       </section>
 
-      <div v-else class="files-empty transfer-empty">
+      <div v-else class="files-empty transfer-empty" @contextmenu="onEmptyContextMenu">
         <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
           <path
             d="M48 56V16m0 0L33 31M48 16l15 15"
@@ -485,5 +606,16 @@ function clearSelection() {
         <span class="files-count">未完成: {{ unfinishedCount }} 个</span>
       </div>
     </footer>
+
+    <n-dropdown
+      placement="bottom-start"
+      trigger="manual"
+      :x="ctxMenuX"
+      :y="ctxMenuY"
+      :show="ctxMenuShow"
+      :options="ctxMenuOptions"
+      @select="onCtxMenuSelect"
+      @update:show="onCtxMenuShowUpdate"
+    />
   </main>
 </template>
