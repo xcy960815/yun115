@@ -370,7 +370,7 @@ function requestEmptyRecycle() {
                 <th style="width: 40px"></th>
                 <th>文件名</th>
                 <th class="files-cell-center" style="width: 110px">大小</th>
-                <th class="files-cell-center" style="width: 160px">原目录</th>
+                <th class="files-cell-center" style="width: 160px">原位置</th>
                 <th class="files-cell-center" style="width: 92px">类型</th>
                 <th class="files-cell-center" style="width: 150px">删除时间</th>
                 <th class="files-cell-center" style="width: 88px">状态</th>

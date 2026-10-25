@@ -1111,9 +1111,9 @@ function typeLabel(file: CloudFile) {
               <tr>
                 <th style="width: 40px"></th>
                 <th>文件名</th>
-                <th style="width: 110px; text-align: right">大小</th>
-                <th style="width: 92px">类型</th>
-                <th style="width: 150px">修改时间</th>
+                <th class="files-cell-center" style="width: 110px">大小</th>
+                <th class="files-cell-center" style="width: 92px">类型</th>
+                <th class="files-cell-center" style="width: 150px">修改时间</th>
                 <th style="width: 96px">操作</th>
               </tr>
             </thead>
@@ -1184,9 +1184,11 @@ function typeLabel(file: CloudFile) {
                     <span v-if="file.starred" class="files-star" title="已星标">★</span>
                   </span>
                 </td>
-                <td class="files-cell-num" style="text-align: right">{{ formatSize(file) }}</td>
-                <td class="files-cell-muted">{{ typeLabel(file) }}</td>
-                <td class="files-cell-muted files-cell-num">{{ formatDate(file.modifiedAt) }}</td>
+                <td class="files-cell-center files-cell-num">{{ formatSize(file) }}</td>
+                <td class="files-cell-center files-cell-muted">{{ typeLabel(file) }}</td>
+                <td class="files-cell-center files-cell-muted files-cell-num">
+                  {{ formatDate(file.modifiedAt) }}
+                </td>
                 <td>
                   <n-button
                     v-if="file.isVideo && !file.isDirectory"

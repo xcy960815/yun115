@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NDropdown, NInput, NSpin } from 'naive-ui'
+import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   addOfflineBt,
@@ -96,8 +96,34 @@ const addMenuOptions = [
   { label: '添加 BT 种子任务', key: 'add-bt' }
 ]
 
+const addModalOpen = ref(false)
+const addMode = ref<'urls' | 'bt'>('urls')
+
+function openAddModal(mode: 'urls' | 'bt') {
+  addMode.value = mode
+  addModalOpen.value = true
+  writeError.value = null
+  addOutcomes.value = null
+  btResult.value = null
+  torrentLocalOutcomes.value = null
+}
+
 function onAddMenuSelect(key: string | number) {
-  document.getElementById(String(key))?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  openAddModal(key === 'add-bt' ? 'bt' : 'urls')
+}
+
+function closeAddModal() {
+  if (writing.value || previewingTorrent.value) return
+  addModalOpen.value = false
+}
+
+/** 关闭弹层后清掉临时预览与结果；本地种子暂存由 clearTorrentPreview 释放。 */
+function onAddModalClosed() {
+  // 关闭动画期间可能已重新打开，避免清掉新弹层的状态。
+  if (addModalOpen.value) return
+  addOutcomes.value = null
+  writeError.value = null
+  void clearTorrentPreview()
 }
 
 onMounted(() => {
@@ -217,6 +243,9 @@ async function submitUrls() {
     if (succeeded > 0) {
       urlInput.value = ''
       await refreshAll()
+    }
+    if (result.outcomes.length > 0 && succeeded === result.outcomes.length) {
+      addModalOpen.value = false
     }
   } catch (error) {
     const normalized = toDesktopError(error)
@@ -357,6 +386,7 @@ async function confirmTorrentAdd() {
       torrentFileId.value = ''
       await clearTorrentPreview()
       await refreshAll()
+      addModalOpen.value = false
     } else {
       const outcome = await confirmOfflineTorrentLocal(source.sessionId, wanted)
       torrentLocalOutcomes.value = [outcome]
@@ -366,6 +396,7 @@ async function confirmTorrentAdd() {
       if (outcome.ok) {
         btResult.value = outcome.result
         await refreshAll()
+        addModalOpen.value = false
       } else if (outcome.error) {
         writeError.value = outcome.error
       }
@@ -465,8 +496,8 @@ function requestClear(flag: OfflineClearFlag) {
             />
           </svg>
         </button>
-        <n-dropdown trigger="click" :options="addMenuOptions" @select="onAddMenuSelect">
-          <n-button type="primary" :disabled="loggedOut">
+        <div class="cloud-add-split">
+          <n-button type="primary" :disabled="loggedOut" @click="openAddModal('urls')">
             <span class="primary-btn-content">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
@@ -486,7 +517,26 @@ function requestClear(flag: OfflineClearFlag) {
               云下载
             </span>
           </n-button>
-        </n-dropdown>
+          <n-dropdown trigger="click" :options="addMenuOptions" @select="onAddMenuSelect">
+            <button
+              type="button"
+              class="cloud-add-caret"
+              :disabled="loggedOut"
+              title="更多添加方式"
+              aria-label="更多添加方式"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="m7 10 5 5 5-5"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </n-dropdown>
+        </div>
       </div>
     </header>
 
@@ -562,136 +612,7 @@ function requestClear(flag: OfflineClearFlag) {
       </button>
     </section>
 
-    <section id="add-urls" class="inline-form-bar" aria-label="添加链接任务">
-      <label class="inline-form-bar__grow">
-        <span>下载链接（多条换行分隔）</span>
-        <n-input
-          v-model:value="urlInput"
-          type="textarea"
-          :rows="3"
-          :disabled="writing || loggedOut"
-          placeholder="每行一个链接，支持 HTTP(S) / FTP / 磁力链 / 电驴"
-        />
-      </label>
-      <label class="inline-form-bar__id">
-        <span>保存到文件夹 ID</span>
-        <n-input
-          v-model:value="wpPathId"
-          inputmode="numeric"
-          :disabled="writing || loggedOut"
-          placeholder="0"
-        />
-      </label>
-      <n-button
-        type="primary"
-        attr-type="submit"
-        :disabled="writing || loggedOut || !urlInput.trim()"
-        @click="submitUrls"
-      >
-        添加链接任务
-      </n-button>
-    </section>
-    <ul v-if="addOutcomes?.length" class="batch-failure-list" aria-label="链接添加结果">
-      <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
-        <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
-        <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
-      </li>
-    </ul>
-
-    <section id="add-bt" class="inline-form-bar" aria-label="添加 BT 种子任务">
-      <label class="inline-form-bar__grow">
-        <span>网盘种子文件 ID（或选择本地 .torrent，会先上传到保存目录）</span>
-        <n-input
-          v-model:value="torrentFileId"
-          inputmode="numeric"
-          :disabled="writing || previewingTorrent || loggedOut"
-          placeholder="云盘中 .torrent 的文件 ID"
-        />
-      </label>
-      <n-button
-        type="primary"
-        :disabled="writing || previewingTorrent || loggedOut || !torrentFileId.trim()"
-        @click="previewBtFromCloud"
-      >
-        {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
-      </n-button>
-      <n-button
-        secondary
-        :disabled="writing || previewingTorrent || loggedOut"
-        @click="previewBtFromLocal"
-      >
-        选择本地 .torrent…
-      </n-button>
-    </section>
-
-    <div v-if="torrentPreview" class="torrent-preview" aria-label="种子文件列表">
-      <header class="torrent-preview__head">
-        <div>
-          <strong>{{ torrentPreview.torrentName || '未命名种子' }}</strong>
-          <p class="muted">
-            共 {{ torrentPreview.fileCount }} 个文件 ·
-            {{ torrentPreview.fileSize > 0 ? formatBytes(torrentPreview.fileSize) : '—' }}
-            <template v-if="torrentPreviewSource?.kind === 'local'"> · 本地已暂存 </template>
-          </p>
-        </div>
-        <div class="form-actions">
-          <n-button secondary size="small" :disabled="writing" @click="clearTorrentPreview">
-            取消
-          </n-button>
-          <n-button
-            type="primary"
-            size="small"
-            :disabled="writing || torrentWantedCount === 0"
-            @click="confirmTorrentAdd"
-          >
-            {{ writing ? '正在添加…' : '添加所选（' + torrentWantedCount + '）' }}
-          </n-button>
-        </div>
-      </header>
-      <p class="hint">
-        已选 {{ torrentWantedCount }} 项
-        <template v-if="torrentWantedSize > 0"> · {{ formatBytes(torrentWantedSize) }} </template>
-      </p>
-      <div class="torrent-preview__toolbar">
-        <n-checkbox
-          class="torrent-preview__all"
-          :checked="torrentAllSelected"
-          :disabled="writing"
-          @update:checked="toggleTorrentSelectAll"
-        >
-          全选
-        </n-checkbox>
-      </div>
-      <ul class="torrent-file-list">
-        <li v-for="file in torrentPreview.files" :key="file.index">
-          <label>
-            <n-checkbox
-              :checked="torrentWanted.has(file.index)"
-              :disabled="writing"
-              @update:checked="() => toggleTorrentFile(file.index)"
-            />
-            <span class="torrent-file-list__name">{{
-              file.path || `文件 #${file.index + 1}`
-            }}</span>
-            <span class="muted numeric">{{ file.size > 0 ? formatBytes(file.size) : '—' }}</span>
-          </label>
-        </li>
-      </ul>
-    </div>
-
-    <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
-    <p v-if="btResult" class="hint">
-      已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }} 个文件）
-    </p>
-    <ul v-if="torrentLocalOutcomes?.length" class="batch-failure-list" aria-label="种子添加结果">
-      <li v-for="(outcome, index) in torrentLocalOutcomes" :key="`${outcome.path}-${index}`">
-        <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
-        <span class="muted">{{
-          outcome.result?.torrentName || outcome.path.split(/[/\\]/).pop() || outcome.path
-        }}</span>
-        <span v-if="outcome.error" class="muted"> — {{ outcome.error.message }}</span>
-      </li>
-    </ul>
+    <p v-if="writeError && !addModalOpen" class="error-banner">{{ writeError.message }}</p>
 
     <p v-if="listError" class="error-banner">
       {{ listError.message }}
@@ -708,7 +629,7 @@ function requestClear(flag: OfflineClearFlag) {
                 <th>文件名</th>
                 <th class="files-cell-center" style="width: 88px">状态</th>
                 <th class="files-cell-center" style="width: 72px">进度</th>
-                <th style="width: 104px; text-align: right">大小</th>
+                <th class="files-cell-center" style="width: 104px">大小</th>
                 <th class="files-cell-center" style="width: 140px">添加时间</th>
               </tr>
             </thead>
@@ -740,7 +661,7 @@ function requestClear(flag: OfflineClearFlag) {
                 <td class="files-cell-center files-cell-num">
                   {{ Math.floor(task.percentDone) }}%
                 </td>
-                <td class="files-cell-num" style="text-align: right">
+                <td class="files-cell-center files-cell-num">
                   {{ task.size > 0 ? formatBytes(task.size) : '—' }}
                 </td>
                 <td class="files-cell-center files-cell-muted files-cell-num">
@@ -844,5 +765,202 @@ function requestClear(flag: OfflineClearFlag) {
         </div>
       </footer>
     </section>
+
+    <n-modal
+      v-model:show="addModalOpen"
+      :mask-closable="!writing && !previewingTorrent"
+      :close-on-esc="!writing && !previewingTorrent"
+      @after-leave="onAddModalClosed"
+    >
+      <section class="cloud-add-modal" role="dialog" aria-modal="true" aria-label="创建云下载任务">
+        <header class="cloud-add-head">
+          <h2>创建云下载任务</h2>
+          <button
+            type="button"
+            class="cloud-add-close"
+            :disabled="writing || previewingTorrent"
+            title="关闭"
+            aria-label="关闭"
+            @click="closeAddModal"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m6 6 12 12M18 6 6 18"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+
+        <div class="cloud-add-body">
+          <label class="cloud-add-label">
+            <span>下载链接</span>
+            <n-input
+              v-model:value="urlInput"
+              type="textarea"
+              :rows="7"
+              :disabled="writing || loggedOut"
+              placeholder="支持 HTTP、HTTPS、FTP、磁力链接和电驴链接格式，通过换行可一次性添加多条链接！"
+            />
+          </label>
+
+          <div class="cloud-add-folder">
+            <span>保存到文件夹 ID</span>
+            <n-input
+              v-model:value="wpPathId"
+              inputmode="numeric"
+              :disabled="writing || loggedOut"
+              placeholder="0"
+            />
+          </div>
+
+          <div class="cloud-add-bt-toggle">
+            <button
+              type="button"
+              class="files-link-btn"
+              :disabled="writing || previewingTorrent"
+              @click="addMode = addMode === 'bt' ? 'urls' : 'bt'"
+            >
+              {{ addMode === 'bt' ? '收起 BT 种子' : '添加 BT 种子' }}
+            </button>
+            <span class="muted">本地 .torrent 会先上传到保存目录</span>
+          </div>
+
+          <template v-if="addMode === 'bt'">
+            <section class="cloud-add-bt" aria-label="添加 BT 种子任务">
+              <label class="cloud-add-label">
+                <span>网盘种子文件 ID</span>
+                <n-input
+                  v-model:value="torrentFileId"
+                  inputmode="numeric"
+                  :disabled="writing || previewingTorrent || loggedOut"
+                  placeholder="云盘中 .torrent 的文件 ID"
+                />
+              </label>
+              <div class="cloud-add-bt-actions">
+                <n-button
+                  type="primary"
+                  secondary
+                  :disabled="writing || previewingTorrent || loggedOut || !torrentFileId.trim()"
+                  @click="previewBtFromCloud"
+                >
+                  {{ previewingTorrent ? '正在解析…' : '解析云盘种子' }}
+                </n-button>
+                <n-button
+                  secondary
+                  :disabled="writing || previewingTorrent || loggedOut"
+                  @click="previewBtFromLocal"
+                >
+                  选择本地 .torrent…
+                </n-button>
+              </div>
+            </section>
+
+            <div v-if="torrentPreview" class="torrent-preview" aria-label="种子文件列表">
+              <header class="torrent-preview__head">
+                <div>
+                  <strong>{{ torrentPreview.torrentName || '未命名种子' }}</strong>
+                  <p class="muted">
+                    共 {{ torrentPreview.fileCount }} 个文件 ·
+                    {{ torrentPreview.fileSize > 0 ? formatBytes(torrentPreview.fileSize) : '—' }}
+                    <template v-if="torrentPreviewSource?.kind === 'local'">
+                      · 本地已暂存
+                    </template>
+                  </p>
+                </div>
+                <div class="form-actions">
+                  <n-button secondary size="small" :disabled="writing" @click="clearTorrentPreview">
+                    取消
+                  </n-button>
+                </div>
+              </header>
+              <p class="hint">
+                已选 {{ torrentWantedCount }} 项
+                <template v-if="torrentWantedSize > 0">
+                  · {{ formatBytes(torrentWantedSize) }}
+                </template>
+              </p>
+              <div class="torrent-preview__toolbar">
+                <n-checkbox
+                  class="torrent-preview__all"
+                  :checked="torrentAllSelected"
+                  :disabled="writing"
+                  @update:checked="toggleTorrentSelectAll"
+                >
+                  全选
+                </n-checkbox>
+              </div>
+              <ul class="torrent-file-list">
+                <li v-for="file in torrentPreview.files" :key="file.index">
+                  <label>
+                    <n-checkbox
+                      :checked="torrentWanted.has(file.index)"
+                      :disabled="writing"
+                      @update:checked="() => toggleTorrentFile(file.index)"
+                    />
+                    <span class="torrent-file-list__name">{{
+                      file.path || `文件 #${file.index + 1}`
+                    }}</span>
+                    <span class="muted numeric">{{
+                      file.size > 0 ? formatBytes(file.size) : '—'
+                    }}</span>
+                  </label>
+                </li>
+              </ul>
+            </div>
+          </template>
+
+          <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+          <ul v-if="addOutcomes?.length" class="batch-failure-list" aria-label="链接添加结果">
+            <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
+              <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+              <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
+            </li>
+          </ul>
+          <p v-if="btResult" class="hint">
+            已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }}
+            个文件）
+          </p>
+          <ul
+            v-if="torrentLocalOutcomes?.length"
+            class="batch-failure-list"
+            aria-label="种子添加结果"
+          >
+            <li v-for="(outcome, index) in torrentLocalOutcomes" :key="`${outcome.path}-${index}`">
+              <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+              <span class="muted">{{
+                outcome.result?.torrentName || outcome.path.split(/[/\\]/).pop() || outcome.path
+              }}</span>
+              <span v-if="outcome.error" class="muted"> — {{ outcome.error.message }}</span>
+            </li>
+          </ul>
+        </div>
+
+        <footer class="cloud-add-foot">
+          <span v-if="quotaLabel" class="files-count">{{ quotaLabel }}</span>
+          <span v-else-if="quotaError" class="files-count">配额：{{ quotaError.message }}</span>
+          <div class="cloud-add-actions">
+            <n-button
+              v-if="addMode === 'urls'"
+              type="primary"
+              :disabled="writing || loggedOut || !urlInput.trim()"
+              @click="submitUrls"
+            >
+              {{ writing ? '正在创建…' : '立即创建' }}
+            </n-button>
+            <n-button
+              v-else
+              type="primary"
+              :disabled="writing || loggedOut || torrentWantedCount === 0"
+              @click="confirmTorrentAdd"
+            >
+              {{ writing ? '正在创建…' : '立即创建' }}
+            </n-button>
+          </div>
+        </footer>
+      </section>
+    </n-modal>
   </main>
 </template>

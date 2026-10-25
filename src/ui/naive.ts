@@ -60,10 +60,23 @@ export const themeOverrides: GlobalThemeOverrides = {
 
 export const darkThemeOverrides: GlobalThemeOverrides = {
   common: {
-    primaryColor: '#409cff',
-    primaryColorHover: '#6bb2ff',
-    primaryColorPressed: '#2f8bef',
-    primaryColorSuppl: '#409cff',
+    primaryColor: '#298fff',
+    primaryColorHover: '#4aa3ff',
+    primaryColorPressed: '#1f7fe6',
+    primaryColorSuppl: '#298fff',
+    bodyColor: '#202831',
+    cardColor: '#2b333c',
+    modalColor: '#2b333c',
+    popoverColor: '#2b333c',
+    tableColor: '#202831',
+    inputColor: '#272e37',
+    borderColor: '#323a42',
+    dividerColor: '#323a42',
+    hoverColor: '#2a323b',
+    textColorBase: '#ffffff',
+    textColor1: '#ffffff',
+    textColor2: '#cbcbcb',
+    textColor3: '#999999',
     borderRadius: '8px',
     borderRadiusSmall: '6px',
     fontFamily:
@@ -85,10 +98,10 @@ export const darkThemeOverrides: GlobalThemeOverrides = {
   DataTable: {
     borderRadius: '12px',
     thColor: 'transparent',
-    thTextColor: '#6d747f',
+    thTextColor: '#cbcbcb',
     tdColor: 'transparent',
-    tdColorHover: 'rgba(255, 255, 255, 0.06)',
-    borderColor: '#2e323b',
+    tdColorHover: '#2a323b',
+    borderColor: '#323a42',
     thFontWeight: '500',
     fontSizeSmall: '13px',
     fontSizeMedium: '13px'
