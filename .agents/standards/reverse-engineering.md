@@ -26,3 +26,29 @@
 4. PIL 对截图采样颜色与几何（注意 2x retina 坐标），再裁剪放大读取细节。
 
 注意事项：点击前必须确认目标窗口在最前且无遮挡——已发生过一次盲点击落入其他应用窗口（普通左键，无实际影响）；瞬时通知弹窗会遮挡内容，等其消失再截；不在参考应用执行添加任务等写操作，需要列表态而账号无数据时改用本项目开发样例并标注未对照。
+
+已验证的辅助脚本（Xcode CLT 的 `swift` 单文件即可运行）：
+
+```swift
+// winlist.swift：枚举目标窗口 id 与 bounds
+import CoreGraphics
+import Foundation
+let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
+  for w in list {
+    let owner = w["kCGWindowOwnerName"] as? String ?? "?"
+    guard owner.contains("115") else { continue }
+    print("\(owner) | id=\(w["kCGWindowNumber"] ?? -1) bounds=\(w["kCGWindowBounds"] ?? [:])")
+  }
+}
+```
+
+```swift
+// click.swift：在屏幕坐标发一次左键单击（先置前并确认无遮挡）
+import CoreGraphics
+let a = CommandLine.arguments
+let pt = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
+CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: pt, mouseButton: .left)!.post(tap: .cghidEventTap)
+usleep(60000)
+CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pt, mouseButton: .left)!.post(tap: .cghidEventTap)
+```
