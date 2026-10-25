@@ -146,10 +146,10 @@ fn parse_video_progress(value: &Value) -> Result<Option<u64>, CoreError> {
         Some(value) => json::u64(value)?,
     };
     // watch_end 为真表示已看完，不再续播。
-    if let Some(watch_end) = object.get("watch_end") {
-        if json::flag(Some(watch_end))? {
-            return Ok(None);
-        }
+    if let Some(watch_end) = object.get("watch_end")
+        && json::flag(Some(watch_end))?
+    {
+        return Ok(None);
     }
     Ok(Some(time))
 }

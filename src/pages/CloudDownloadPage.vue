@@ -40,6 +40,7 @@ import {
   type TorrentPreview
 } from '../api/desktop'
 import { useConfirm } from '../composables/useConfirm'
+import { useContextMenu } from '../composables/useContextMenu'
 import { bumpOfflineActiveCount } from '../composables/useOfflineActiveCount'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
@@ -79,10 +80,16 @@ const previewingTorrent = ref(false)
 
 const selectedHashes = ref<Set<string>>(new Set())
 
-const ctxMenuShow = ref(false)
-const ctxMenuX = ref(0)
-const ctxMenuY = ref(0)
-const ctxTarget = ref<OfflineTask | null>(null)
+const {
+  ctxMenuShow,
+  ctxMenuX,
+  ctxMenuY,
+  ctxTarget,
+  closeCtxMenu,
+  onCtxMenuShowUpdate,
+  onEmptyContextMenu,
+  onRowContextMenu: openRowCtxMenu
+} = useContextMenu<OfflineTask>()
 
 const selectedTasks = computed(() =>
   tasks.value.filter((task) => selectedHashes.value.has(task.infoHash))
@@ -699,26 +706,13 @@ function requestClear(flag: OfflineClearFlag) {
   })
 }
 
-function openCtxMenu(event: MouseEvent) {
-  ctxMenuX.value = event.clientX
-  ctxMenuY.value = event.clientY
-  ctxMenuShow.value = true
-}
-
 function onRowContextMenu(event: MouseEvent, task: OfflineTask) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (!selectedHashes.value.has(task.infoHash)) {
-    selectedHashes.value = new Set([task.infoHash])
-  }
-  ctxTarget.value = task
-  openCtxMenu(event)
-}
-
-function onEmptyContextMenu(event: MouseEvent) {
-  event.preventDefault()
-  ctxTarget.value = null
-  openCtxMenu(event)
+  openRowCtxMenu(event, task, {
+    isSelected: (entry) => selectedHashes.value.has(entry.infoHash),
+    selectOnly: (entry) => {
+      selectedHashes.value = new Set([entry.infoHash])
+    }
+  })
 }
 
 const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
@@ -775,12 +769,8 @@ const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption
   return options
 })
 
-function onCtxMenuShowUpdate(show: boolean) {
-  ctxMenuShow.value = show
-}
-
 function onCtxMenuSelect(key: string | number) {
-  ctxMenuShow.value = false
+  closeCtxMenu()
   const action = String(key)
 
   switch (action) {

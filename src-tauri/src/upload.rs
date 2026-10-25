@@ -322,7 +322,7 @@ impl UploadTask {
 
     /// 同一本地文件落到同一云端目录视为冲突，避免并发重复上传。
     fn conflicts_with(&self, local_path: &str, folder_id: &str) -> bool {
-        self.local_path == PathBuf::from(local_path) && self.target_folder_id == folder_id
+        self.local_path.as_os_str() == local_path && self.target_folder_id == folder_id
     }
 }
 
@@ -1843,10 +1843,10 @@ fn parse_list_parts_xml(xml: &str) -> Vec<UploadPart> {
             extract_xml_tag(block, "PartNumber").and_then(|text| text.trim().parse::<i32>().ok());
         let etag =
             extract_xml_tag(block, "ETag").map(|text| text.trim().trim_matches('"').to_owned());
-        if let (Some(number), Some(etag)) = (number, etag) {
-            if !etag.is_empty() {
-                parts.push(UploadPart { number, etag });
-            }
+        if let (Some(number), Some(etag)) = (number, etag)
+            && !etag.is_empty()
+        {
+            parts.push(UploadPart { number, etag });
         }
         rest = &rest[start + end + "</Part>".len()..];
     }
@@ -1968,6 +1968,7 @@ async fn oss_put_object(
 }
 
 /// 按分片号逐片上传（seek 到分片偏移），每片完成后更新任务续传态并调度落盘。
+#[allow(clippy::too_many_arguments)]
 async fn upload_selected_parts(
     inner: &ManagerInner,
     token: &OssToken,
@@ -2643,9 +2644,7 @@ mod tests {
         std::fs::create_dir_all(&tasks_dir).unwrap();
         std::fs::write(
             tasks_dir.join(TASKS_FILE),
-            format!(
-                r#"{{"version":1,"tasks":[{{"id":"done1","fileName":"a.txt","relativePath":"","localPath":"/tmp/a.txt","targetFolderId":"0","bytesTotal":10,"status":"completed","errorCode":null,"createdAt":100}}]}}"#
-            ),
+            r#"{"version":1,"tasks":[{"id":"done1","fileName":"a.txt","relativePath":"","localPath":"/tmp/a.txt","targetFolderId":"0","bytesTotal":10,"status":"completed","errorCode":null,"createdAt":100}]}"#,
         )
         .unwrap();
         let manager = sample_upload_manager(data_dir.clone());

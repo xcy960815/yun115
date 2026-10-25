@@ -44,10 +44,12 @@ import {
   type FileOrder
 } from '../api/desktop'
 import { useConfirm } from '../composables/useConfirm'
+import { useContextMenu } from '../composables/useContextMenu'
 import { useDownloads } from '../composables/useDownloads'
 import { useUploads } from '../composables/useUploads'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
+import { isEditableKeyboardTarget } from '../utils/keyboard'
 import VideoPlayerModal from '../components/VideoPlayerModal.vue'
 
 interface BatchFailure {
@@ -148,10 +150,16 @@ const mutationNotice = ref<MutationNotice | null>(null)
 const pendingTransfer = ref<PendingTransfer | null>(null)
 const renameDraft = ref('')
 
-const ctxMenuShow = ref(false)
-const ctxMenuX = ref(0)
-const ctxMenuY = ref(0)
-const ctxTarget = ref<CloudFile | null>(null)
+const {
+  ctxMenuShow,
+  ctxMenuX,
+  ctxMenuY,
+  ctxTarget,
+  closeCtxMenu,
+  onCtxMenuShowUpdate,
+  onEmptyContextMenu,
+  onRowContextMenu: openRowCtxMenu
+} = useContextMenu<CloudFile>()
 
 const selectedItems = computed(() => files.value.filter((file) => selectedIds.value.has(file.id)))
 const downloadableSelected = computed(() => selectedItems.value.filter((file) => !file.isDirectory))
@@ -188,14 +196,6 @@ function applyFolderQuery() {
     searchActive.value = false
   }
   return true
-}
-
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (target.isContentEditable) return true
-  return target.closest('input, textarea, select, [contenteditable="true"]') !== null
 }
 
 function onFilesPageKeydown(event: KeyboardEvent) {
@@ -862,26 +862,13 @@ const detailOpen = computed({
   }
 })
 
-function openCtxMenu(event: MouseEvent) {
-  ctxMenuX.value = event.clientX
-  ctxMenuY.value = event.clientY
-  ctxMenuShow.value = true
-}
-
 function onRowContextMenu(event: MouseEvent, file: CloudFile) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (!selectedIds.value.has(file.id)) {
-    selectedIds.value = new Set([file.id])
-  }
-  ctxTarget.value = file
-  openCtxMenu(event)
-}
-
-function onEmptyContextMenu(event: MouseEvent) {
-  event.preventDefault()
-  ctxTarget.value = null
-  openCtxMenu(event)
+  openRowCtxMenu(event, file, {
+    isSelected: (item) => selectedIds.value.has(item.id),
+    selectOnly: (item) => {
+      selectedIds.value = new Set([item.id])
+    }
+  })
 }
 
 function gateLiveOp(): boolean {
@@ -982,12 +969,8 @@ const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption
   return options
 })
 
-function onCtxMenuShowUpdate(show: boolean) {
-  ctxMenuShow.value = show
-}
-
 function onCtxMenuSelect(key: string | number) {
-  ctxMenuShow.value = false
+  closeCtxMenu()
   const action = String(key)
   const single = selectedItems.value.length === 1 ? selectedItems.value[0] : null
 

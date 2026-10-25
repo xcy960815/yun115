@@ -73,36 +73,27 @@ const checkingUpdate = ref(false)
 const updateCheckNote = ref<string | null>(null)
 const appVersionLabel = computed(() => bootstrap.value?.appVersion ?? '—')
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'string') return error
+  if (error && typeof error === 'object' && 'message' in error) {
+    return String((error as { message: unknown }).message)
+  }
+  return ''
+}
+
 function updaterUnavailableMessage(error: unknown): string {
-  const raw =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'string'
-        ? error
-        : error && typeof error === 'object' && 'message' in error
-          ? String((error as { message: unknown }).message)
-          : ''
+  const raw = readErrorMessage(error).trim()
   const lower = raw.toLowerCase()
-  if (
-    !raw.trim() ||
-    lower.includes('endpoint') ||
-    lower.includes('pubkey') ||
-    lower.includes('public key') ||
-    lower.includes('publickey') ||
-    lower.includes('updater is disabled') ||
-    lower.includes('no updater') ||
-    lower.includes('empty') ||
-    lower.includes('not configured') ||
-    lower.includes('__tauri') ||
-    lower.includes('ipc') ||
-    lower.includes('plugin not') ||
-    lower.includes('not allowed') ||
-    lower.includes('command not found') ||
-    lower.includes('webview')
-  ) {
+  const looksUnconfigured =
+    !raw ||
+    /endpoint|pubkey|public ?key|updater is disabled|no updater|empty|not configured|__tauri|\bipc\b|plugin not|not allowed|command not found|webview/.test(
+      lower
+    )
+  if (looksUnconfigured) {
     return '尚未配置更新端点或签名公钥，暂时无法检查更新。发布前需填写 endpoints 并配置可用公钥，详见 README。'
   }
-  return raw.trim()
+  return raw
 }
 
 async function checkForUpdates() {

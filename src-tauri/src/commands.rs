@@ -300,18 +300,18 @@ pub async fn video_open(
 #[tauri::command]
 pub async fn video_save_progress(
     core: State<'_, AppCore>,
-    fileId: String,
-    positionSeconds: u64,
-    watchEnd: bool,
+    file_id: String,
+    position_seconds: u64,
+    watch_end: bool,
 ) -> Result<(), CommandError> {
     Ok(core
-        .video_save_progress(&fileId, positionSeconds, watchEnd)
+        .video_save_progress(&file_id, position_seconds, watch_end)
         .await?)
 }
 
 #[tauri::command]
-pub async fn video_close(core: State<'_, AppCore>, sessionId: String) -> Result<(), CommandError> {
-    core.video_close(&sessionId).await;
+pub async fn video_close(core: State<'_, AppCore>, session_id: String) -> Result<(), CommandError> {
+    core.video_close(&session_id).await;
     Ok(())
 }
 

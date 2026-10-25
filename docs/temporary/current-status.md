@@ -1,6 +1,6 @@
 # 当前状态
 
-状态整理日期：2026-10-26（第十七轮：文件页键盘快捷键、设置页检查更新）。本文是接续任务的状态入口；长期边界见 [AGENTS.md](../../AGENTS.md)，逐轮证据见 [归档](../archive/README.md)。工作区可能有其他 AI 的进行中修改，接手前重新检查，不将本页当作实时任务锁。
+状态整理日期：2026-10-26（第十八轮：右键菜单辅助抽取与代码风格整理）。本文是接续任务的状态入口；长期边界见 [AGENTS.md](../../AGENTS.md)，逐轮证据见 [归档](../archive/README.md)。工作区可能有其他 AI 的进行中修改，接手前重新检查，不将本页当作实时任务锁。
 
 ## 当前方向与阻塞
 
@@ -56,6 +56,8 @@
 - 回收站/传输/云下载右键菜单：沿用文件页 `NDropdown` manual 模式；回收站还原/永久删除/打开原位置/刷新；传输页按任务状态暂停/继续/取消/重试/打开/所在文件夹（已是 `.files-table`，未改 NDataTable）；云下载删除/含源文件删除与各清空动作/刷新。
 - 文件页键盘：Delete/Backspace 删除选中（仍走确认）、⌘/Ctrl+R 或 F5 刷新、⌘/Ctrl+A 全选；输入框/可编辑区不拦截。
 - 设置页「检查更新」：调用 `tauri-plugin-updater` 的 `check()`；无端点/公钥或非 Tauri 环境时给出说明，不自动下载安装。
+- 右键菜单：四页共用 `useContextMenu`；文件页快捷键目标判断抽到 `utils/keyboard`。
+- 风格清理：`pnpm typecheck`/`pnpm lint`/`pnpm lint:rust`（clippy -D warnings）与 `pnpm test`（111 通过）通过；video 命令参数与其它 IPC 统一为 snake_case（前端仍传 camelCase）。
 
 待办 / 明确推迟：
 

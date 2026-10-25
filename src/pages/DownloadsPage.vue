@@ -9,6 +9,7 @@ import {
 } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import type { DownloadTaskView, UploadTaskView } from '../api/desktop'
+import { useContextMenu } from '../composables/useContextMenu'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
 import { useUploads } from '../composables/useUploads'
@@ -46,10 +47,16 @@ const activeTab = ref<TransferTab>('downloads')
 const selectedDownloads = ref<Set<string>>(new Set())
 const selectedUploads = ref<Set<string>>(new Set())
 
-const ctxMenuShow = ref(false)
-const ctxMenuX = ref(0)
-const ctxMenuY = ref(0)
-const ctxTarget = ref<DownloadTaskView | UploadTaskView | null>(null)
+const {
+  ctxMenuShow,
+  ctxMenuX,
+  ctxMenuY,
+  ctxTarget,
+  closeCtxMenu,
+  onCtxMenuShowUpdate,
+  onEmptyContextMenu,
+  onRowContextMenu: openRowCtxMenu
+} = useContextMenu<DownloadTaskView | UploadTaskView>()
 
 const currentTasks = computed<Array<DownloadTaskView | UploadTaskView>>(() =>
   activeTab.value === 'downloads' ? downloads.value : uploads.value
@@ -118,26 +125,11 @@ function clearSelection() {
   updateSelection(new Set())
 }
 
-function openCtxMenu(event: MouseEvent) {
-  ctxMenuX.value = event.clientX
-  ctxMenuY.value = event.clientY
-  ctxMenuShow.value = true
-}
-
 function onRowContextMenu(event: MouseEvent, task: DownloadTaskView | UploadTaskView) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (!currentSelectedIds.value.has(task.id)) {
-    updateSelection(new Set([task.id]))
-  }
-  ctxTarget.value = task
-  openCtxMenu(event)
-}
-
-function onEmptyContextMenu(event: MouseEvent) {
-  event.preventDefault()
-  ctxTarget.value = null
-  openCtxMenu(event)
+  openRowCtxMenu(event, task, {
+    isSelected: (entry) => currentSelectedIds.value.has(entry.id),
+    selectOnly: (entry) => updateSelection(new Set([entry.id]))
+  })
 }
 
 function isDownloadTask(task: DownloadTaskView | UploadTaskView): task is DownloadTaskView {
@@ -185,12 +177,8 @@ const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption
   return options
 })
 
-function onCtxMenuShowUpdate(show: boolean) {
-  ctxMenuShow.value = show
-}
-
 function onCtxMenuSelect(key: string | number) {
-  ctxMenuShow.value = false
+  closeCtxMenu()
   const action = String(key)
   const task = ctxTarget.value
 

@@ -28,3 +28,5 @@
 `src/utils/devPreview.ts` 仅在 `import.meta.env.DEV` 且无 Tauri 环境时注入 `window.__TAURI_INTERNALS__`（生产构建静态移除）。约定：列表/配额类只读命令返回合成样例；一切写命令显式 reject `PREVIEW_ONLY`；新页面对齐时在此补对应 `list_*` mock。注意 IPC 参数可能包裹在 `{ query }` / `{ request }` 内，以 `api/desktop.ts` 实际 invoke 形状为准。
 
 验证流程：`pnpm typecheck`、`pnpm build`，再在浏览器（1000×700 视口）打开 `pnpm tauri dev` 的 vite 端口对照截图；`__TAURI_INTERNALS__` 缺失时的报错属预期，不是页面 bug。
+
+- 列表页右键菜单共用 `src/composables/useContextMenu.ts`（坐标、`show`、空白处打开、行内保选区）；页面只保留选项与动作。

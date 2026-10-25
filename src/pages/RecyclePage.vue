@@ -23,6 +23,7 @@ import {
   type RecycleItem
 } from '../api/desktop'
 import { useConfirm } from '../composables/useConfirm'
+import { useContextMenu } from '../composables/useContextMenu'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
@@ -57,10 +58,16 @@ const writing = ref(false)
 const writeError = ref<DesktopError | null>(null)
 const mutationNotice = ref<MutationNotice | null>(null)
 
-const ctxMenuShow = ref(false)
-const ctxMenuX = ref(0)
-const ctxMenuY = ref(0)
-const ctxTarget = ref<RecycleItem | null>(null)
+const {
+  ctxMenuShow,
+  ctxMenuX,
+  ctxMenuY,
+  ctxTarget,
+  closeCtxMenu,
+  onCtxMenuShowUpdate,
+  onEmptyContextMenu,
+  onRowContextMenu: openRowCtxMenu
+} = useContextMenu<RecycleItem>()
 
 const recyclePageSizeOptions = [
   { label: '20', value: 20 },
@@ -302,26 +309,13 @@ function requestEmptyRecycle() {
   })
 }
 
-function openCtxMenu(event: MouseEvent) {
-  ctxMenuX.value = event.clientX
-  ctxMenuY.value = event.clientY
-  ctxMenuShow.value = true
-}
-
 function onRowContextMenu(event: MouseEvent, item: RecycleItem) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (!recycleSelectedIds.value.has(item.id)) {
-    recycleSelectedIds.value = new Set([item.id])
-  }
-  ctxTarget.value = item
-  openCtxMenu(event)
-}
-
-function onEmptyContextMenu(event: MouseEvent) {
-  event.preventDefault()
-  ctxTarget.value = null
-  openCtxMenu(event)
+  openRowCtxMenu(event, item, {
+    isSelected: (entry) => recycleSelectedIds.value.has(entry.id),
+    selectOnly: (entry) => {
+      recycleSelectedIds.value = new Set([entry.id])
+    }
+  })
 }
 
 const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
@@ -361,12 +355,8 @@ const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption
   return options
 })
 
-function onCtxMenuShowUpdate(show: boolean) {
-  ctxMenuShow.value = show
-}
-
 function onCtxMenuSelect(key: string | number) {
-  ctxMenuShow.value = false
+  closeCtxMenu()
   const action = String(key)
   const single = recycleSelectedItems.value.length === 1 ? recycleSelectedItems.value[0] : null
 
