@@ -16,7 +16,7 @@
 
 ## 参考应用界面观察实操（样式线已验证流程，2026-10-25）
 
-115-Desktop 1.5.6 是 PyInstaller 打包的 Qt 应用，不是 Electron/浏览器内核：REA 的 CDP、Electron、JavaScript 应用图等工作流不适用，视觉依据以运行截图与像素采样为准；REA/包内分析仅在需要确认资源、字符串或非 UI 行为时使用。
+115-Desktop 1.5.6 是 PyInstaller 打包的 Qt 应用，不是 Electron/浏览器内核：REA 的 CDP、Electron、JavaScript 应用图等工作流不适用，视觉依据以运行截图与像素采样为准；REA/包内分析仅在需要确认资源、字符串或非 UI 行为时使用。 依据：Contents/Frameworks 为 PyInstaller 结构（.cpython-311-darwin.so 与 apscheduler、aria2p、curl_cffi 等 Python 依赖），无 Electron Framework 与 ASAR；本轮四轮样式工作均未用到 REA 工具调用，该结论供后续行为取证时选择工具。
 
 已验证的观察流程（均为只读）：
 
