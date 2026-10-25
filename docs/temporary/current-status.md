@@ -52,6 +52,7 @@
 - 回收站「原位置」：解析开放平台 `cid` 为 `parentId`，可点击跳转主页对应目录（`?folderId=`）。
 - 云下载弹层：精简模式、`.torrent`/`.txt` 拖放与选择、目录选择器（`list_files`）、TXT 文件名建文件夹（`folder/add`）。
 - 自动更新：接入 `tauri-plugin-updater` + 配置占位；端点/签名未就绪，见 README。
+- 文件页右键菜单：`NDropdown` manual 触发；行内打开/下载/重命名/星标/移动/复制/删除，空白处刷新/上传/新建；多选右键保留选区，否则先单选再出菜单；预览态写操作走 `liveAccessError`。
 
 待办 / 明确推迟：
 

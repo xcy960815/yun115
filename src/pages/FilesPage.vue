@@ -4,10 +4,13 @@ import {
   NCheckbox,
   NDrawer,
   NDrawerContent,
+  NDropdown,
   NEmpty,
   NInput,
   NSelect,
-  NSpin
+  NSpin,
+  type DropdownDividerOption,
+  type DropdownOption
 } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -144,6 +147,11 @@ const writeError = ref<DesktopError | null>(null)
 const mutationNotice = ref<MutationNotice | null>(null)
 const pendingTransfer = ref<PendingTransfer | null>(null)
 const renameDraft = ref('')
+
+const ctxMenuShow = ref(false)
+const ctxMenuX = ref(0)
+const ctxMenuY = ref(0)
+const ctxTarget = ref<CloudFile | null>(null)
 
 const selectedItems = computed(() => files.value.filter((file) => selectedIds.value.has(file.id)))
 const downloadableSelected = computed(() => selectedItems.value.filter((file) => !file.isDirectory))
@@ -818,6 +826,205 @@ const detailOpen = computed({
   }
 })
 
+function openCtxMenu(event: MouseEvent) {
+  ctxMenuX.value = event.clientX
+  ctxMenuY.value = event.clientY
+  ctxMenuShow.value = true
+}
+
+function onRowContextMenu(event: MouseEvent, file: CloudFile) {
+  event.preventDefault()
+  event.stopPropagation()
+  if (!selectedIds.value.has(file.id)) {
+    selectedIds.value = new Set([file.id])
+  }
+  ctxTarget.value = file
+  openCtxMenu(event)
+}
+
+function onEmptyContextMenu(event: MouseEvent) {
+  event.preventDefault()
+  ctxTarget.value = null
+  openCtxMenu(event)
+}
+
+function gateLiveOp(): boolean {
+  const gate = liveAccessError()
+  if (gate) {
+    filesError.value = gate
+    return false
+  }
+  return true
+}
+
+const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
+  const liveBlocked = liveAccessError() !== null
+  const busy = writing.value || filesLoading.value
+  const items = selectedItems.value
+  const multi = items.length > 1
+  const single = items.length === 1 ? items[0] : null
+  const inSearch = searchActive.value
+
+  if (!ctxTarget.value) {
+    return [
+      { label: '刷新', key: 'refresh', disabled: busy },
+      { type: 'divider', key: 'd-empty' },
+      {
+        label: uploadRunning.value ? '加入上传…' : '上传文件',
+        key: 'upload',
+        disabled: busy || uploadRunning.value || liveBlocked || inSearch
+      },
+      {
+        label: '新建文件夹',
+        key: 'new-folder',
+        disabled: busy || liveBlocked || inSearch
+      }
+    ]
+  }
+
+  const options: Array<DropdownOption | DropdownDividerOption> = []
+
+  if (single?.isDirectory) {
+    options.push({ label: '打开文件夹', key: 'open', disabled: busy })
+  } else if (single && !single.isDirectory) {
+    options.push({ label: '查看详情', key: 'detail', disabled: busy })
+  }
+
+  if (single?.isDirectory) {
+    options.push({
+      label: planningFolderId.value === single.id ? '分析中…' : '递归下载',
+      key: 'download-folder',
+      disabled: busy || liveBlocked || planningFolderId.value !== null || batchRunning.value
+    })
+  } else if (single && !single.isDirectory) {
+    options.push({
+      label: savingPath.value ? '选择保存位置…' : '下载到…',
+      key: 'download',
+      disabled: busy || liveBlocked || savingPath.value
+    })
+  } else if (multi && downloadableSelected.value.length > 0) {
+    options.push({
+      label: batchRunning.value ? '正在加入…' : '下载所选…',
+      key: 'download-selected',
+      disabled: busy || liveBlocked || batchRunning.value || planningFolderId.value !== null
+    })
+  }
+
+  if (single) {
+    options.push({ type: 'divider', key: 'd-single' })
+    options.push({
+      label: '重命名',
+      key: 'rename',
+      disabled: busy || liveBlocked || inSearch
+    })
+    options.push({
+      label: single.starred ? '取消星标' : '加星标',
+      key: 'star',
+      disabled: busy || liveBlocked || inSearch
+    })
+  }
+
+  if (items.length > 0) {
+    options.push({ type: 'divider', key: 'd-batch' })
+    options.push({
+      label: '移动…',
+      key: 'move',
+      disabled: busy || liveBlocked || inSearch
+    })
+    options.push({
+      label: '复制…',
+      key: 'copy',
+      disabled: busy || liveBlocked || inSearch
+    })
+    options.push({
+      label: '删除…',
+      key: 'delete',
+      disabled: busy || liveBlocked || inSearch
+    })
+  }
+
+  return options
+})
+
+function onCtxMenuShowUpdate(show: boolean) {
+  ctxMenuShow.value = show
+}
+
+function onCtxMenuSelect(key: string | number) {
+  ctxMenuShow.value = false
+  const action = String(key)
+  const single = selectedItems.value.length === 1 ? selectedItems.value[0] : null
+
+  switch (action) {
+    case 'open': {
+      const file = single ?? ctxTarget.value
+      if (file?.isDirectory) activateFile(file)
+      break
+    }
+    case 'detail': {
+      const file = single ?? ctxTarget.value
+      if (file && !file.isDirectory) void selectFile(file)
+      break
+    }
+    case 'download': {
+      if (!gateLiveOp()) return
+      if (single && !single.isDirectory) void startDownloadFlow(single)
+      break
+    }
+    case 'download-folder': {
+      if (!gateLiveOp()) return
+      if (single?.isDirectory) void startFolderDownloadFlow(single)
+      break
+    }
+    case 'download-selected': {
+      if (!gateLiveOp()) return
+      void startBatchDownloadFlow()
+      break
+    }
+    case 'rename': {
+      if (!gateLiveOp()) return
+      if (single) void selectFile(single)
+      break
+    }
+    case 'star': {
+      if (!gateLiveOp()) return
+      if (!single || writing.value) return
+      selected.value = single
+      renameDraft.value = single.name
+      void toggleStarFlow()
+      break
+    }
+    case 'move': {
+      if (!gateLiveOp()) return
+      beginTransfer('move')
+      break
+    }
+    case 'copy': {
+      if (!gateLiveOp()) return
+      beginTransfer('copy')
+      break
+    }
+    case 'delete': {
+      if (!gateLiveOp()) return
+      requestDeleteSelected()
+      break
+    }
+    case 'refresh':
+      reloadFirstPage()
+      break
+    case 'upload': {
+      if (!gateLiveOp()) return
+      void uploadLocalFiles()
+      break
+    }
+    case 'new-folder':
+      openNewFolderForm()
+      break
+    default:
+      break
+  }
+}
+
 function formatSize(file: CloudFile) {
   return file.isDirectory ? '—' : formatBytes(file.size)
 }
@@ -1133,7 +1340,7 @@ function typeLabel(file: CloudFile) {
       </button>
 
       <n-spin :show="filesLoading">
-        <div v-if="files.length" class="files-table-scroll">
+        <div v-if="files.length" class="files-table-scroll" @contextmenu="onEmptyContextMenu">
           <table class="files-table">
             <thead>
               <tr>
@@ -1151,6 +1358,7 @@ function typeLabel(file: CloudFile) {
                 :key="file.id"
                 :class="{ 'is-selected': rowChecked(file) }"
                 @click="activateFile(file)"
+                @contextmenu="onRowContextMenu($event, file)"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -1244,7 +1452,7 @@ function typeLabel(file: CloudFile) {
           </table>
         </div>
         <div v-else-if="filesLoading" class="spin-placeholder" />
-        <n-empty v-else class="panel-empty">
+        <n-empty v-else class="panel-empty" @contextmenu="onEmptyContextMenu">
           <template #default>
             <strong>{{
               !authenticated ? '未登录' : searchActive ? '没有匹配结果' : '此目录为空'
@@ -1463,6 +1671,17 @@ function typeLabel(file: CloudFile) {
         </ul>
       </template>
     </section>
+
+    <n-dropdown
+      placement="bottom-start"
+      trigger="manual"
+      :x="ctxMenuX"
+      :y="ctxMenuY"
+      :show="ctxMenuShow"
+      :options="ctxMenuOptions"
+      @select="onCtxMenuSelect"
+      @update:show="onCtxMenuShowUpdate"
+    />
 
     <VideoPlayerModal
       v-if="playingFile"
