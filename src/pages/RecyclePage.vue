@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NDropdown, NEmpty, NSelect, NSpin } from 'naive-ui'
+import { NButton, NCheckbox, NDropdown, NSelect, NSpin } from 'naive-ui'
+import ListEmptyState from '../components/ListEmptyState.vue'
 import { useRecyclePage } from '../composables/useRecyclePage'
 
 const {
@@ -229,18 +230,15 @@ const {
           </table>
         </div>
         <div v-else-if="recycleLoading" class="spin-placeholder" />
-        <n-empty v-else class="panel-empty" @contextmenu="onEmptyContextMenu">
-          <template #default>
-            <strong>{{ !authenticated ? '未登录' : '回收站为空' }}</strong>
-            <p class="muted empty-desc">
-              {{
-                !authenticated
-                  ? '登录后可查看回收站中的文件。'
-                  : '删除的文件会出现在这里，可在保留期内还原。'
-              }}
-            </p>
-          </template>
-        </n-empty>
+        <ListEmptyState
+          v-else
+          variant="recycle"
+          :title="!authenticated ? '未登录' : '回收站为空'"
+          @contextmenu="onEmptyContextMenu"
+        >
+          <template v-if="!authenticated">登录后可查看回收站中的文件。</template>
+          <template v-else>删除的文件会出现在这里，可在保留期内还原。</template>
+        </ListEmptyState>
       </n-spin>
 
       <footer class="files-bottom-bar">

@@ -12,7 +12,7 @@ export const themeOverrides: GlobalThemeOverrides = {
     borderRadius: '8px',
     borderRadiusSmall: '6px',
     fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif"
+      "'PingFang SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
   },
   Button: {
     fontWeight: '500',
@@ -80,7 +80,7 @@ export const darkThemeOverrides: GlobalThemeOverrides = {
     borderRadius: '8px',
     borderRadiusSmall: '6px',
     fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif"
+      "'PingFang SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
   },
   Button: {
     fontWeight: '500',

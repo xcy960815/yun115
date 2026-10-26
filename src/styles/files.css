@@ -11,8 +11,8 @@
 .files-title-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 4px 2px 0;
+  gap: 10px;
+  padding: 2px 2px 0;
 }
 
 .files-title-row .files-crumbs-tools {
@@ -50,11 +50,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  min-height: 48px;
-  margin-top: 14px;
-  padding: 0 10px;
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 0 8px;
   border: 1px solid var(--panel-border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--panel-solid);
 }
 
@@ -110,8 +110,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 46px;
-  padding: 6px 4px;
+  min-height: 40px;
+  padding: 4px 2px;
 }
 
 .files-crumbs {
@@ -253,11 +253,13 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 9px 10px;
+  height: 34px;
+  padding: 0 10px;
   background: var(--page);
   color: var(--table-head);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
+  letter-spacing: 0.01em;
   text-align: center;
   white-space: nowrap;
   border-bottom: 1px solid var(--panel-border);
@@ -342,9 +344,9 @@
 .files-bottom-bar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 40px;
-  padding: 4px 2px 2px;
+  gap: 12px;
+  min-height: 36px;
+  padding: 2px 2px 0;
 }
 
 .files-link-btn {
@@ -438,9 +440,10 @@
 
 /* 页题旁的灰色说明（回收站等页面使用） */
 .files-title-caption {
+  margin: 0;
   color: var(--faint);
   font-size: 13px;
-  margin-top: 10px;
+  line-height: 1.3;
 }
 
 .files-cell-center {
@@ -456,4 +459,40 @@
 .primary-btn-content svg {
   width: 16px;
   height: 16px;
+}
+
+/* 列表空态：对照 115-Desktop 大图标 + 标题 + 说明，多页共用 */
+.files-empty {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  align-content: center;
+  min-height: 220px;
+  padding: 40px 16px 28px;
+}
+
+.files-empty svg {
+  width: 88px;
+  height: 88px;
+  color: var(--text);
+}
+
+.files-empty strong {
+  margin-top: 28px;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.files-empty p {
+  margin: 16px 0 0;
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.85;
+  text-align: center;
+}
+
+.share-empty {
+  margin-top: 24px;
 }

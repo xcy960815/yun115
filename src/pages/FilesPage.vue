@@ -5,11 +5,11 @@ import {
   NDrawer,
   NDrawerContent,
   NDropdown,
-  NEmpty,
   NInput,
   NSelect,
   NSpin
 } from 'naive-ui'
+import ListEmptyState from '../components/ListEmptyState.vue'
 import VideoPlayerModal from '../components/VideoPlayerModal.vue'
 import { useFilesPage } from '../composables/useFilesPage'
 
@@ -517,22 +517,16 @@ const {
           </table>
         </div>
         <div v-else-if="filesLoading" class="spin-placeholder" />
-        <n-empty v-else class="panel-empty" @contextmenu="onEmptyContextMenu">
-          <template #default>
-            <strong>{{
-              !authenticated ? '未登录' : searchActive ? '没有匹配结果' : '此目录为空'
-            }}</strong>
-            <p class="muted empty-desc">
-              {{
-                !authenticated
-                  ? '登录后可查看云盘文件。'
-                  : searchActive
-                    ? '试试其他关键词，或切换「仅当前目录」。'
-                    : '没有文件或子文件夹。'
-              }}
-            </p>
-          </template>
-        </n-empty>
+        <ListEmptyState
+          v-else
+          variant="folder"
+          :title="!authenticated ? '未登录' : searchActive ? '没有匹配结果' : '此目录为空'"
+          @contextmenu="onEmptyContextMenu"
+        >
+          <template v-if="!authenticated">登录后可查看云盘文件。</template>
+          <template v-else-if="searchActive">试试其他关键词，或切换「仅当前目录」。</template>
+          <template v-else>没有文件或子文件夹。</template>
+        </ListEmptyState>
       </n-spin>
 
       <footer class="files-bottom-bar">

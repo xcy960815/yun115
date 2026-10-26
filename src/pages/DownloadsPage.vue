@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown } from 'naive-ui'
 import { useDownloadsPage } from '../composables/useDownloadsPage'
+import ListEmptyState from '../components/ListEmptyState.vue'
 
 const {
   refreshAll,
@@ -221,29 +222,16 @@ const {
         </div>
       </section>
 
-      <div v-else class="files-empty transfer-empty" @contextmenu="onEmptyContextMenu">
-        <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
-          <path
-            d="M48 16v40m0 0 15-15M48 56 33 41"
-            stroke="currentColor"
-            stroke-width="5.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M24 62v10a8 8 0 0 0 8 8h32a8 8 0 0 0 8-8V62"
-            stroke="currentColor"
-            stroke-width="5.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        <strong>暂无下载任务</strong>
-        <p>
-          <template v-if="!authenticated">登录后可以从文件列表中选择文件进行下载</template>
-          <template v-else> 还没有添加任何下载任务<br />可以从文件列表中选择文件进行下载 </template>
-        </p>
-      </div>
+      <ListEmptyState
+        v-else
+        class="transfer-empty"
+        variant="download"
+        title="暂无下载任务"
+        @contextmenu="onEmptyContextMenu"
+      >
+        <template v-if="!authenticated">登录后可以从文件列表中选择文件进行下载</template>
+        <template v-else>还没有添加任何下载任务<br />可以从文件列表中选择文件进行下载</template>
+      </ListEmptyState>
     </template>
 
     <template v-else>
@@ -361,31 +349,18 @@ const {
         </div>
       </section>
 
-      <div v-else class="files-empty transfer-empty" @contextmenu="onEmptyContextMenu">
-        <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
-          <path
-            d="M48 56V16m0 0L33 31M48 16l15 15"
-            stroke="currentColor"
-            stroke-width="5.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M24 62v10a8 8 0 0 0 8 8h32a8 8 0 0 0 8-8V62"
-            stroke="currentColor"
-            stroke-width="5.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        <strong>暂无上传任务</strong>
-        <p>
-          <template v-if="!authenticated">登录后可以在主页当前目录上传文件</template>
-          <template v-else>
-            还没有添加上传任务<br />可以在主页当前目录点击「上传文件」加入队列
-          </template>
-        </p>
-      </div>
+      <ListEmptyState
+        v-else
+        class="transfer-empty"
+        variant="upload"
+        title="暂无上传任务"
+        @contextmenu="onEmptyContextMenu"
+      >
+        <template v-if="!authenticated">登录后可以在主页当前目录上传文件</template>
+        <template v-else
+          >还没有添加上传任务<br />可以在主页当前目录点击「上传文件」加入队列</template
+        >
+      </ListEmptyState>
     </template>
 
     <footer class="files-bottom-bar">

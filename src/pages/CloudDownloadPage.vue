@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin } from 'naive-ui'
 import { useCloudDownloadPage } from '../composables/useCloudDownloadPage'
+import ListEmptyState from '../components/ListEmptyState.vue'
 
 const {
   openAddModal,
@@ -298,30 +299,15 @@ const {
           </table>
         </div>
         <div v-else-if="loading" class="spin-placeholder" />
-        <div v-else class="files-empty" @contextmenu="onEmptyContextMenu">
-          <svg viewBox="0 0 96 96" fill="none" aria-hidden="true">
-            <path
-              d="M28 70a15 15 0 0 1-1.6-29.9 22 22 0 0 1 42.7-5.6A13.5 13.5 0 0 1 68.5 61"
-              stroke="currentColor"
-              stroke-width="5.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-            <circle cx="66" cy="66" r="17" fill="currentColor" />
-            <path
-              d="M66 57v15m0 0 6.5-6.5M66 72l-6.5-6.5"
-              stroke="#fff"
-              stroke-width="4.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-          <strong>{{ loggedOut ? '未登录' : '暂无云下载任务' }}</strong>
-          <p>
-            <template v-if="loggedOut">登录后可添加云下载任务、查看配额与任务列表。</template>
-            <template v-else> 还没有添加任何云下载任务<br />点击上方按钮开始添加任务 </template>
-          </p>
-        </div>
+        <ListEmptyState
+          v-else
+          variant="cloud"
+          :title="loggedOut ? '未登录' : '暂无云下载任务'"
+          @contextmenu="onEmptyContextMenu"
+        >
+          <template v-if="loggedOut">登录后可添加云下载任务、查看配额与任务列表。</template>
+          <template v-else>还没有添加任何云下载任务<br />点击上方按钮开始添加任务</template>
+        </ListEmptyState>
       </n-spin>
 
       <footer class="files-bottom-bar">
