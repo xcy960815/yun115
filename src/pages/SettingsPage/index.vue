@@ -662,5 +662,5 @@ const {
 <style lang="less" scoped>
 @import '../../styles/shared.less';
 @import '../../styles/files.less';
-@import '../../styles/settings.less';
+@import './settings.less';
 </style>

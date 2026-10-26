@@ -779,5 +779,5 @@ const {
 <style lang="less" scoped>
 @import '../../styles/shared.less';
 @import '../../styles/files.less';
-@import '../../styles/cloud.less';
+@import './cloud.less';
 </style>

@@ -119,5 +119,5 @@ function onEditAppId() {
 
 <style lang="less" scoped>
 @import '../../styles/shared.less';
-@import '../../styles/login.less';
+@import './login.less';
 </style>
