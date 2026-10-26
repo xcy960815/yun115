@@ -1,4 +1,5 @@
 /* AppTitlebar */
+
 .app-titlebar {
   position: relative;
   display: flex;
@@ -67,11 +68,11 @@
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
-}
 
-.titlebar-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  &:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
 }
 
 .titlebar-search-icon {
@@ -93,14 +94,14 @@
   font-size: 12.5px;
   user-select: text;
   -webkit-user-select: text;
-}
 
-.titlebar-search-input::placeholder {
-  color: var(--faint);
-}
+  &::placeholder {
+    color: var(--faint);
+  }
 
-.titlebar-search-input::-webkit-search-cancel-button {
-  display: none;
+  &::-webkit-search-cancel-button {
+    display: none;
+  }
 }
 
 .titlebar-search-clear {
@@ -115,14 +116,14 @@
   background: transparent;
   color: var(--faint);
   cursor: pointer;
-}
 
-.titlebar-search-clear:hover {
-  background: var(--hover);
-  color: var(--text);
-}
+  svg {
+    width: 12px;
+    height: 12px;
+  }
 
-.titlebar-search-clear svg {
-  width: 12px;
-  height: 12px;
+  &:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
 }

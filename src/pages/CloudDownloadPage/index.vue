@@ -777,7 +777,5 @@ const {
 </template>
 
 <style lang="less" scoped>
-@import '../../styles/shared.less';
-@import '../../styles/files.less';
 @import './cloud.less';
 </style>

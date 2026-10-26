@@ -16,9 +16,11 @@
 - 全局只保留令牌与重置：`src/styles/global.css`（`tokens.css` + `base.css` + `naive-portals.css`）由 `main.ts` 引入一次。禁止再恢复把各页 CSS 打进 `styles/index.css` 桶文件，也不再使用 CSS Modules 旁挂 `*.module.css`。
 - 页面/组件样式写在 Vue SFC 内：
   - `<style lang="less" scoped>`（与参考前端 study-java-vue 一致；该仓库以 less 为主，本项目统一 less，已安装 `less`）。
-  - 页面专属 less 旁挂在页面目录（如 `LoginPage/login.less`、`CloudDownloadPage/cloud.less`、`DownloadsPage/transfer.less`、`SettingsPage/settings.less`），由该页 SFC `@import './…'`，不要再放进 `src/styles/`。
-  - 跨页复用 partial 仍放 `src/styles/`：`files.less` / `shared.less` 等，在 SFC 的 scoped 块里 `@import`，不要全局注入。
-  - 壳层：`app-shell.less`、侧栏/标题栏旁挂 `AppSidebar.less` / `AppTitlebar.less`，由对应 SFC import。
+  - **每个 SFC 的 style 块只 `@import` 一个 less 文件**。需要 shared + 私有时，由该旁挂 less 内部再 `@import` 共享 partial，不要在 Vue 里写多个 `@import`。
+  - 页面专属 less 旁挂在页面目录（如 `LoginPage/login.less`、`CloudDownloadPage/cloud.less`、`DownloadsPage/transfer.less`、`SettingsPage/settings.less`、`FilesPage/files-page.less`），不要再放进 `src/styles/`。
+  - 跨页复用 partial 仍放 `src/styles/`：`files.less` / `shared.less` / `app-shell.less` 等，由旁挂 less 引入，不要全局注入。
+  - 壳层与组件：`AppLayout/AppLayout.less`、侧栏/标题栏旁挂 `AppSidebar.less` / `AppTitlebar.less`，由对应 SFC 各引一个。
+  - less 内容使用真实 Less 语法：嵌套、`&` 修饰符/伪类、BEM 的 `&__` / `&--`；避免把扁平 CSS 原样贴进 `.less`。
 - Naive UI 会 teleport 到 `body` 的节点：本地 class 仍走 scoped；穿透子组件/内部节点用 `:deep(.n-xxx)`。纯遮罩等无本地根节点的规则放在 `naive-portals.css`（保持全局），避免深色弹层/目录选择器样式丢失。
 - 不引入 Tailwind；需要预处理器时用 less（与参考项目一致），不要再加一套 CSS Modules。
 

@@ -1,4 +1,7 @@
-/* 登录页：二维码与说明双栏卡片，沿用设置页的页题、行卡片与控件语言 */
+@import '../../styles/shared.less';
+
+/* 登录页：二维码与说明双栏卡片 */
+
 .login-page {
   padding: 24px 0;
 }
@@ -32,21 +35,21 @@
   border-radius: 14px;
   background: var(--panel-solid);
   color: var(--faint);
-}
 
-.login-qr-box.is-live {
-  background: #fff;
+  &.is-live {
+    background: #fff;
+  }
+
+  p {
+    margin: 0;
+    color: var(--faint);
+    font-size: 12.5px;
+  }
 }
 
 .login-qr-placeholder {
   width: 88px;
   height: 88px;
-}
-
-.login-qr-box p {
-  margin: 0;
-  color: var(--faint);
-  font-size: 12.5px;
 }
 
 .qr-image {
@@ -70,10 +73,10 @@
 .login-qr-actions {
   display: flex;
   margin-top: 16px;
-}
 
-.login-qr-actions :deep(.n-button) {
-  width: 100%;
+  :deep(.n-button) {
+    width: 100%;
+  }
 }
 
 .login-error {
@@ -93,14 +96,14 @@
   flex-direction: column;
   min-width: 0;
   padding: 4px 0;
-}
 
-.login-copy h1 {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
+  h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+  }
 }
 
 .login-lead {
@@ -116,12 +119,27 @@
   margin: 26px 0 0;
   padding: 0;
   list-style: none;
-}
 
-.login-steps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  strong {
+    display: block;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  p {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
 }
 
 .login-step-index {
@@ -137,21 +155,6 @@
   font-weight: 600;
 }
 
-.login-steps strong {
-  display: block;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.login-steps p {
-  margin: 3px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 .login-app-row {
   display: flex;
   flex-wrap: wrap;
@@ -160,6 +163,10 @@
   margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--panel-border);
+
+  :deep(.n-button) {
+    margin-left: auto;
+  }
 }
 
 .login-app-label {
@@ -172,10 +179,6 @@
   max-width: 190px;
 }
 
-.login-app-row :deep(.n-button) {
-  margin-left: auto;
-}
-
 .login-privacy {
   display: grid;
   gap: 6px;
@@ -185,18 +188,18 @@
   color: var(--faint);
   font-size: 11.5px;
   line-height: 1.55;
-}
 
-.login-privacy li {
-  position: relative;
-  padding-left: 14px;
-}
+  li {
+    position: relative;
+    padding-left: 14px;
 
-.login-privacy li::before {
-  position: absolute;
-  left: 0;
-  color: var(--accent);
-  content: '—';
+    &::before {
+      position: absolute;
+      left: 0;
+      color: var(--accent);
+      content: '—';
+    }
+  }
 }
 
 @media (max-width: 760px) {

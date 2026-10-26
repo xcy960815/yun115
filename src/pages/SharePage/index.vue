@@ -15,6 +15,5 @@ import ListEmptyState from '../../components/ListEmptyState/index.vue'
 </template>
 
 <style lang="less" scoped>
-@import '../../styles/shared.less';
-@import '../../styles/files.less';
+@import './share.less';
 </style>

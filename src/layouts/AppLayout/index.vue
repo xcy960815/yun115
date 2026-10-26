@@ -96,6 +96,5 @@ watch([authenticated, configured, bootstrapping], () => {
 </template>
 
 <style lang="less" scoped>
-@import '../../styles/app-shell.less';
-@import '../../styles/shared.less';
+@import './AppLayout.less';
 </style>

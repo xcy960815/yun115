@@ -1,4 +1,8 @@
-/* 传输页：参考端「下载管理/上传管理」分段标签、无底色操作行、任务表与空态 */
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
+
+/* 传输页：分段标签、任务表与空态 */
+
 .transfer-tabs {
   display: flex;
   flex: none;
@@ -21,27 +25,27 @@
   font-weight: 500;
   cursor: pointer;
   user-select: none;
-}
 
-.transfer-tab:hover:not(.is-active) {
-  background: color-mix(in srgb, var(--panel) 45%, transparent);
-}
+  &:hover:not(.is-active) {
+    background: color-mix(in srgb, var(--panel) 45%, transparent);
+  }
 
-.transfer-tab.is-active {
-  background: var(--panel);
-  font-weight: 600;
-}
+  &.is-active {
+    background: var(--panel);
+    font-weight: 600;
 
-.transfer-tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 16px;
-  height: 3px;
-  transform: translateX(-50%);
-  border-radius: 2px 2px 0 0;
-  background: var(--accent);
+    &::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: 16px;
+      height: 3px;
+      transform: translateX(-50%);
+      border-radius: 2px 2px 0 0;
+      background: var(--accent);
+    }
+  }
 }
 
 .transfer-actions {
@@ -59,21 +63,21 @@
 
 .transfer-table {
   table-layout: fixed;
-}
 
-.transfer-table th {
-  height: 34px;
-  padding-top: 0;
-  padding-bottom: 0;
-}
+  th {
+    height: 34px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
 
-.transfer-table td {
-  height: 56px;
-  overflow: hidden;
-}
+  td {
+    height: 56px;
+    overflow: hidden;
+  }
 
-.transfer-table tbody tr {
-  cursor: default;
+  tbody tr {
+    cursor: default;
+  }
 }
 
 .transfer-name-clip {
@@ -89,8 +93,10 @@
   white-space: nowrap;
 }
 
-.transfer-progress-cell :deep(.n-progress) {
-  width: 100%;
+.transfer-progress-cell {
+  :deep(.n-progress) {
+    width: 100%;
+  }
 }
 
 .transfer-progress-meta {
@@ -114,32 +120,32 @@
   justify-content: flex-end;
   gap: 6px;
   overflow: hidden;
-}
 
-.transfer-task-actions :deep(.n-button) {
-  flex: none;
+  :deep(.n-button) {
+    flex: none;
+  }
 }
 
 .transfer-empty {
   flex: 1;
   align-content: center;
-}
 
-.transfer-empty svg {
-  width: 104px;
-  height: 104px;
-}
+  svg {
+    width: 104px;
+    height: 104px;
+  }
 
-.transfer-empty strong {
-  margin-top: 22px;
-  color: var(--muted);
-  font-weight: 500;
-}
+  strong {
+    margin-top: 22px;
+    color: var(--muted);
+    font-weight: 500;
+  }
 
-.transfer-empty p {
-  margin-top: 14px;
-  color: var(--faint);
-  line-height: 1.6;
+  p {
+    margin-top: 14px;
+    color: var(--faint);
+    line-height: 1.6;
+  }
 }
 
 .files-count--selected {

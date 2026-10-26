@@ -1,4 +1,8 @@
-/* 设置页：参考端分类标签、26px 页题与图标行卡片 */
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
+
+/* 设置页：分类标签、页题与图标行卡片 */
+
 .settings-tabs {
   display: flex;
   flex: none;
@@ -23,53 +27,53 @@
   font-weight: 500;
   cursor: pointer;
   user-select: none;
-}
 
-.settings-tab svg {
-  width: 16px;
-  height: 16px;
-}
+  svg {
+    width: 16px;
+    height: 16px;
+  }
 
-.settings-tab:hover:not(.is-active) {
-  background: color-mix(in srgb, var(--panel) 45%, transparent);
-  color: var(--text);
-}
+  &:hover:not(.is-active) {
+    background: color-mix(in srgb, var(--panel) 45%, transparent);
+    color: var(--text);
+  }
 
-.settings-tab.is-active {
-  margin: 1px 0;
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--text);
-  font-weight: 600;
-}
+  &.is-active {
+    margin: 1px 0;
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font-weight: 600;
 
-.settings-tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 16px;
-  height: 3px;
-  transform: translateX(-50%);
-  border-radius: 2px 2px 0 0;
-  background: var(--accent);
+    &::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: 16px;
+      height: 3px;
+      transform: translateX(-50%);
+      border-radius: 2px 2px 0 0;
+      background: var(--accent);
+    }
+  }
 }
 
 .settings-title-row {
   margin-top: 12px;
   padding: 0 2px;
-}
 
-.settings-title-row h1 {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
-}
+  h1 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+  }
 
-.settings-title-row :deep(.n-button) {
-  margin-left: auto;
+  :deep(.n-button) {
+    margin-left: auto;
+  }
 }
 
 .settings-list {
@@ -98,11 +102,11 @@
   width: 20px;
   height: 20px;
   color: var(--text);
-}
 
-.settings-row-icon svg {
-  width: 20px;
-  height: 20px;
+  svg {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 .settings-row-copy {
@@ -111,25 +115,25 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-}
 
-.settings-row-copy strong,
-.settings-row-title {
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
-}
+  strong,
+  .settings-row-title {
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
 
-.settings-row-copy p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
 
-.settings-row-copy code {
-  font-size: 11.5px;
+  code {
+    font-size: 11.5px;
+  }
 }
 
 .settings-row-control {
@@ -149,8 +153,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.settings-page.is-searching .settings-title-row {
-  margin-top: 4px;
+.settings-page {
+  &.is-searching {
+    .settings-title-row {
+      margin-top: 4px;
+    }
+  }
 }
 
 .settings-search-list {
@@ -176,16 +184,16 @@
   transition:
     border-color 0.15s ease,
     background 0.15s ease;
-}
 
-.settings-search-result:hover {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--panel-border));
-  background: var(--hover);
-}
+  &:hover {
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--panel-border));
+    background: var(--hover);
+  }
 
-.settings-search-result:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
 }
 
 .settings-search-category {
@@ -209,13 +217,13 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-}
 
-.settings-search-copy strong {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
+  strong {
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
 }
 
 .settings-search-description {
@@ -242,13 +250,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
 
-.settings-value--mono,
-.settings-code {
-  font-family: 'SF Mono', SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
+  &--mono {
+    font-family: 'SF Mono', SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .settings-code {
@@ -260,6 +267,9 @@
   color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: 'SF Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-number {

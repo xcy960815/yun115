@@ -1,12 +1,15 @@
-/* 云下载：参考端为「主按钮 + 下拉箭头」的拆分按钮。 */
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
+
+/* 云下载：拆分添加按钮、添加任务弹层、目录选择 */
 
 .cloud-add-split {
   display: flex;
   align-items: stretch;
-}
 
-.cloud-add-split :deep(.n-button) {
-  border-radius: 8px 0 0 8px;
+  :deep(.n-button) {
+    border-radius: 8px 0 0 8px;
+  }
 }
 
 .cloud-add-caret {
@@ -19,23 +22,21 @@
   background: var(--accent);
   color: #fff;
   cursor: pointer;
-}
 
-.cloud-add-caret:hover:not(:disabled) {
-  background: var(--accent-strong);
-}
+  svg {
+    width: 16px;
+    height: 16px;
+  }
 
-.cloud-add-caret:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
+  &:hover:not(:disabled) {
+    background: var(--accent-strong);
+  }
 
-.cloud-add-caret svg {
-  width: 16px;
-  height: 16px;
+  &:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
 }
-
-/* 云下载添加任务弹层：参考端为内容区上方的创建面板。 */
 
 .cloud-add-modal {
   display: flex;
@@ -48,6 +49,20 @@
   color: var(--text);
   box-shadow: var(--shadow);
   overflow: hidden;
+
+  &.is-drop-active {
+    .cloud-add-drop {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    }
+  }
+
+  &.is-compact {
+    .cloud-add-body {
+      gap: 10px;
+    }
+  }
 }
 
 .cloud-add-head {
@@ -55,12 +70,18 @@
   align-items: center;
   gap: 12px;
   padding: 18px 22px 12px;
+
+  h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+  }
 }
 
-.cloud-add-head h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+.cloud-add-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .cloud-add-close {
@@ -74,16 +95,16 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-}
 
-.cloud-add-close:hover:not(:disabled) {
-  background: var(--inset);
-  color: var(--text);
-}
+  svg {
+    width: 18px;
+    height: 18px;
+  }
 
-.cloud-add-close svg {
-  width: 18px;
-  height: 18px;
+  &:hover:not(:disabled) {
+    background: var(--inset);
+    color: var(--text);
+  }
 }
 
 .cloud-add-body {
@@ -109,10 +130,20 @@
   gap: 10px;
   font-size: 13px;
   font-weight: 500;
+
+  :deep(.n-input) {
+    width: 200px;
+  }
 }
 
-.cloud-add-folder :deep(.n-input) {
-  width: 200px;
+.cloud-add-folder-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  :deep(.n-input) {
+    flex: 1;
+  }
 }
 
 .cloud-add-bt {
@@ -131,6 +162,10 @@
   gap: 8px;
 }
 
+.cloud-add-bt-link {
+  flex: none;
+}
+
 .cloud-add-foot {
   display: flex;
   align-items: center;
@@ -144,65 +179,6 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
-}
-
-/* 参考端深色弹层遮罩约 30% 黑，保留更多背景层级。 */
-
-/* 参考端创建云下载任务面板使用中性灰，而不是主界面的蓝灰面板。 */
-
-:root[data-theme='dark'] .cloud-add-modal {
-  border-color: var(--modal-border);
-  background: var(--modal-panel);
-}
-
-:root[data-theme='dark'] .cloud-add-modal .cloud-add-foot,
-:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
-  border-color: var(--modal-border);
-}
-
-:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
-  background: var(--modal-inset);
-}
-
-/* Naive UI 把主题变量写成元素内联样式，这里的 !important 用于覆盖内联值。 */
-
-:root[data-theme='dark'] .cloud-add-modal :deep(.n-input) {
-  --n-color: var(--modal-inset) !important;
-  --n-color-focus: var(--modal-inset) !important;
-  --n-border: 1px solid var(--modal-border) !important;
-  --n-border-hover: 1px solid var(--modal-border-hover) !important;
-  --n-border-focus: 1px solid #298fff !important;
-  --n-placeholder-color: #7f868d !important;
-  --n-text-color: #ffffff !important;
-}
-
-:root[data-theme='dark'] .cloud-add-modal :deep(.n-button--secondary),
-:root[data-theme='dark'] .folder-picker-dialog :deep(.n-button--secondary) {
-  --n-color: var(--modal-secondary) !important;
-  --n-color-hover: var(--modal-secondary-hover) !important;
-  --n-color-pressed: var(--modal-secondary-pressed) !important;
-  --n-color-focus: var(--modal-secondary) !important;
-  --n-border: 1px solid var(--modal-border-hover) !important;
-  --n-border-hover: 1px solid var(--modal-border-strong) !important;
-  --n-border-pressed: 1px solid var(--modal-border-hover) !important;
-  --n-border-focus: 1px solid #298fff !important;
-  --n-text-color: #ffffff !important;
-  --n-text-color-hover: #ffffff !important;
-  --n-text-color-pressed: #ffffff !important;
-  --n-text-color-focus: #ffffff !important;
-}
-
-:root[data-theme='dark'] .cloud-add-modal :deep(.n-button--primary-type.n-button--disabled),
-:root[data-theme='dark'] .folder-picker-dialog :deep(.n-button--primary-type.n-button--disabled) {
-  border-color: var(--modal-disabled);
-  background: var(--modal-disabled);
-  color: var(--modal-disabled-text);
-}
-
-.cloud-add-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .cloud-add-compact {
@@ -226,23 +202,22 @@
   color: var(--muted);
   font-size: 13px;
   text-align: center;
-}
 
-.cloud-add-drop__hint,
-.cloud-add-drop__or {
-  margin: 0;
-}
+  &.is-active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  }
 
-.cloud-add-drop__or {
-  color: var(--faint);
-  font-size: 12px;
-}
+  &__hint,
+  &__or {
+    margin: 0;
+  }
 
-.cloud-add-drop.is-active,
-.cloud-add-modal.is-drop-active .cloud-add-drop {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  &__or {
+    color: var(--faint);
+    font-size: 12px;
+  }
 }
 
 .cloud-add-drop-actions {
@@ -257,32 +232,12 @@
   padding: 0;
 }
 
-.cloud-add-folder-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.cloud-add-folder-row :deep(.n-input) {
-  flex: 1;
-}
-
 .cloud-add-txt-opt {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   font-size: 13px;
 }
-
-.cloud-add-modal.is-compact .cloud-add-body {
-  gap: 10px;
-}
-
-.cloud-add-bt-link {
-  flex: none;
-}
-
-/* 目录选择：参考端为独立弹窗，不再挤压主表单高度。 */
 
 .folder-picker-dialog {
   display: flex;
@@ -295,159 +250,230 @@
   color: var(--text);
   box-shadow: var(--shadow);
   overflow: hidden;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 20px 10px;
+
+    h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+  }
+
+  &__crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 20px 10px;
+    font-size: 13px;
+  }
+
+  &__sep {
+    color: var(--faint);
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 180px;
+    max-height: min(340px, calc(100vh - 300px));
+    padding: 0 20px 12px;
+    overflow: auto;
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--hover);
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+  }
+
+  &__icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--accent);
+  }
+
+  &__empty {
+    margin: 0;
+    padding: 24px 0;
+    text-align: center;
+  }
+
+  &__more {
+    display: flex;
+    justify-content: center;
+    padding-top: 4px;
+  }
+
+  &__error {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  &__error-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  &__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 20px 16px;
+    border-top: 1px solid var(--panel-border);
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
 }
 
-.folder-picker-dialog__head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 20px 10px;
+.inline-form-bar {
+  &__grow {
+    flex: 1 1 420px;
+    min-width: 280px;
+  }
+
+  &__id {
+    width: 180px;
+  }
 }
 
-.folder-picker-dialog__head h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+.files-page {
+  .inline-form-bar {
+    margin-top: 12px;
+  }
+
+  .torrent-preview {
+    margin-top: 12px;
+  }
+
+  .batch-failure-list {
+    margin-top: 10px;
+  }
 }
 
-.folder-picker-dialog__crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 0 20px 10px;
-  font-size: 13px;
-}
+/* 参考端深色弹层：中性灰面板，覆盖 Naive 内联主题变量。 */
+:root[data-theme='dark'] {
+  .cloud-add-modal {
+    border-color: var(--modal-border);
+    background: var(--modal-panel);
 
-.folder-picker-dialog__sep {
-  color: var(--faint);
-}
+    .cloud-add-foot,
+    .cloud-add-bt {
+      border-color: var(--modal-border);
+    }
 
-.folder-picker-dialog__body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 180px;
-  max-height: min(340px, calc(100vh - 300px));
-  padding: 0 20px 12px;
-  overflow: auto;
-}
+    .cloud-add-bt {
+      background: var(--modal-inset);
+    }
 
-.folder-picker-dialog__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+    :deep(.n-input) {
+      --n-color: var(--modal-inset) !important;
+      --n-color-focus: var(--modal-inset) !important;
+      --n-border: 1px solid var(--modal-border) !important;
+      --n-border-hover: 1px solid var(--modal-border-hover) !important;
+      --n-border-focus: 1px solid #298fff !important;
+      --n-placeholder-color: #7f868d !important;
+      --n-text-color: #ffffff !important;
+    }
 
-.folder-picker-dialog__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
+    :deep(.n-button--secondary) {
+      --n-color: var(--modal-secondary) !important;
+      --n-color-hover: var(--modal-secondary-hover) !important;
+      --n-color-pressed: var(--modal-secondary-pressed) !important;
+      --n-color-focus: var(--modal-secondary) !important;
+      --n-border: 1px solid var(--modal-border-hover) !important;
+      --n-border-hover: 1px solid var(--modal-border-strong) !important;
+      --n-border-pressed: 1px solid var(--modal-border-hover) !important;
+      --n-border-focus: 1px solid #298fff !important;
+      --n-text-color: #ffffff !important;
+      --n-text-color-hover: #ffffff !important;
+      --n-text-color-pressed: #ffffff !important;
+      --n-text-color-focus: #ffffff !important;
+    }
 
-.folder-picker-dialog__item:hover:not(:disabled) {
-  background: var(--hover);
-}
+    :deep(.n-button--primary-type.n-button--disabled) {
+      border-color: var(--modal-disabled);
+      background: var(--modal-disabled);
+      color: var(--modal-disabled-text);
+    }
+  }
 
-.folder-picker-dialog__item:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
+  .cloud-add-drop {
+    background: var(--modal-inset);
+    border-color: var(--modal-border-hover);
+  }
 
-.folder-picker-dialog__icon {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-}
+  .folder-picker-dialog {
+    border-color: var(--modal-border);
+    background: var(--modal-panel);
 
-.folder-picker-dialog__empty {
-  margin: 0;
-  padding: 24px 0;
-  text-align: center;
-}
+    :deep(.n-button--secondary) {
+      --n-color: var(--modal-secondary) !important;
+      --n-color-hover: var(--modal-secondary-hover) !important;
+      --n-color-pressed: var(--modal-secondary-pressed) !important;
+      --n-color-focus: var(--modal-secondary) !important;
+      --n-border: 1px solid var(--modal-border-hover) !important;
+      --n-border-hover: 1px solid var(--modal-border-strong) !important;
+      --n-border-pressed: 1px solid var(--modal-border-hover) !important;
+      --n-border-focus: 1px solid #298fff !important;
+      --n-text-color: #ffffff !important;
+      --n-text-color-hover: #ffffff !important;
+      --n-text-color-pressed: #ffffff !important;
+      --n-text-color-focus: #ffffff !important;
+    }
 
-.folder-picker-dialog__more {
-  display: flex;
-  justify-content: center;
-  padding-top: 4px;
-}
+    :deep(.n-button--primary-type.n-button--disabled) {
+      border-color: var(--modal-disabled);
+      background: var(--modal-disabled);
+      color: var(--modal-disabled-text);
+    }
 
-.folder-picker-dialog__error {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+    .folder-picker-dialog__foot {
+      border-color: var(--modal-border);
+    }
 
-.folder-picker-dialog__error-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.folder-picker-dialog__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 20px 16px;
-  border-top: 1px solid var(--panel-border);
-}
-
-.folder-picker-dialog__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-:root[data-theme='dark'] .cloud-add-drop {
-  background: var(--modal-inset);
-  border-color: var(--modal-border-hover);
-}
-
-:root[data-theme='dark'] .folder-picker-dialog {
-  border-color: var(--modal-border);
-  background: var(--modal-panel);
-}
-
-:root[data-theme='dark'] .folder-picker-dialog__foot {
-  border-color: var(--modal-border);
-}
-
-:root[data-theme='dark'] .folder-picker-dialog__item:hover:not(:disabled) {
-  background: var(--modal-secondary);
-}
-
-/* 云下载页：无面板底色的操作行、名称+链接双行单元格、参考端样式空态 */
-
-.inline-form-bar__grow {
-  flex: 1 1 420px;
-  min-width: 280px;
-}
-
-.inline-form-bar__id {
-  width: 180px;
-}
-
-.files-page .inline-form-bar {
-  margin-top: 12px;
-}
-
-.files-page .torrent-preview {
-  margin-top: 12px;
-}
-
-.files-page .batch-failure-list {
-  margin-top: 10px;
+    .folder-picker-dialog__item:hover:not(:disabled) {
+      background: var(--modal-secondary);
+    }
+  }
 }

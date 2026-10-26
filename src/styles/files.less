@@ -1,4 +1,4 @@
-/* —— 主页（文件列表）对照 115-Desktop 的布局样式 —— */
+/* 列表页共用：页题、操作行、表格、底栏、空态（真实 Less 嵌套） */
 
 .files-page {
   display: flex;
@@ -6,6 +6,21 @@
   flex-direction: column;
   min-height: 0;
   gap: 0;
+
+  &.is-drop-target {
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 8px;
+      border: 2px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+      border-radius: 16px;
+      pointer-events: none;
+      z-index: 20;
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
+    }
+  }
 }
 
 .files-title-row {
@@ -13,19 +28,19 @@
   align-items: center;
   gap: 10px;
   padding: 2px 2px 0;
-}
 
-.files-title-row .files-crumbs-tools {
-  margin-left: auto;
-}
+  .files-crumbs-tools {
+    margin-left: auto;
+  }
 
-.files-title-row h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
+  h1 {
+    margin: 0;
+    color: var(--text);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+  }
 }
 
 .files-title-gear {
@@ -38,11 +53,18 @@
   background: var(--panel);
   color: var(--muted);
   cursor: pointer;
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
 }
 
-.files-title-gear svg {
-  width: 18px;
-  height: 18px;
+.files-title-caption {
+  margin: 0;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 1.3;
 }
 
 .files-actions {
@@ -56,6 +78,13 @@
   border: 1px solid var(--panel-border);
   border-radius: 10px;
   background: var(--panel-solid);
+
+  &--plain {
+    border: none;
+    background: transparent;
+    padding: 0 2px;
+    margin-top: 12px;
+  }
 }
 
 .files-action {
@@ -70,21 +99,21 @@
   font-size: 14px;
   cursor: pointer;
   user-select: none;
-}
 
-.files-action svg {
-  width: 18px;
-  height: 18px;
-  color: var(--muted);
-}
+  svg {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
 
-.files-action:hover:not(:disabled) {
-  background: var(--inset);
-}
+  &:hover:not(:disabled) {
+    background: var(--inset);
+  }
 
-.files-action:disabled {
-  color: var(--faint);
-  cursor: default;
+  &:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
 }
 
 .files-action-divider {
@@ -100,10 +129,10 @@
   gap: 8px;
   margin-left: auto;
   padding-left: 10px;
-}
 
-.files-action-search :deep(.n-input) {
-  width: min(220px, 30vw);
+  :deep(.n-input) {
+    width: min(220px, 30vw);
+  }
 }
 
 .files-crumbs-row {
@@ -134,30 +163,30 @@
   color: var(--text);
   cursor: pointer;
   flex: none;
-}
 
-.files-crumbs-root svg {
-  width: 19px;
-  height: 19px;
-}
+  svg {
+    width: 19px;
+    height: 19px;
+  }
 
-.files-crumbs-root:hover {
-  background: var(--inset);
-}
+  &:hover {
+    background: var(--inset);
+  }
 
-.files-crumbs-root.is-current {
-  color: var(--text);
-  font-weight: 600;
+  &.is-current {
+    color: var(--text);
+    font-weight: 600;
+  }
 }
 
 .files-crumb-link {
   color: var(--muted);
   text-decoration: none;
   white-space: nowrap;
-}
 
-.files-crumb-link:hover {
-  color: var(--accent);
+  &:hover {
+    color: var(--accent);
+  }
 }
 
 .files-crumb-sep {
@@ -191,27 +220,27 @@
   font-size: 13px;
   cursor: pointer;
   user-select: none;
-}
 
-.files-tool-btn svg {
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
+  svg {
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+  }
 
-.files-tool-btn:hover:not(:disabled) {
-  background: var(--inset);
-}
+  &:hover:not(:disabled) {
+    background: var(--inset);
+  }
 
-.files-tool-btn:disabled {
-  color: var(--faint);
-  cursor: default;
-}
+  &:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
 
-.files-tool-btn.is-icon {
-  width: 34px;
-  padding: 0;
-  justify-content: center;
+  &.is-icon {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
 }
 
 .files-table-wrap {
@@ -220,21 +249,15 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-}
 
-/* NSpin 的容器参与 flex 链，保证表格区域滚动、底栏贴底 */
-.files-table-wrap :deep(.n-spin-container) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.files-table-wrap :deep(.n-spin-content) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
+  /* NSpin 的容器参与 flex 链，保证表格区域滚动、底栏贴底 */
+  :deep(.n-spin-container),
+  :deep(.n-spin-content) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
 }
 
 .files-table-scroll {
@@ -247,57 +270,62 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
-}
 
-.files-table th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  height: 34px;
-  padding: 0 10px;
-  background: var(--panel);
-  color: var(--table-head);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  text-align: center;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--panel-border);
-}
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--panel);
+    color: var(--table-head);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    text-align: center;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--panel-border);
+  }
 
-.files-table th:first-child,
-.files-table td:first-child {
-  padding-left: 6px;
-}
+  td {
+    padding: 0 10px;
+    height: 44px;
+    color: var(--text);
+    border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 55%, transparent);
+    white-space: nowrap;
+  }
 
-.files-table td {
-  padding: 0 10px;
-  height: 44px;
-  color: var(--text);
-  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 55%, transparent);
-  white-space: nowrap;
-}
+  th:first-child,
+  td:first-child {
+    padding-left: 6px;
+  }
 
-.files-table tbody tr {
-  background: var(--row);
-  cursor: pointer;
-}
+  tbody tr {
+    background: var(--row);
+    cursor: pointer;
 
-.files-table tbody tr:hover {
-  background: var(--hover);
-}
+    &:hover {
+      background: var(--hover);
+    }
 
-/* 参考端选中行使用独立的灰底，并在行首显示 4px 蓝色竖条。 */
-.files-table tbody tr.is-selected {
-  background: var(--row-selected);
-}
+    /* 参考端选中行使用独立的灰底，并在行首显示 4px 蓝色竖条。 */
+    &.is-selected {
+      background: var(--row-selected);
 
-.files-table tbody tr.is-selected:hover {
-  background: var(--row-selected-hover);
-}
+      &:hover {
+        background: var(--row-selected-hover);
+      }
 
-.files-table tbody tr.is-selected td:first-child {
-  box-shadow: inset 4px 0 0 var(--accent);
+      td:first-child {
+        box-shadow: inset 4px 0 0 var(--accent);
+      }
+    }
+  }
+
+  /* 表格复选框：参考端为圆角方形 */
+  :deep(.n-checkbox .n-checkbox-box) {
+    border-radius: 5px;
+  }
 }
 
 .files-name-cell {
@@ -306,12 +334,12 @@
   gap: 9px;
   min-width: 0;
   max-width: 100%;
-}
 
-.files-name-cell .item-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  .item-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .files-folder-icon {
@@ -335,6 +363,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.files-cell-center {
+  text-align: center;
+}
+
 .files-star {
   margin-left: 4px;
   color: #f7b500;
@@ -356,11 +388,11 @@
   font-size: 13px;
   cursor: pointer;
   padding: 2px 2px;
-}
 
-.files-link-btn:disabled {
-  color: var(--faint);
-  cursor: default;
+  &:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
 }
 
 .files-count {
@@ -374,29 +406,29 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
-}
 
-.files-bottom-right .page-step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--panel-border);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--muted);
-  cursor: pointer;
-}
+  .page-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--muted);
+    cursor: pointer;
 
-.files-bottom-right .page-step:disabled {
-  color: var(--faint);
-  cursor: default;
-}
+    &:disabled {
+      color: var(--faint);
+      cursor: default;
+    }
 
-.files-bottom-right .page-step svg {
-  width: 15px;
-  height: 15px;
+    svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
 }
 
 .files-page-size {
@@ -422,43 +454,26 @@
   color: var(--muted);
   cursor: pointer;
   box-shadow: var(--shadow);
-}
 
-.files-fab svg {
-  width: 20px;
-  height: 20px;
-}
+  svg {
+    width: 20px;
+    height: 20px;
+  }
 
-.files-fab:hover {
-  color: var(--accent);
-}
-
-/* 表格复选框：参考端为圆角方形 */
-.files-table :deep(.n-checkbox .n-checkbox-box) {
-  border-radius: 5px;
-}
-
-/* 页题旁的灰色说明（回收站等页面使用） */
-.files-title-caption {
-  margin: 0;
-  color: var(--faint);
-  font-size: 13px;
-  line-height: 1.3;
-}
-
-.files-cell-center {
-  text-align: center;
+  &:hover {
+    color: var(--accent);
+  }
 }
 
 .primary-btn-content {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
 
-.primary-btn-content svg {
-  width: 16px;
-  height: 16px;
+  svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 /* 列表空态：对照 115-Desktop 大图标 + 标题 + 说明，多页共用 */
@@ -469,47 +484,39 @@
   align-content: center;
   min-height: 220px;
   padding: 40px 16px 28px;
-}
 
-.files-empty svg {
-  width: 88px;
-  height: 88px;
-  color: var(--text);
-}
+  svg {
+    width: 88px;
+    height: 88px;
+    color: var(--text);
+  }
 
-.files-empty strong {
-  margin-top: 28px;
-  color: var(--text);
-  font-size: 17px;
-  font-weight: 600;
-}
+  strong {
+    margin-top: 28px;
+    color: var(--text);
+    font-size: 17px;
+    font-weight: 600;
+  }
 
-.files-empty p {
-  margin: 16px 0 0;
-  max-width: 420px;
-  color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.85;
-  text-align: center;
+  p {
+    margin: 16px 0 0;
+    max-width: 420px;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.85;
+    text-align: center;
+  }
 }
 
 .share-empty {
   margin-top: 24px;
 }
 
-/* 从 cloud.css 迁入的跨页 files-* / recycle 链接 */
 .recycle-parent-link {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.files-actions--plain {
-  border: none;
-  background: transparent;
-  padding: 0 2px;
-  margin-top: 12px;
 }
 
 .files-name-stack {
@@ -518,10 +525,10 @@
   gap: 2px;
   min-width: 0;
   max-width: 100%;
-}
 
-.files-name-stack .item-name {
-  font-weight: 500;
+  .item-name {
+    font-weight: 500;
+  }
 }
 
 .files-name-url {
@@ -537,23 +544,7 @@
   min-height: 140px;
 }
 
-/* 文件页拖放目标态（原 browser-view 规则迁到实际使用的 files-page） */
-.files-page.is-drop-target {
-  position: relative;
-}
-
-.files-page.is-drop-target::after {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  border: 2px dashed color-mix(in srgb, var(--accent) 70%, transparent);
-  border-radius: 16px;
-  pointer-events: none;
-  z-index: 20;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-/* 文件名截断：列表多页共用，留在 files module */
+/* 文件名截断：列表多页共用 */
 .item-name {
   overflow-wrap: anywhere;
 }
