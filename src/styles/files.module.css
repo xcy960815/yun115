@@ -102,7 +102,7 @@
   padding-left: 10px;
 }
 
-.files-action-search .n-input {
+.files-action-search :global(.n-input) {
   width: min(220px, 30vw);
 }
 
@@ -223,14 +223,14 @@
 }
 
 /* NSpin 的容器参与 flex 链，保证表格区域滚动、底栏贴底 */
-.files-table-wrap .n-spin-container {
+.files-table-wrap :global(.n-spin-container) {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-.files-table-wrap .n-spin-content {
+.files-table-wrap :global(.n-spin-content) {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -434,7 +434,7 @@
 }
 
 /* 表格复选框：参考端为圆角方形 */
-.files-table .n-checkbox .n-checkbox-box {
+.files-table :global(.n-checkbox) :global(.n-checkbox-box) {
   border-radius: 5px;
 }
 
@@ -495,4 +495,65 @@
 
 .share-empty {
   margin-top: 24px;
+}
+
+/* 从 cloud.css 迁入的跨页 files-* / recycle 链接 */
+.recycle-parent-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-actions--plain {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  margin-top: 12px;
+}
+
+.files-name-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.files-name-stack .item-name {
+  font-weight: 500;
+}
+
+.files-name-url {
+  color: var(--faint);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 460px;
+}
+
+.spin-placeholder {
+  min-height: 140px;
+}
+
+/* 文件页拖放目标态（原 browser-view 规则迁到实际使用的 files-page） */
+.files-page.is-drop-target {
+  position: relative;
+}
+
+.files-page.is-drop-target::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  border-radius: 16px;
+  pointer-events: none;
+  z-index: 20;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* 文件名截断：列表多页共用，留在 files module */
+.item-name {
+  overflow-wrap: anywhere;
 }

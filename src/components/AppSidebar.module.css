@@ -1,0 +1,149 @@
+/* AppSidebar 窄轨 */
+.app-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 73px;
+  flex: none;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-border);
+  padding: 4px 0 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.app-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.rail-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: calc(100% - 8px);
+  margin: 0 4px;
+  padding: 6px 2px 5px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.15;
+  cursor: pointer;
+  user-select: none;
+}
+
+.rail-item:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+}
+
+.rail-item.is-active {
+  background: var(--sidebar-active);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(26, 26, 26, 0.06);
+}
+
+.rail-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 28px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.rail-item svg {
+  width: 24px;
+  height: 24px;
+}
+
+.rail-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+}
+
+.rail-badge {
+  position: absolute;
+  top: -5px;
+  right: -9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--sidebar-bg);
+}
+
+.rail-spacer {
+  flex: 1;
+  min-height: 12px;
+}
+
+.rail-user {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  margin-bottom: 6px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 0;
+  width: 100%;
+}
+
+.rail-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--inset);
+  color: var(--faint);
+}
+
+.rail-avatar svg {
+  width: 24px;
+  height: 24px;
+}
+
+.rail-user-name {
+  margin: 5px 0 0;
+  max-width: 68px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-user-meta {
+  margin: 1px 0 0;
+  color: var(--faint);
+  font-size: 10px;
+}

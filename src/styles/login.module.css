@@ -72,7 +72,7 @@
   margin-top: 16px;
 }
 
-.login-qr-actions .n-button {
+.login-qr-actions :global(.n-button) {
   width: 100%;
 }
 
@@ -172,7 +172,7 @@
   max-width: 190px;
 }
 
-.login-app-row .n-button {
+.login-app-row :global(.n-button) {
   margin-left: auto;
 }
 

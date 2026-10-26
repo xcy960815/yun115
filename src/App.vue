@@ -8,6 +8,8 @@ import { useDownloadListenerLifecycle } from './composables/useDownloads'
 import { useUploadListenerLifecycle } from './composables/useUploads'
 import { useSession } from './composables/useSession'
 import { dateZhCN, useAppTheme, zhCN } from './ui/naive'
+import appShellStyles from './styles/app-shell.module.css'
+import sharedStyles from './styles/shared.module.css'
 
 const { isDark, themeOverrides: activeThemeOverrides } = useAppTheme()
 
@@ -44,21 +46,21 @@ watch([authenticated, configured, bootstrapping], () => {
   >
     <n-message-provider>
       <n-dialog-provider>
-        <div v-if="showSidebar" class="app-shell-frame">
+        <div v-if="showSidebar" :class="appShellStyles['app-shell-frame']">
           <AppTitlebar />
-          <div class="app-shell-body">
+          <div :class="appShellStyles['app-shell-body']">
             <AppSidebar />
-            <div class="app-main">
+            <div :class="appShellStyles['app-main']">
               <RouterView />
             </div>
           </div>
         </div>
 
-        <div v-else class="app-shell">
-          <div class="app-frame">
-            <header class="topbar topbar--solo">
-              <div class="brand">
-                <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <div v-else :class="sharedStyles['app-shell']">
+          <div :class="sharedStyles['app-frame']">
+            <header :class="[sharedStyles['topbar'], sharedStyles['topbar--solo']]">
+              <div :class="sharedStyles['brand']">
+                <svg viewBox="0 0 40 40" aria-hidden="true" :class="sharedStyles['brand-mark']">
                   <rect width="40" height="40" rx="11" fill="currentColor" />
                   <path
                     d="M20 10v12m0 0 5-5m-5 5-5-5M12 26v3h16v-3"
@@ -74,29 +76,29 @@ watch([authenticated, configured, bootstrapping], () => {
                   <p>macOS 桌面客户端 · 独立实现</p>
                 </div>
               </div>
-              <div class="topbar-actions">
-                <span class="phase-tag">{{ phaseTag }}</span>
+              <div :class="sharedStyles['topbar-actions']">
+                <span :class="sharedStyles['phase-tag']">{{ phaseTag }}</span>
               </div>
             </header>
 
-            <main v-if="bootError" class="state-page">
-              <section class="panel setup-panel">
-                <p class="eyebrow">启动失败</p>
+            <main v-if="bootError" :class="sharedStyles['state-page']">
+              <section :class="[sharedStyles['panel'], sharedStyles['setup-panel']]">
+                <p :class="sharedStyles['eyebrow']">启动失败</p>
                 <h2>无法读取本机状态</h2>
-                <p class="muted">{{ bootError.message }}</p>
+                <p :class="sharedStyles['muted']">{{ bootError.message }}</p>
                 <n-button type="primary" @click="loadBootstrap">重试</n-button>
               </section>
             </main>
 
-            <main v-else-if="bootstrapping || !bootstrap" class="state-page">
-              <p class="muted">正在启动…</p>
+            <main v-else-if="bootstrapping || !bootstrap" :class="sharedStyles['state-page']">
+              <p :class="sharedStyles['muted']">正在启动…</p>
             </main>
 
-            <div v-else class="app-content">
+            <div v-else :class="sharedStyles['app-content']">
               <RouterView />
             </div>
 
-            <footer class="app-footer">
+            <footer :class="sharedStyles['app-footer']">
               <span v-if="bootstrap">
                 应用 {{ bootstrap.appVersion }} · 核心 {{ bootstrap.coreVersion }}
               </span>

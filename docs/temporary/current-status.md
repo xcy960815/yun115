@@ -2,6 +2,10 @@
 
 状态整理日期：2026-10-26（第十八轮：右键菜单辅助抽取与代码风格整理）。本文是接续任务的状态入口；长期边界见 [AGENTS.md](../../AGENTS.md)，逐轮证据见 [归档](../archive/README.md)。工作区可能有其他 AI 的进行中修改，接手前重新检查，不将本页当作实时任务锁。
 
+## 本轮样式架构（2026-10-26，CSS Modules）
+
+已取消 `src/styles/index.css` 全局桶；`main.ts` 只引 `global.css`（tokens/base/naive-portals）。各页与壳层改为 `*.module.css` + Vue `:class` 绑定，`VideoPlayerModal` 仍用 scoped。说明见 [css-modules-migration.md](./css-modules-migration.md) 与前端页面标准。
+
 ## 本轮样式细节（2026-10-26，窗口截图复检）
 
 对照 115-Desktop 1.5.6 运行窗口截图（ScreenCaptureKit 窗口捕获，ThemeMode Dark、ThemeColor `#007aff`、窗口 1000×700）。配置见 `~/Library/Application Support/115-Desktop/config.json` 的 QFluentWidgets。未为对齐增加假功能（全局文件搜索、百宝箱、标题栏右侧工具等仍推迟）。

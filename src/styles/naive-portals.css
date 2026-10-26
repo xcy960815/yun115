@@ -1,0 +1,5 @@
+/* Naive UI 传送门/遮罩：必须保持全局，因挂到 body 且无本地 class。 */
+/* 深色弹层遮罩 30% —— 与 naive.ts 主题覆盖对齐。 */
+:root[data-theme='dark'] .n-modal-mask {
+  background-color: rgba(0, 0, 0, 0.3);
+}

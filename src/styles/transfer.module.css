@@ -76,7 +76,7 @@
   cursor: default;
 }
 
-.transfer-table .files-name-url {
+.transfer-name-clip {
   max-width: 100%;
 }
 
@@ -89,7 +89,7 @@
   white-space: nowrap;
 }
 
-.transfer-progress-cell .n-progress {
+.transfer-progress-cell :global(.n-progress) {
   width: 100%;
 }
 
@@ -104,7 +104,7 @@
   white-space: nowrap;
 }
 
-.transfer-table .download-status {
+.transfer-status {
   font-size: 12.5px;
   letter-spacing: 0.02em;
 }
@@ -116,7 +116,7 @@
   overflow: hidden;
 }
 
-.transfer-task-actions .n-button {
+.transfer-task-actions :global(.n-button) {
   flex: none;
 }
 

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useOfflineActiveCount } from '../composables/useOfflineActiveCount'
 import { useSession } from '../composables/useSession'
 import { useAppTheme } from '../ui/naive'
+import styles from './AppSidebar.module.css'
 
 const route = useRoute()
 const router = useRouter()
@@ -135,24 +136,23 @@ function onSelect(key: string) {
 </script>
 
 <template>
-  <nav class="app-rail" aria-label="主导航">
-    <div class="rail-nav">
+  <nav aria-label="主导航" :class="styles['app-rail']">
+    <div :class="styles['rail-nav']">
       <button
         v-for="item in mainItems"
         :key="item.key"
         type="button"
-        class="rail-item"
-        :class="{ 'is-active': activeKey === item.key }"
         @click="onSelect(item.key)"
+        :class="[styles['rail-item'], activeKey === item.key ? styles['is-active'] : undefined]"
       >
-        <span class="rail-icon-wrap">
+        <span :class="styles['rail-icon-wrap']">
           <component
             :is="activeKey === item.key && item.activeIcon ? item.activeIcon : item.icon"
           />
           <span
             v-if="item.key === 'cloud' && offlineActiveCount > 0"
-            class="rail-badge"
             :title="`进行中 ${offlineActiveCount} 个`"
+            :class="styles['rail-badge']"
             >{{ offlineActiveCount > 99 ? '99+' : offlineActiveCount }}</span
           >
         </span>
@@ -160,16 +160,16 @@ function onSelect(key: string) {
       </button>
     </div>
 
-    <div class="rail-spacer" />
+    <div :class="styles['rail-spacer']" />
 
     <button
       type="button"
-      class="rail-user"
       :disabled="!canEnterLogin"
       :title="canEnterLogin ? '去登录' : undefined"
       @click="canEnterLogin && router.push({ name: 'login' })"
+      :class="styles['rail-user']"
     >
-      <span class="rail-avatar" aria-hidden="true">
+      <span aria-hidden="true" :class="styles['rail-avatar']">
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
           <circle cx="12" cy="8.6" r="3.4" stroke="currentColor" stroke-width="1.7" />
           <path
@@ -180,25 +180,27 @@ function onSelect(key: string) {
           />
         </svg>
       </span>
-      <span class="rail-user-name">{{ phaseTag }}</span>
-      <span v-if="bootstrap" class="rail-user-meta">v{{ bootstrap.appVersion }}</span>
+      <span :class="styles['rail-user-name']">{{ phaseTag }}</span>
+      <span v-if="bootstrap" :class="styles['rail-user-meta']">v{{ bootstrap.appVersion }}</span>
     </button>
 
-    <div class="rail-nav">
+    <div :class="styles['rail-nav']">
       <button
         type="button"
-        class="rail-item"
-        :class="{ 'is-active': activeKey === settingsItem.key }"
         @click="onSelect(settingsItem.key)"
+        :class="[
+          styles['rail-item'],
+          activeKey === settingsItem.key ? styles['is-active'] : undefined
+        ]"
       >
         <component :is="settingsItem.icon" />
         <span>{{ settingsItem.label }}</span>
       </button>
       <button
         type="button"
-        class="rail-item"
         :title="`外观：${appearanceLabel}（点击切换）`"
         @click="onSelect('appearance')"
+        :class="styles['rail-item']"
       >
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <path
@@ -216,7 +218,7 @@ function onSelect(key: string) {
         </svg>
         <span>{{ appearanceLabel }}</span>
       </button>
-      <button type="button" class="rail-item" @click="onSelect('logout')">
+      <button type="button" @click="onSelect('logout')" :class="styles['rail-item']">
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <template v-if="authenticated">
             <path

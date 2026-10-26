@@ -1,10 +1,11 @@
 /* 云下载：参考端为「主按钮 + 下拉箭头」的拆分按钮。 */
+
 .cloud-add-split {
   display: flex;
   align-items: stretch;
 }
 
-.cloud-add-split .n-button {
+.cloud-add-split :global(.n-button) {
   border-radius: 8px 0 0 8px;
 }
 
@@ -35,6 +36,7 @@
 }
 
 /* 云下载添加任务弹层：参考端为内容区上方的创建面板。 */
+
 .cloud-add-modal {
   display: flex;
   flex-direction: column;
@@ -109,7 +111,7 @@
   font-weight: 500;
 }
 
-.cloud-add-folder .n-input {
+.cloud-add-folder :global(.n-input) {
   width: 200px;
 }
 
@@ -145,27 +147,26 @@
 }
 
 /* 参考端深色弹层遮罩约 30% 黑，保留更多背景层级。 */
-:root[data-theme='dark'] .n-modal-mask {
-  background-color: rgba(0, 0, 0, 0.3);
-}
 
 /* 参考端创建云下载任务面板使用中性灰，而不是主界面的蓝灰面板。 */
-:root[data-theme='dark'] .cloud-add-modal {
+
+:global(:root[data-theme='dark']) .cloud-add-modal {
   border-color: var(--modal-border);
   background: var(--modal-panel);
 }
 
-:root[data-theme='dark'] .cloud-add-modal .cloud-add-foot,
-:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
+:global(:root[data-theme='dark']) .cloud-add-modal .cloud-add-foot,
+:global(:root[data-theme='dark']) .cloud-add-modal .cloud-add-bt {
   border-color: var(--modal-border);
 }
 
-:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
+:global(:root[data-theme='dark']) .cloud-add-modal .cloud-add-bt {
   background: var(--modal-inset);
 }
 
 /* Naive UI 把主题变量写成元素内联样式，这里的 !important 用于覆盖内联值。 */
-:root[data-theme='dark'] .cloud-add-modal .n-input {
+
+:global(:root[data-theme='dark']) .cloud-add-modal :global(.n-input) {
   --n-color: var(--modal-inset) !important;
   --n-color-focus: var(--modal-inset) !important;
   --n-border: 1px solid var(--modal-border) !important;
@@ -175,8 +176,8 @@
   --n-text-color: #ffffff !important;
 }
 
-:root[data-theme='dark'] .cloud-add-modal .n-button--secondary,
-:root[data-theme='dark'] .folder-picker-dialog .n-button--secondary {
+:global(:root[data-theme='dark']) .cloud-add-modal :global(.n-button--secondary),
+:global(:root[data-theme='dark']) .folder-picker-dialog :global(.n-button--secondary) {
   --n-color: var(--modal-secondary) !important;
   --n-color-hover: var(--modal-secondary-hover) !important;
   --n-color-pressed: var(--modal-secondary-pressed) !important;
@@ -191,8 +192,12 @@
   --n-text-color-focus: #ffffff !important;
 }
 
-:root[data-theme='dark'] .cloud-add-modal .n-button--primary-type.n-button--disabled,
-:root[data-theme='dark'] .folder-picker-dialog .n-button--primary-type.n-button--disabled {
+:global(:root[data-theme='dark'])
+  .cloud-add-modal
+  :global(.n-button--primary-type.n-button--disabled),
+:global(:root[data-theme='dark'])
+  .folder-picker-dialog
+  :global(.n-button--primary-type.n-button--disabled) {
   border-color: var(--modal-disabled);
   background: var(--modal-disabled);
   color: var(--modal-disabled-text);
@@ -252,7 +257,7 @@
   gap: 6px;
 }
 
-.cloud-add-drop-actions .files-link-btn {
+.cloud-add-drop-link {
   padding: 0;
 }
 
@@ -262,7 +267,7 @@
   align-items: center;
 }
 
-.cloud-add-folder-row .n-input {
+.cloud-add-folder-row :global(.n-input) {
   flex: 1;
 }
 
@@ -282,6 +287,7 @@
 }
 
 /* 目录选择：参考端为独立弹窗，不再挤压主表单高度。 */
+
 .folder-picker-dialog {
   display: flex;
   flex-direction: column;
@@ -409,59 +415,25 @@
   gap: 8px;
 }
 
-.recycle-parent-link {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-:root[data-theme='dark'] .cloud-add-drop {
+:global(:root[data-theme='dark']) .cloud-add-drop {
   background: var(--modal-inset);
   border-color: var(--modal-border-hover);
 }
 
-:root[data-theme='dark'] .folder-picker-dialog {
+:global(:root[data-theme='dark']) .folder-picker-dialog {
   border-color: var(--modal-border);
   background: var(--modal-panel);
 }
 
-:root[data-theme='dark'] .folder-picker-dialog__foot {
+:global(:root[data-theme='dark']) .folder-picker-dialog__foot {
   border-color: var(--modal-border);
 }
 
-:root[data-theme='dark'] .folder-picker-dialog__item:hover:not(:disabled) {
+:global(:root[data-theme='dark']) .folder-picker-dialog__item:hover:not(:disabled) {
   background: var(--modal-secondary);
 }
 
 /* 云下载页：无面板底色的操作行、名称+链接双行单元格、参考端样式空态 */
-.files-actions--plain {
-  border: none;
-  background: transparent;
-  padding: 0 2px;
-  margin-top: 12px;
-}
-
-.files-name-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.files-name-stack .item-name {
-  font-weight: 500;
-}
-
-.files-name-url {
-  color: var(--faint);
-  font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 460px;
-}
 
 .inline-form-bar__grow {
   flex: 1 1 420px;
