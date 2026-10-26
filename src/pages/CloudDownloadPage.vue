@@ -458,10 +458,7 @@ const {
                 secondary
                 size="small"
                 :disabled="writing || previewingTorrent || loggedOut"
-                @click="
-                  addMode = 'bt'
-                  previewBtFromLocal()
-                "
+                @click="previewBtFromLocal"
               >
                 选择种子…
               </n-button>

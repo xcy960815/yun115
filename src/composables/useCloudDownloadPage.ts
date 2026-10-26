@@ -355,6 +355,7 @@ export function useCloudDownloadPage() {
   }
 
   async function previewBtFromLocal() {
+    addMode.value = 'bt'
     const gate = liveAccessError()
     if (gate) {
       writeError.value = gate
