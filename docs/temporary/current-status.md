@@ -2,14 +2,14 @@
 
 状态整理日期：2026-10-26（第十八轮：右键菜单辅助抽取与代码风格整理）。本文是接续任务的状态入口；长期边界见 [AGENTS.md](../../AGENTS.md)，逐轮证据见 [归档](../archive/README.md)。工作区可能有其他 AI 的进行中修改，接手前重新检查，不将本页当作实时任务锁。
 
-## 本轮样式细节（2026-10-26）
+## 本轮样式细节（2026-10-26，窗口截图复检）
 
-对照 115-Desktop 1.5.6 已有采样与本机配置（ThemeColor `#007aff`、ThemeMode Dark、窗口 1000×700、PingFang SC）。本机 Screen Recording TCC 拒绝窗口截图，未做新一轮像素采样；在既有令牌上做密度与空态统一。
+对照 115-Desktop 1.5.6 运行窗口截图（ScreenCaptureKit 窗口捕获，ThemeMode Dark、ThemeColor `#007aff`、窗口 1000×700）。配置见 `~/Library/Application Support/115-Desktop/config.json` 的 QFluentWidgets。未为对齐增加假功能（全局文件搜索、百宝箱、标题栏右侧工具等仍推迟）。
 
-- 列表空态统一为 `ListEmptyState.vue`（主页/回收站/分享/云下载/传输），去掉列表页 NEmpty。
-- 表头高度 34px、操作行/面包屑/底栏/主区内边距略收紧；侧栏 72px、字号 12px。
-- 标题栏品牌字号 13px；字体栈优先 PingFang SC（与参考端 FontFamilies 一致）。
-- 分享页改为与其它列表页相同的 title-row + 空态占位，不增加假功能。
+- 深色标题栏改为与侧栏同色 `#19212a`（原 `#272e37`）；标题栏搜索底仍为 `#272e37`。
+- 表头 sticky 底改为 `--panel`（深色采样 `#2b333c`）；侧栏宽 73px（边缘采样）。
+- 设置页行卡片略收紧（min-height 62px）；不新增设置项。
+- 列表空态 `ListEmptyState.vue`、表头 34px、PingFang SC 等上一轮密度改动保留。
 
 ## 当前方向与阻塞
 

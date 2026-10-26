@@ -17,8 +17,8 @@
 
 对照 115-Desktop 1.5.6 采样建立；主页、回收站、云下载三页已接入。后续页面对齐时优先复用以下资产，不再各页新写：
 
-- 令牌在 `src/styles/tokens.css`：`--accent: #007aff`、`--page: #f7f9fc`、`--sidebar-bg: #f0f4f9`、`--panel-border: #e8eaed`、`--inset: #f2f4f7`（行悬停/选中底），深色为同族换算（参考端深色未观察，未验证）。
-- 窄侧边栏是手写组件 `src/components/AppSidebar.vue`（72px、图标上文字下、激活白卡片+左蓝条），NMenu 已弃用；导航/外观/登录行为挂在同一 composable 上。
+- 令牌在 `src/styles/tokens.css`：`--accent: #007aff`、`--page: #f7f9fc`、`--sidebar-bg: #f0f4f9`、`--panel-border: #e8eaed`、`--inset: #f2f4f7`（行悬停/选中底）；深色页 `#202831`、侧栏/标题栏 `#19212a`、面板 `#2b333c`、强调 `#298fff`（2026-10-26 窗口截图复核）。
+- 窄侧边栏是手写组件 `src/components/AppSidebar.vue`（73px、图标上文字下、激活白卡片+左蓝条），NMenu 已弃用；导航/外观/登录行为挂在同一 composable 上。
 - 列表页表格用 `.files-table` 手写体系（44px 行高、34px sticky 表头、圆角方形复选框），NDataTable 已从主页/回收站/云下载移除；替换时保留原列渲染逻辑、事件与行点击。
 - 页头 `.files-title-row`（26px 标题+可选灰色说明+右侧 `.files-crumbs-tools`）、操作行 `.files-actions`（白面板）与 `--plain` 变体（无底色，云下载用）、底栏 `.files-bottom-bar`（全选/反选/计数/翻页）、悬浮刷新 `.files-fab`。
 - 全选/反选/清除是对既有选中 Set 的纯前端操作，不新增 IPC。

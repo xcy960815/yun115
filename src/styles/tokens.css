@@ -45,7 +45,7 @@
   --page: #202831;
   --sidebar-bg: #19212a;
   --sidebar-active: #3f464d;
-  --titlebar-bg: #272e37;
+  --titlebar-bg: #19212a; /* 与侧栏同色；2026-10-26 窗口截图像素采样 */
   --panel: #2b333c;
   --panel-solid: #2b333c;
   --panel-border: #323a42;
