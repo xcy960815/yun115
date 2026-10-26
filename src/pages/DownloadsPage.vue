@@ -10,6 +10,7 @@ import {
 import { computed, onMounted, ref } from 'vue'
 import type { DownloadTaskView, UploadTaskView } from '../api/desktop'
 import { useContextMenu } from '../composables/useContextMenu'
+import { useRowSelection } from '../composables/useRowSelection'
 import { useDownloads } from '../composables/useDownloads'
 import { useSession } from '../composables/useSession'
 import { useUploads } from '../composables/useUploads'
@@ -44,8 +45,9 @@ const {
 } = useUploads()
 
 const activeTab = ref<TransferTab>('downloads')
-const selectedDownloads = ref<Set<string>>(new Set())
-const selectedUploads = ref<Set<string>>(new Set())
+
+const downloadSelection = useRowSelection(downloads, (task) => task.id)
+const uploadSelection = useRowSelection(uploads, (task) => task.id)
 
 const {
   ctxMenuShow,
@@ -61,11 +63,10 @@ const {
 const currentTasks = computed<Array<DownloadTaskView | UploadTaskView>>(() =>
   activeTab.value === 'downloads' ? downloads.value : uploads.value
 )
-const currentSelectedIds = computed(() =>
-  activeTab.value === 'downloads' ? selectedDownloads.value : selectedUploads.value
-)
 const selectedTasks = computed(() =>
-  currentTasks.value.filter((task) => currentSelectedIds.value.has(task.id))
+  activeTab.value === 'downloads'
+    ? downloadSelection.selectedItems.value
+    : uploadSelection.selectedItems.value
 )
 const selectedBytes = computed(() =>
   selectedTasks.value.reduce((total, task) => total + task.bytesTotal, 0)
@@ -93,42 +94,41 @@ function switchTab(tab: TransferTab) {
   activeTab.value = tab
 }
 
-function updateSelection(next: Set<string>) {
-  if (activeTab.value === 'downloads') selectedDownloads.value = next
-  else selectedUploads.value = next
+function activeSelection() {
+  return activeTab.value === 'downloads' ? downloadSelection : uploadSelection
 }
 
-function rowChecked(id: string) {
-  return currentSelectedIds.value.has(id)
+function rowChecked(task: DownloadTaskView | UploadTaskView) {
+  return activeSelection().selectedIds.value.has(task.id)
 }
 
-function toggleSelected(id: string) {
-  const next = new Set(currentSelectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  updateSelection(next)
+function toggleSelected(task: DownloadTaskView | UploadTaskView) {
+  const selection = activeSelection()
+  const next = new Set(selection.selectedIds.value)
+  if (next.has(task.id)) next.delete(task.id)
+  else next.add(task.id)
+  selection.selectedIds.value = next
 }
 
 function selectAllPage() {
-  updateSelection(new Set(currentTasks.value.map((task) => task.id)))
+  activeSelection().selectAllPage()
 }
 
 function invertSelection() {
-  const next = new Set<string>()
-  for (const task of currentTasks.value) {
-    if (!currentSelectedIds.value.has(task.id)) next.add(task.id)
-  }
-  updateSelection(next)
+  activeSelection().invertSelection()
 }
 
 function clearSelection() {
-  updateSelection(new Set())
+  activeSelection().clearSelection()
 }
 
 function onRowContextMenu(event: MouseEvent, task: DownloadTaskView | UploadTaskView) {
+  const selection = activeSelection()
   openRowCtxMenu(event, task, {
-    isSelected: (entry) => currentSelectedIds.value.has(entry.id),
-    selectOnly: (entry) => updateSelection(new Set([entry.id]))
+    isSelected: (entry) => selection.selectedIds.value.has(entry.id),
+    selectOnly: (entry) => {
+      selection.selectedIds.value = new Set([entry.id])
+    }
   })
 }
 
@@ -278,14 +278,14 @@ function onCtxMenuSelect(key: string | number) {
               <tr
                 v-for="task in downloads"
                 :key="task.id"
-                :class="{ 'is-selected': rowChecked(task.id) }"
+                :class="{ 'is-selected': rowChecked(task) }"
                 @contextmenu="onRowContextMenu($event, task)"
               >
                 <td @click.stop>
                   <n-checkbox
                     size="small"
-                    :checked="rowChecked(task.id)"
-                    @update:checked="() => toggleSelected(task.id)"
+                    :checked="rowChecked(task)"
+                    @update:checked="() => toggleSelected(task)"
                   />
                 </td>
                 <td>
@@ -439,14 +439,14 @@ function onCtxMenuSelect(key: string | number) {
               <tr
                 v-for="task in uploads"
                 :key="task.id"
-                :class="{ 'is-selected': rowChecked(task.id) }"
+                :class="{ 'is-selected': rowChecked(task) }"
                 @contextmenu="onRowContextMenu($event, task)"
               >
                 <td @click.stop>
                   <n-checkbox
                     size="small"
-                    :checked="rowChecked(task.id)"
-                    @update:checked="() => toggleSelected(task.id)"
+                    :checked="rowChecked(task)"
+                    @update:checked="() => toggleSelected(task)"
                   />
                 </td>
                 <td>

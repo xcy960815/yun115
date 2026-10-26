@@ -41,6 +41,7 @@ import {
 } from '../api/desktop'
 import { useConfirm } from '../composables/useConfirm'
 import { useContextMenu } from '../composables/useContextMenu'
+import { useRowSelection } from '../composables/useRowSelection'
 import { bumpOfflineActiveCount } from '../composables/useOfflineActiveCount'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
@@ -78,8 +79,6 @@ const torrentPreviewSource = ref<TorrentPreviewSource | null>(null)
 const torrentWanted = ref<Set<number>>(new Set())
 const previewingTorrent = ref(false)
 
-const selectedHashes = ref<Set<string>>(new Set())
-
 const {
   ctxMenuShow,
   ctxMenuX,
@@ -91,9 +90,15 @@ const {
   onRowContextMenu: openRowCtxMenu
 } = useContextMenu<OfflineTask>()
 
-const selectedTasks = computed(() =>
-  tasks.value.filter((task) => selectedHashes.value.has(task.infoHash))
-)
+const {
+  selectedIds: selectedHashes,
+  selectedItems: selectedTasks,
+  rowChecked,
+  toggleSelected,
+  selectAllPage,
+  invertSelection,
+  clearSelection
+} = useRowSelection(tasks, (task) => task.infoHash)
 
 const quotaLabel = computed(() => {
   if (!quota.value) return null
@@ -226,7 +231,7 @@ async function loadTasks(nextPage: number) {
     pageCount.value = result.pageCount
     count.value = result.count
     hasMore.value = result.hasMore
-    selectedHashes.value = new Set()
+    clearSelection()
   } catch (error) {
     if (request !== listRequest) return
     const normalized = toDesktopError(error)
@@ -235,29 +240,6 @@ async function loadTasks(nextPage: number) {
   } finally {
     if (request === listRequest) loading.value = false
   }
-}
-
-function rowChecked(task: OfflineTask) {
-  return selectedHashes.value.has(task.infoHash)
-}
-
-function toggleSelected(task: OfflineTask) {
-  const next = new Set(selectedHashes.value)
-  if (next.has(task.infoHash)) next.delete(task.infoHash)
-  else next.add(task.infoHash)
-  selectedHashes.value = next
-}
-
-function selectAllPage() {
-  selectedHashes.value = new Set(tasks.value.map((task) => task.infoHash))
-}
-
-function invertSelection() {
-  const next = new Set<string>()
-  for (const task of tasks.value) {
-    if (!selectedHashes.value.has(task.infoHash)) next.add(task.infoHash)
-  }
-  selectedHashes.value = next
 }
 
 function statusLabel(status: number): string {
@@ -1075,7 +1057,7 @@ function onCtxMenuSelect(key: string | number) {
           type="button"
           class="files-link-btn"
           :disabled="loading"
-          @click="selectedHashes = new Set()"
+          @click="clearSelection"
         >
           清除
         </button>

@@ -18,29 +18,19 @@ import {
   restoreAllRecycle,
   restoreRecycle,
   toDesktopError,
-  type BatchMutationResult,
   type DesktopError,
   type RecycleItem
 } from '../api/desktop'
 import { useConfirm } from '../composables/useConfirm'
 import { useContextMenu } from '../composables/useContextMenu'
+import { useMutationNotice } from '../composables/useMutationNotice'
+import { useRowSelection } from '../composables/useRowSelection'
 import { useSession } from '../composables/useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
-interface MutationFailure {
-  name: string
-  message: string
-}
-interface MutationNotice {
-  title: string
-  succeeded: number
-  failures: MutationFailure[]
-  unverified: number
-  note: string | null
-}
-
 const { authenticated, liveAccessError, handleAuthError } = useSession()
 const { askConfirm } = useConfirm()
+const { writeError, mutationNotice, closeMutationNotice, applyMutationResult } = useMutationNotice()
 const router = useRouter()
 
 const recycleItems = ref<RecycleItem[]>([])
@@ -51,12 +41,9 @@ const recycleHasMore = ref(false)
 const recyclePasswordProtected = ref(false)
 const recycleLoading = ref(false)
 const recycleError = ref<DesktopError | null>(null)
-const recycleSelectedIds = ref<Set<string>>(new Set())
 let recycleRequest = 0
 
 const writing = ref(false)
-const writeError = ref<DesktopError | null>(null)
-const mutationNotice = ref<MutationNotice | null>(null)
 
 const {
   ctxMenuShow,
@@ -76,9 +63,16 @@ const recyclePageSizeOptions = [
   { label: '100', value: 100 }
 ]
 
-const recycleSelectedItems = computed(() =>
-  recycleItems.value.filter((item) => recycleSelectedIds.value.has(item.id))
-)
+const {
+  selectedIds: recycleSelectedIds,
+  selectedItems: recycleSelectedItems,
+  rowChecked,
+  toggleSelected,
+  selectAllPage,
+  invertSelection,
+  clearSelection
+} = useRowSelection(recycleItems, (item) => item.id)
+
 const recycleRangeLabel = computed(() => {
   if (recycleCount.value === 0) return '共 0 项'
   return `第 ${recycleOffset.value + 1}–${recycleOffset.value + recycleItems.value.length} 项，共 ${recycleCount.value} 项`
@@ -113,7 +107,7 @@ async function loadRecycle(nextOffset: number) {
     recyclePageSize.value = page.limit
     recycleHasMore.value = page.hasMore
     recyclePasswordProtected.value = page.passwordProtected
-    recycleSelectedIds.value = new Set()
+    clearSelection()
   } catch (error) {
     if (request !== recycleRequest) return
     const normalized = toDesktopError(error)
@@ -121,69 +115,6 @@ async function loadRecycle(nextOffset: number) {
     await handleAuthError(normalized)
   } finally {
     if (request === recycleRequest) recycleLoading.value = false
-  }
-}
-
-function rowChecked(item: RecycleItem) {
-  return recycleSelectedIds.value.has(item.id)
-}
-
-function toggleSelected(item: RecycleItem) {
-  const next = new Set(recycleSelectedIds.value)
-  if (next.has(item.id)) next.delete(item.id)
-  else next.add(item.id)
-  recycleSelectedIds.value = next
-}
-
-function selectAllPage() {
-  recycleSelectedIds.value = new Set(recycleItems.value.map((item) => item.id))
-}
-
-function invertSelection() {
-  const next = new Set<string>()
-  for (const item of recycleItems.value) {
-    if (!recycleSelectedIds.value.has(item.id)) next.add(item.id)
-  }
-  recycleSelectedIds.value = next
-}
-
-function closeMutationNotice() {
-  mutationNotice.value = null
-  writeError.value = null
-}
-
-function applyMutationResult(
-  title: string,
-  result: BatchMutationResult,
-  names: Map<string, string>
-) {
-  if (!result.itemized) {
-    mutationNotice.value = {
-      title,
-      succeeded: 0,
-      failures: [],
-      unverified: result.outcomes.length,
-      note: '服务端未返回逐项结果，请刷新后自行核对，不能假定全部成功。'
-    }
-    return
-  }
-  const failures: MutationFailure[] = []
-  let succeeded = 0
-  for (const outcome of result.outcomes) {
-    if (outcome.ok) succeeded += 1
-    else {
-      failures.push({
-        name: names.get(outcome.id) ?? '项目',
-        message: outcome.error?.message ?? '操作未成功'
-      })
-    }
-  }
-  mutationNotice.value = {
-    title,
-    succeeded,
-    failures,
-    unverified: 0,
-    note: null
   }
 }
 
@@ -461,7 +392,7 @@ function onCtxMenuSelect(key: string | number) {
       <n-button secondary size="small" :disabled="writing" @click="requestPurgeSelected">
         永久删除…
       </n-button>
-      <n-button secondary size="small" :disabled="writing" @click="recycleSelectedIds = new Set()">
+      <n-button secondary size="small" :disabled="writing" @click="clearSelection">
         取消选择
       </n-button>
     </section>

@@ -1561,8 +1561,6 @@ struct UploadInitResult {
 
 #[derive(Debug, Clone)]
 struct UploadResumeResult {
-    #[allow(dead_code)]
-    pick_code: Option<String>,
     bucket: Option<String>,
     object: Option<String>,
     callback: Option<String>,
@@ -1673,12 +1671,12 @@ fn parse_upload_init(value: &Value) -> Result<UploadInitResult, CoreError> {
 fn parse_upload_resume(value: &Value) -> Result<UploadResumeResult, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = json::object(&data)?;
-    let pick_code = optional_nonempty(object.get("pick_code"))?;
+    // pick_code is returned by resume but resume flow already holds the active code.
+    let _pick_code = optional_nonempty(object.get("pick_code"))?;
     let bucket = optional_nonempty(object.get("bucket"))?;
     let object_key = optional_nonempty(object.get("object"))?;
     let (callback, callback_var) = parse_callback(object.get("callback"))?;
     Ok(UploadResumeResult {
-        pick_code,
         bucket,
         object: object_key,
         callback,
