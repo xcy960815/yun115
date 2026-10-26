@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ListEmptyState from '../../components/ListEmptyState.vue'
+import ListEmptyState from '../../components/ListEmptyState/index.vue'
 </script>
 
 <template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown } from 'naive-ui'
 import { useDownloadsPage } from '../../composables/useDownloadsPage'
-import ListEmptyState from '../../components/ListEmptyState.vue'
+import ListEmptyState from '../../components/ListEmptyState/index.vue'
 const {
   refreshAll,
   switchTab,

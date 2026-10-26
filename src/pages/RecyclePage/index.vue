@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown, NSelect, NSpin } from 'naive-ui'
-import ListEmptyState from '../../components/ListEmptyState.vue'
+import ListEmptyState from '../../components/ListEmptyState/index.vue'
 import { useRecyclePage } from '../../composables/useRecyclePage'
 const {
   loadRecycle,

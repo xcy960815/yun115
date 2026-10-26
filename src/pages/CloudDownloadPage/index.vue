@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin, NSwitch } from 'naive-ui'
 import { useCloudDownloadPage } from '../../composables/useCloudDownloadPage'
-import ListEmptyState from '../../components/ListEmptyState.vue'
+import ListEmptyState from '../../components/ListEmptyState/index.vue'
 const {
   openAddModal,
   onAddMenuSelect,

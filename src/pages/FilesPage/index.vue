@@ -9,8 +9,8 @@ import {
   NSelect,
   NSpin
 } from 'naive-ui'
-import ListEmptyState from '../../components/ListEmptyState.vue'
-import VideoPlayerModal from '../../components/VideoPlayerModal.vue'
+import ListEmptyState from '../../components/ListEmptyState/index.vue'
+import VideoPlayerModal from '../../components/VideoPlayerModal/index.vue'
 import { useFilesPage } from '../../composables/useFilesPage'
 const {
   activateFile,

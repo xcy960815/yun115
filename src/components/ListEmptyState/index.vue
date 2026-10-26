@@ -108,5 +108,5 @@ withDefaults(
 </template>
 
 <style lang="less" scoped>
-@import '../styles/files.less';
+@import '../../styles/files.less';
 </style>

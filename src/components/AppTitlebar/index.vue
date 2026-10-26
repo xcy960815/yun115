@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useSession } from '../composables/useSession'
-import { useSettingsSearch } from '../composables/useSettingsSearch'
+import { useSession } from '../../composables/useSession'
+import { useSettingsSearch } from '../../composables/useSettingsSearch'
 const route = useRoute()
 const { bootstrap } = useSession()
 const { settingsSearchQuery, clearSettingsSearch } = useSettingsSearch()

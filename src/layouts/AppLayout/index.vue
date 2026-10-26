@@ -2,11 +2,11 @@
 import { NButton } from 'naive-ui'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import AppSidebar from '../components/AppSidebar.vue'
-import AppTitlebar from '../components/AppTitlebar.vue'
-import { useDownloadListenerLifecycle } from '../composables/useDownloads'
-import { useUploadListenerLifecycle } from '../composables/useUploads'
-import { useSession } from '../composables/useSession'
+import AppSidebar from '../../components/AppSidebar/index.vue'
+import AppTitlebar from '../../components/AppTitlebar/index.vue'
+import { useDownloadListenerLifecycle } from '../../composables/useDownloads'
+import { useUploadListenerLifecycle } from '../../composables/useUploads'
+import { useSession } from '../../composables/useSession'
 
 const route = useRoute()
 const router = useRouter()
@@ -96,6 +96,6 @@ watch([authenticated, configured, bootstrapping], () => {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/app-shell.less';
-@import '../styles/shared.less';
+@import '../../styles/app-shell.less';
+@import '../../styles/shared.less';
 </style>

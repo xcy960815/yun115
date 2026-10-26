@@ -6,7 +6,7 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      component: () => import('../layouts/AppLayout.vue'),
+      component: () => import('../layouts/AppLayout/index.vue'),
       children: [
         {
           path: '',

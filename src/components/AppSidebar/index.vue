@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, h, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useOfflineActiveCount } from '../composables/useOfflineActiveCount'
-import { useSession } from '../composables/useSession'
-import { useAppTheme } from '../ui/naive'
+import { useOfflineActiveCount } from '../../composables/useOfflineActiveCount'
+import { useSession } from '../../composables/useSession'
+import { useAppTheme } from '../../ui/naive'
 const route = useRoute()
 const router = useRouter()
 const { authenticated, configured, phaseTag, signOut, bootstrap } = useSession()
