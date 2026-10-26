@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton, NInput, NInputNumber, NSpin, NSwitch } from 'naive-ui'
-import { useSettingsPage } from '../composables/useSettingsPage'
+import { useSettingsPage } from '../../composables/useSettingsPage'
 const {
   openSearchResult,
   loadUserInfo,
@@ -660,7 +660,7 @@ const {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/shared.less';
-@import '../styles/files.less';
-@import '../styles/settings.less';
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
+@import '../../styles/settings.less';
 </style>

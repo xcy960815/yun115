@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin, NSwitch } from 'naive-ui'
-import { useCloudDownloadPage } from '../composables/useCloudDownloadPage'
-import ListEmptyState from '../components/ListEmptyState.vue'
+import { useCloudDownloadPage } from '../../composables/useCloudDownloadPage'
+import ListEmptyState from '../../components/ListEmptyState.vue'
 const {
   openAddModal,
   onAddMenuSelect,
@@ -777,7 +777,7 @@ const {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/shared.less';
-@import '../styles/files.less';
-@import '../styles/cloud.less';
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
+@import '../../styles/cloud.less';
 </style>

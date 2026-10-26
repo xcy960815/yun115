@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ListEmptyState from '../components/ListEmptyState.vue'
+import ListEmptyState from '../../components/ListEmptyState.vue'
 </script>
 
 <template>
@@ -15,5 +15,6 @@ import ListEmptyState from '../components/ListEmptyState.vue'
 </template>
 
 <style lang="less" scoped>
-@import '../styles/files.less';
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
 </style>

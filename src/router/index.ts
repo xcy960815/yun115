@@ -20,43 +20,43 @@ const router = createRouter({
         {
           path: 'login',
           name: 'login',
-          component: () => import('../pages/LoginPage.vue'),
+          component: () => import('../pages/LoginPage/index.vue'),
           meta: { title: '登录', public: true }
         },
         {
           path: 'files',
           name: 'files',
-          component: () => import('../pages/FilesPage.vue'),
+          component: () => import('../pages/FilesPage/index.vue'),
           meta: { title: '主页' }
         },
         {
           path: 'cloud',
           name: 'cloud',
-          component: () => import('../pages/CloudDownloadPage.vue'),
+          component: () => import('../pages/CloudDownloadPage/index.vue'),
           meta: { title: '云下载' }
         },
         {
           path: 'share',
           name: 'share',
-          component: () => import('../pages/SharePage.vue'),
+          component: () => import('../pages/SharePage/index.vue'),
           meta: { title: '分享' }
         },
         {
           path: 'recycle',
           name: 'recycle',
-          component: () => import('../pages/RecyclePage.vue'),
+          component: () => import('../pages/RecyclePage/index.vue'),
           meta: { title: '回收站' }
         },
         {
           path: 'downloads',
           name: 'downloads',
-          component: () => import('../pages/DownloadsPage.vue'),
+          component: () => import('../pages/DownloadsPage/index.vue'),
           meta: { title: '传输' }
         },
         {
           path: 'settings',
           name: 'settings',
-          component: () => import('../pages/SettingsPage.vue'),
+          component: () => import('../pages/SettingsPage/index.vue'),
           meta: { title: '设置' }
         },
         {

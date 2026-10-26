@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui'
 import { useRouter } from 'vue-router'
-import { useSession } from '../composables/useSession'
+import { useSession } from '../../composables/useSession'
 const router = useRouter()
 const {
   bootstrap,
@@ -118,6 +118,6 @@ function onEditAppId() {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/shared.less';
-@import '../styles/login.less';
+@import '../../styles/shared.less';
+@import '../../styles/login.less';
 </style>

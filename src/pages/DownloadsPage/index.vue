@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown } from 'naive-ui'
-import { useDownloadsPage } from '../composables/useDownloadsPage'
-import ListEmptyState from '../components/ListEmptyState.vue'
+import { useDownloadsPage } from '../../composables/useDownloadsPage'
+import ListEmptyState from '../../components/ListEmptyState.vue'
 const {
   refreshAll,
   switchTab,
@@ -419,7 +419,7 @@ const {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/shared.less';
-@import '../styles/files.less';
-@import '../styles/transfer.less';
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
+@import '../../styles/transfer.less';
 </style>

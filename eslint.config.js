@@ -22,5 +22,13 @@ export default [
 
   ...pluginVue.configs['flat/essential'],
   ...vueTsEslintConfig(),
-  skipFormatting
+  skipFormatting,
+  // Page folders use index.vue; the folder name (FilesPage, etc.) is the multi-word identity.
+  {
+    name: 'app/pages-index',
+    files: ['**/pages/**/index.vue'],
+    rules: {
+      'vue/multi-word-component-names': 'off'
+    }
+  }
 ]

@@ -9,9 +9,9 @@ import {
   NSelect,
   NSpin
 } from 'naive-ui'
-import ListEmptyState from '../components/ListEmptyState.vue'
-import VideoPlayerModal from '../components/VideoPlayerModal.vue'
-import { useFilesPage } from '../composables/useFilesPage'
+import ListEmptyState from '../../components/ListEmptyState.vue'
+import VideoPlayerModal from '../../components/VideoPlayerModal.vue'
+import { useFilesPage } from '../../composables/useFilesPage'
 const {
   activateFile,
   ascending,
@@ -767,6 +767,6 @@ const {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/shared.less';
-@import '../styles/files.less';
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
 </style>

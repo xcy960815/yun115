@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NCheckbox, NDropdown, NSelect, NSpin } from 'naive-ui'
-import ListEmptyState from '../components/ListEmptyState.vue'
-import { useRecyclePage } from '../composables/useRecyclePage'
+import ListEmptyState from '../../components/ListEmptyState.vue'
+import { useRecyclePage } from '../../composables/useRecyclePage'
 const {
   loadRecycle,
   requestRestoreSelected,
@@ -342,6 +342,6 @@ const {
 </template>
 
 <style lang="less" scoped>
-@import '../styles/shared.less';
-@import '../styles/files.less';
+@import '../../styles/shared.less';
+@import '../../styles/files.less';
 </style>
