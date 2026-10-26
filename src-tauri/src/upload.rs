@@ -1965,24 +1965,28 @@ async fn oss_put_object(
     Ok(())
 }
 
-/// 按分片号逐片上传（seek 到分片偏移），每片完成后更新任务续传态并调度落盘。
-#[allow(clippy::too_many_arguments)]
-async fn upload_selected_parts(
-    inner: &ManagerInner,
-    token: &OssToken,
-    session: &OssSession,
-    task: &Arc<UploadTask>,
-    host: &str,
-    upload_id: &str,
+/// OSS 分片上传上下文（避免 `upload_selected_parts` 参数过多触发 clippy）。
+struct SelectedPartsCtx<'a> {
+    inner: &'a ManagerInner,
+    token: &'a OssToken,
+    session: &'a OssSession,
+    task: &'a Arc<UploadTask>,
+    host: &'a str,
+    upload_id: &'a str,
     part_size: u64,
+}
+
+/// 按分片号逐片上传（seek 到分片偏移），每片完成后更新任务续传态并调度落盘。
+async fn upload_selected_parts(
+    ctx: &SelectedPartsCtx<'_>,
     numbers: &[i32],
     file: &mut File,
 ) -> Result<Vec<UploadPart>, CoreError> {
     let mut uploaded = Vec::with_capacity(numbers.len());
     for &number in numbers {
-        ensure_not_cancelled(task)?;
-        let offset = (u64::try_from(number).unwrap_or(1).saturating_sub(1)) * part_size;
-        let this_size = (task.bytes_total - offset).min(part_size);
+        ensure_not_cancelled(ctx.task)?;
+        let offset = (u64::try_from(number).unwrap_or(1).saturating_sub(1)) * ctx.part_size;
+        let this_size = (ctx.task.bytes_total - offset).min(ctx.part_size);
         file.seek(SeekFrom::Start(offset))
             .await
             .map_err(|_| CoreError::LOCAL_FILE)?;
@@ -1990,17 +1994,25 @@ async fn upload_selected_parts(
         file.read_exact(&mut buf)
             .await
             .map_err(|_| CoreError::LOCAL_FILE)?;
-        let etag =
-            oss_upload_part(&inner.http, token, session, host, upload_id, number, &buf).await?;
+        let etag = oss_upload_part(
+            &ctx.inner.http,
+            ctx.token,
+            ctx.session,
+            ctx.host,
+            ctx.upload_id,
+            number,
+            &buf,
+        )
+        .await?;
         let part = UploadPart {
             number,
             etag: etag.clone(),
         };
         uploaded.push(part.clone());
         {
-            let mut state = task.state.lock().await;
-            state.upload_id = Some(upload_id.to_owned());
-            state.part_size = Some(part_size);
+            let mut state = ctx.task.state.lock().await;
+            state.upload_id = Some(ctx.upload_id.to_owned());
+            state.part_size = Some(ctx.part_size);
             if !state
                 .uploaded_parts
                 .iter()
@@ -2014,18 +2026,19 @@ async fn upload_selected_parts(
                     .iter()
                     .map(|p| p.number)
                     .collect::<Vec<_>>(),
-                part_size,
-                task.bytes_total,
+                ctx.part_size,
+                ctx.task.bytes_total,
             );
             drop(state);
-            task.set_progress(
-                &inner.sink,
-                done.min(task.bytes_total),
-                UploadStatus::Uploading,
-            )
-            .await;
+            ctx.task
+                .set_progress(
+                    &ctx.inner.sink,
+                    done.min(ctx.task.bytes_total),
+                    UploadStatus::Uploading,
+                )
+                .await;
         }
-        inner.persist_wake.notify_one();
+        ctx.inner.persist_wake.notify_one();
     }
     Ok(uploaded)
 }
@@ -2051,7 +2064,17 @@ async fn oss_multipart_upload(
         .await
         .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
     let uploaded = upload_selected_parts(
-        inner, token, session, task, &host, &upload_id, part_size, &numbers, &mut file,
+        &SelectedPartsCtx {
+            inner,
+            token,
+            session,
+            task,
+            host: &host,
+            upload_id: &upload_id,
+            part_size,
+        },
+        &numbers,
+        &mut file,
     )
     .await?;
     ensure_not_cancelled(task)?;
@@ -2101,7 +2124,17 @@ async fn try_resume_multipart(
             .await
             .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
         let uploaded = upload_selected_parts(
-            inner, token, session, task, &host, upload_id, part_size, &missing, &mut file,
+            &SelectedPartsCtx {
+                inner,
+                token,
+                session,
+                task,
+                host: &host,
+                upload_id,
+                part_size,
+            },
+            &missing,
+            &mut file,
         )
         .await?;
         // 远端已确认的分片与本 run 新传的合并（新传已入 state，去重合入）。
