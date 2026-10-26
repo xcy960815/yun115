@@ -1,6 +1,6 @@
 # 文件、搜索、写操作与回收站
 
-入口：`src/pages/FilesPage.vue`、`RecyclePage.vue`，`src/api/desktop.ts`；Rust 为 `src-tauri/src/files.rs` 和 `app.rs`，文件夹下载计划另见 `plan.rs`。
+入口：`src/pages/FilesPage.vue`、`RecyclePage.vue`，`src/api/`（`files.ts`）；Rust 为 `src-tauri/src/files.rs` 和 `app.rs`，文件夹下载计划另见 `plan.rs`。
 
 - 列表与搜索分别检查请求、分页、排序、类别和展示 DTO。搜索类别参数是 `fc`，不要按列表字段猜成 `type`；搜索结果不等于目录面包屑。
 - 文件详情和列表都不向前端暴露 pick_code、SHA-1 或真实下载地址。文件 ID 只用于必要操作，不写入日志或文档。

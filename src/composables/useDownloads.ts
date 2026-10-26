@@ -14,7 +14,7 @@ import {
   type DesktopError,
   type DownloadTaskView,
   type UnlistenFn
-} from '../api/desktop'
+} from '../api'
 import { useSession } from './useSession'
 
 const downloads = ref<DownloadTaskView[]>([])

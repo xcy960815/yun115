@@ -1,6 +1,6 @@
 # 桌面、设置与打包
 
-入口：`src/App.vue`、`src/pages/SettingsPage.vue`、`src/ui/naive.ts`、`src/style.css`；Rust 为 `src-tauri/src/lib.rs`、`tray.rs`、`storage.rs`，配置为 `src-tauri/tauri.conf.json` 和 `capabilities/default.json`。
+入口：`src/App.vue`、`src/pages/SettingsPage.vue`、`src/ui/naive.ts`、`src/styles/`；Rust 为 `src-tauri/src/lib.rs`、`tray.rs`、`storage.rs`，配置为 `src-tauri/tauri.conf.json` 和 `capabilities/default.json`。
 
 - 启动、托盘、关闭到托盘、单实例和窗口状态都在原生层协作；修改关闭行为时区分隐藏、退出与任务清理。
 - 深色、浅色、跟随系统需同时检查 Naive UI theme 与 CSS 变量，不能只给单页写固定颜色。

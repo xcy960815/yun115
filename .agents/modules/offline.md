@@ -1,6 +1,6 @@
 # 云下载
 
-入口：`src/pages/CloudDownloadPage.vue`、`src/api/desktop.ts`；Rust 为 `src-tauri/src/offline.rs`、`app.rs`，本地 BT 暂存复用 `upload.rs`。
+入口：`src/pages/CloudDownloadPage.vue`、`src/api/`（`offline.ts`）；Rust 为 `src-tauri/src/offline.rs`、`app.rs`，本地 BT 暂存复用 `upload.rs`。
 
 - 此处“云下载”指 115 服务端离线任务，与下载到本机的队列分开。
 - 范围包括任务列表、链接添加、BT 预览/文件选择/确认、删除/清空和配额；不要因页面存在就假定某个服务端契约已验收。

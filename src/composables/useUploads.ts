@@ -8,7 +8,7 @@ import {
   type DesktopError,
   type UploadTaskView,
   type UnlistenFn
-} from '../api/desktop'
+} from '../api'
 
 const uploads = ref<UploadTaskView[]>([])
 const uploadError = ref<DesktopError | null>(null)

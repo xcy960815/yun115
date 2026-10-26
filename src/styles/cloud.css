@@ -1,0 +1,398 @@
+/* 云下载：参考端为「主按钮 + 下拉箭头」的拆分按钮。 */
+.cloud-add-split {
+  display: flex;
+  align-items: stretch;
+}
+
+.cloud-add-split .n-button {
+  border-radius: 8px 0 0 8px;
+}
+
+.cloud-add-caret {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  border: none;
+  border-left: 1px solid color-mix(in srgb, #fff 26%, transparent);
+  border-radius: 0 8px 8px 0;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.cloud-add-caret:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.cloud-add-caret:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.cloud-add-caret svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 云下载添加任务弹层：参考端为内容区上方的创建面板。 */
+.cloud-add-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(660px, calc(100vw - 140px));
+  max-height: calc(100vh - 110px);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.cloud-add-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px 12px;
+}
+
+.cloud-add-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.cloud-add-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cloud-add-close:hover:not(:disabled) {
+  background: var(--inset);
+  color: var(--text);
+}
+
+.cloud-add-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cloud-add-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 4px 22px 16px;
+  overflow: auto;
+}
+
+.cloud-add-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cloud-add-folder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cloud-add-folder .n-input {
+  width: 200px;
+}
+
+.cloud-add-bt-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.cloud-add-bt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--inset);
+}
+
+.cloud-add-bt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-add-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 22px 16px;
+  border-top: 1px solid var(--panel-border);
+}
+
+.cloud-add-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 参考端深色弹层遮罩约 30% 黑，保留更多背景层级。 */
+:root[data-theme='dark'] .n-modal-mask {
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+/* 参考端创建云下载任务面板使用中性灰，而不是主界面的蓝灰面板。 */
+:root[data-theme='dark'] .cloud-add-modal {
+  border-color: #3a3a3a;
+  background: #2b2b2b;
+}
+
+:root[data-theme='dark'] .cloud-add-modal .cloud-add-foot,
+:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
+  border-color: #3a3a3a;
+}
+
+:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
+  background: #222222;
+}
+
+/* Naive UI 把主题变量写成元素内联样式，这里的 !important 用于覆盖内联值。 */
+:root[data-theme='dark'] .cloud-add-modal .n-input {
+  --n-color: #222222 !important;
+  --n-color-focus: #222222 !important;
+  --n-border: 1px solid #3a3a3a !important;
+  --n-border-hover: 1px solid #4a4a4a !important;
+  --n-border-focus: 1px solid #298fff !important;
+  --n-placeholder-color: #7f868d !important;
+  --n-text-color: #ffffff !important;
+}
+
+:root[data-theme='dark'] .cloud-add-modal .n-button--secondary {
+  --n-color: #373737 !important;
+  --n-color-hover: #3f3f3f !important;
+  --n-color-pressed: #2f2f2f !important;
+  --n-color-focus: #373737 !important;
+  --n-border: 1px solid #4a4a4a !important;
+  --n-border-hover: 1px solid #5a5a5a !important;
+  --n-border-pressed: 1px solid #4a4a4a !important;
+  --n-border-focus: 1px solid #298fff !important;
+  --n-text-color: #ffffff !important;
+  --n-text-color-hover: #ffffff !important;
+  --n-text-color-pressed: #ffffff !important;
+  --n-text-color-focus: #ffffff !important;
+}
+
+:root[data-theme='dark'] .cloud-add-modal .n-button--primary-type.n-button--disabled {
+  border-color: #434343;
+  background: #434343;
+  color: #8a8a8a;
+}
+
+.cloud-add-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cloud-add-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--muted) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cloud-add-drop.is-active,
+.cloud-add-modal.is-drop-active .cloud-add-drop {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+.cloud-add-drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-add-folder-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cloud-add-folder-row .n-input {
+  flex: 1;
+}
+
+.cloud-add-txt-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cloud-add-modal.is-compact .cloud-add-body {
+  gap: 10px;
+}
+
+.cloud-folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+}
+
+.cloud-folder-picker__head,
+.cloud-folder-picker__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cloud-folder-picker__crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cloud-folder-picker__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.cloud-folder-picker__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.cloud-folder-picker__item:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.recycle-parent-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme='dark'] .cloud-add-drop {
+  background: #222222;
+  border-color: #4a4a4a;
+}
+
+:root[data-theme='dark'] .cloud-folder-picker {
+  background: #222222;
+  border-color: #3a3a3a;
+}
+
+/* 云下载页：无面板底色的操作行、名称+链接双行单元格、参考端样式空态 */
+.files-actions--plain {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  margin-top: 12px;
+}
+
+.files-name-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.files-name-stack .item-name {
+  font-weight: 500;
+}
+
+.files-name-url {
+  color: var(--faint);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 460px;
+}
+
+.files-empty {
+  display: grid;
+  justify-items: center;
+  padding: 52px 0 20px;
+}
+
+.files-empty svg {
+  width: 88px;
+  height: 88px;
+  color: var(--text);
+}
+
+.files-empty strong {
+  margin-top: 30px;
+  color: var(--text);
+  font-size: 17px;
+}
+
+.files-empty p {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.9;
+  text-align: center;
+}
+
+.inline-form-bar__grow {
+  flex: 1 1 420px;
+  min-width: 280px;
+}
+
+.inline-form-bar__id {
+  width: 180px;
+}
+
+.files-page .inline-form-bar {
+  margin-top: 12px;
+}
+
+.files-page .torrent-preview {
+  margin-top: 12px;
+}
+
+.files-page .batch-failure-list {
+  margin-top: 10px;
+}

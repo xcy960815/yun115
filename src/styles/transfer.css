@@ -1,0 +1,147 @@
+/* 传输页：参考端「下载管理/上传管理」分段标签、无底色操作行、任务表与空态 */
+.transfer-tabs {
+  display: flex;
+  flex: none;
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--inset);
+}
+
+.transfer-tab {
+  position: relative;
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.transfer-tab:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+}
+
+.transfer-tab.is-active {
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.transfer-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 16px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.transfer-actions {
+  min-height: 44px;
+  margin-top: 6px;
+}
+
+.transfer-table-panel {
+  margin-top: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--page);
+  overflow: hidden;
+}
+
+.transfer-table {
+  table-layout: fixed;
+}
+
+.transfer-table th {
+  height: 34px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.transfer-table td {
+  height: 56px;
+  overflow: hidden;
+}
+
+.transfer-table tbody tr {
+  cursor: default;
+}
+
+.transfer-table .files-name-url {
+  max-width: 100%;
+}
+
+.transfer-task-error {
+  max-width: 100%;
+  color: var(--error);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-progress-cell .n-progress {
+  width: 100%;
+}
+
+.transfer-progress-meta {
+  display: block;
+  margin-top: 3px;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-table .download-status {
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+}
+
+.transfer-task-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.transfer-task-actions .n-button {
+  flex: none;
+}
+
+.transfer-empty {
+  flex: 1;
+  align-content: center;
+}
+
+.transfer-empty svg {
+  width: 104px;
+  height: 104px;
+}
+
+.transfer-empty strong {
+  margin-top: 22px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.transfer-empty p {
+  margin-top: 14px;
+  color: var(--faint);
+  line-height: 1.6;
+}
+
+.files-count--selected {
+  color: var(--accent);
+}

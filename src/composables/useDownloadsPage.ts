@@ -1,6 +1,6 @@
 import { type DropdownDividerOption, type DropdownOption } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
-import type { DownloadTaskView, UploadTaskView } from '../api/desktop'
+import type { DownloadTaskView, UploadTaskView } from '../api'
 import { useContextMenu } from './useContextMenu'
 import { useRowSelection } from './useRowSelection'
 import { useDownloads } from './useDownloads'

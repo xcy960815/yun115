@@ -1,6 +1,6 @@
 # 视频与本地代理
 
-入口：`src/components/VideoPlayerModal.vue`、`src/api/desktop.ts`；Rust 为 `src-tauri/src/video.rs`、`video_proxy.rs`，编排在 `app.rs`，代理生命周期在 `lib.rs`。
+入口：`src/components/VideoPlayerModal.vue`、`src/api/`（`video.ts`）；Rust 为 `src-tauri/src/video.rs`、`video_proxy.rs`，编排在 `app.rs`，代理生命周期在 `lib.rs`。
 
 - 转码播放、源文件播放、字幕和进度是不同契约；改动时检查接口字段、前端选择和切换后的状态。
 - 真实播放地址、下载地址和 pick_code 留在 Rust。播放器只使用本地代理地址；字幕同样不能把上游签名 URL 透传给前端。

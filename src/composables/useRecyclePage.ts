@@ -10,7 +10,7 @@ import {
   toDesktopError,
   type DesktopError,
   type RecycleItem
-} from '../api/desktop'
+} from '../api'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useMutationNotice } from './useMutationNotice'

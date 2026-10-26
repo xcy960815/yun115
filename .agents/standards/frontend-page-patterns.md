@@ -2,7 +2,7 @@
 
 功能开发正在推进，样式对齐是并行工作线。开始前看目标页面及工作区差异，明确本轮负责的一个页面/组件与验收状态。
 
-- 使用现有 Vue 3、Naive UI 与主题体系；旧归档中的“禁止组件库”不再适用。优先查 `src/App.vue`、`src/ui/naive.ts`、`src/style.css` 与同类页面，再新增样式。
+- 使用现有 Vue 3、Naive UI 与主题体系；旧归档中的“禁止组件库”不再适用。优先查 `src/App.vue`、`src/ui/naive.ts`、`src/styles/` 与同类页面，再新增样式。
 - 样式任务保留事件、表单语义、数据绑定、路由、IPC 与业务校验。若需要改变行为，说明原因并判断是否属于当前授权范围。
 - 跨页面统一间距、字号、颜色、表格密度、弹窗、按钮和状态表达；“所有页面一致”指共用视觉语言，页面结构按各自用途对齐，不套成相同布局。
 - 先复用主题变量和组件 overrides；全局选择器检查所有消费方，局部样式尽量限制作用域。禁止为匹配一张截图破坏深浅色、滚动或长文本。
@@ -17,7 +17,7 @@
 
 对照 115-Desktop 1.5.6 采样建立；主页、回收站、云下载三页已接入。后续页面对齐时优先复用以下资产，不再各页新写：
 
-- 令牌在 `src/style.css`：`--accent: #007aff`、`--page: #f7f9fc`、`--sidebar-bg: #f0f4f9`、`--panel-border: #e8eaed`、`--inset: #f2f4f7`（行悬停/选中底），深色为同族换算（参考端深色未观察，未验证）。
+- 令牌在 `src/styles/tokens.css`：`--accent: #007aff`、`--page: #f7f9fc`、`--sidebar-bg: #f0f4f9`、`--panel-border: #e8eaed`、`--inset: #f2f4f7`（行悬停/选中底），深色为同族换算（参考端深色未观察，未验证）。
 - 窄侧边栏是手写组件 `src/components/AppSidebar.vue`（73px、图标上文字下、激活白卡片+左蓝条），NMenu 已弃用；导航/外观/登录行为挂在同一 composable 上。
 - 列表页表格用 `.files-table` 手写体系（44px 行高、sticky 表头、圆角方形复选框），NDataTable 已从主页/回收站/云下载移除；替换时保留原列渲染逻辑、事件与行点击。
 - 页头 `.files-title-row`（26px 标题+可选灰色说明+右侧 `.files-crumbs-tools`）、操作行 `.files-actions`（白面板）与 `--plain` 变体（无底色，云下载用）、底栏 `.files-bottom-bar`（全选/反选/计数/翻页）、悬浮刷新 `.files-fab`。
@@ -25,7 +25,7 @@
 
 ## 开发预览桩
 
-`src/utils/devPreview.ts` 仅在 `import.meta.env.DEV` 且无 Tauri 环境时注入 `window.__TAURI_INTERNALS__`（生产构建静态移除）。约定：列表/配额类只读命令返回合成样例；一切写命令显式 reject `PREVIEW_ONLY`；新页面对齐时在此补对应 `list_*` mock。注意 IPC 参数可能包裹在 `{ query }` / `{ request }` 内，以 `api/desktop.ts` 实际 invoke 形状为准。
+`src/utils/devPreview.ts` 仅在 `import.meta.env.DEV` 且无 Tauri 环境时注入 `window.__TAURI_INTERNALS__`（生产构建静态移除）。约定：列表/配额类只读命令返回合成样例；一切写命令显式 reject `PREVIEW_ONLY`；新页面对齐时在此补对应 `list_*` mock。注意 IPC 参数可能包裹在 `{ query }` / `{ request }` 内，以 `src/api/` 实际 invoke 形状为准。
 
 验证流程：`pnpm typecheck`、`pnpm build`，再在浏览器（1000×700 视口）打开 `pnpm tauri dev` 的 vite 端口对照截图；`__TAURI_INTERNALS__` 缺失时的报错属预期，不是页面 bug。
 

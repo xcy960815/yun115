@@ -1,4 +1,4 @@
-import { toDesktopError } from '../api/desktop'
+import { toDesktopError } from '../api'
 import { dialog, message } from '../ui/naive'
 import { useSession } from './useSession'
 

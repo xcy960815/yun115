@@ -30,6 +30,21 @@ pnpm tauri build
 
 钥匙串冒烟测试默认 ignored，显式运行会访问系统钥匙串；普通文档或样式检查不需要运行。历次测试、签名和体积数字保存在 [历史 README](docs/archive/readme-before-agent-restructure.md)，不代表当前工作区已验证。
 
+## 应用图标
+
+根目录图标源文件在 `assets/`：
+
+- `assets/app-icon.png`：用于 `pnpm tauri icon` 生成 `src-tauri/icons/` 与打包图标
+- `assets/app-icon-source.png`：设计原稿（如需再导出）
+
+重新生成打包图标：
+
+```sh
+pnpm tauri icon assets/app-icon.png
+```
+
+浏览器页签图标仍使用 `public/icons/app-icon.svg`。
+
 ## AI 与文档入口
 
 - [AGENTS.md](AGENTS.md)：AI 默认入口，按任务选择模块，不要求全量阅读。

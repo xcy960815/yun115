@@ -1,0 +1,459 @@
+/* —— 主页（文件列表）对照 115-Desktop 的布局样式 —— */
+
+.files-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
+}
+
+.files-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px 0;
+}
+
+.files-title-row .files-crumbs-tools {
+  margin-left: auto;
+}
+
+.files-title-row h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.files-title-gear {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--panel-border);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.files-title-gear svg {
+  width: 18px;
+  height: 18px;
+}
+
+.files-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  margin-top: 14px;
+  padding: 0 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel-solid);
+}
+
+.files-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.files-action svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.files-action:hover:not(:disabled) {
+  background: var(--inset);
+}
+
+.files-action:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.files-action-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--panel-border);
+}
+
+.files-action-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-left: 10px;
+}
+
+.files-action-search .n-input {
+  width: min(220px, 30vw);
+}
+
+.files-crumbs-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 6px 4px;
+}
+
+.files-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+}
+
+.files-crumbs-root {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+
+.files-crumbs-root svg {
+  width: 19px;
+  height: 19px;
+}
+
+.files-crumbs-root:hover {
+  background: var(--inset);
+}
+
+.files-crumbs-root.is-current {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.files-crumb-link {
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.files-crumb-link:hover {
+  color: var(--accent);
+}
+
+.files-crumb-sep {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.files-crumb-current {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.files-crumbs-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.files-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.files-tool-btn svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.files-tool-btn:hover:not(:disabled) {
+  background: var(--inset);
+}
+
+.files-tool-btn:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.files-tool-btn.is-icon {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+.files-table-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* NSpin 的容器参与 flex 链，保证表格区域滚动、底栏贴底 */
+.files-table-wrap .n-spin-container {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.files-table-wrap .n-spin-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.files-table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.files-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.files-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 9px 10px;
+  background: var(--page);
+  color: var(--table-head);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.files-table th:first-child,
+.files-table td:first-child {
+  padding-left: 6px;
+}
+
+.files-table td {
+  padding: 0 10px;
+  height: 44px;
+  color: var(--text);
+  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 55%, transparent);
+  white-space: nowrap;
+}
+
+.files-table tbody tr {
+  background: var(--row);
+  cursor: pointer;
+}
+
+.files-table tbody tr:hover {
+  background: var(--hover);
+}
+
+/* 参考端选中行使用独立的灰底，并在行首显示 4px 蓝色竖条。 */
+.files-table tbody tr.is-selected {
+  background: var(--row-selected);
+}
+
+.files-table tbody tr.is-selected:hover {
+  background: var(--row-selected-hover);
+}
+
+.files-table tbody tr.is-selected td:first-child {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.files-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.files-name-cell .item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-folder-icon {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+
+.files-file-icon {
+  width: 19px;
+  height: 19px;
+  color: var(--muted);
+  flex: none;
+}
+
+.files-cell-muted {
+  color: var(--muted);
+}
+
+.files-cell-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.files-star {
+  margin-left: 4px;
+  color: #f7b500;
+  font-size: 12px;
+}
+
+.files-bottom-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 40px;
+  padding: 4px 2px 2px;
+}
+
+.files-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 2px;
+}
+
+.files-link-btn:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.files-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.files-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.files-bottom-right .page-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.files-bottom-right .page-step:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.files-bottom-right .page-step svg {
+  width: 15px;
+  height: 15px;
+}
+
+.files-page-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.files-fab {
+  position: absolute;
+  right: 18px;
+  bottom: 52px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--panel-border);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+.files-fab svg {
+  width: 20px;
+  height: 20px;
+}
+
+.files-fab:hover {
+  color: var(--accent);
+}
+
+/* 表格复选框：参考端为圆角方形 */
+.files-table .n-checkbox .n-checkbox-box {
+  border-radius: 5px;
+}
+
+/* 页题旁的灰色说明（回收站等页面使用） */
+.files-title-caption {
+  color: var(--faint);
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.files-cell-center {
+  text-align: center;
+}
+
+.primary-btn-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.primary-btn-content svg {
+  width: 16px;
+  height: 16px;
+}

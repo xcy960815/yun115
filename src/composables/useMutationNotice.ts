@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { BatchMutationResult, DesktopError } from '../api/desktop'
+import type { BatchMutationResult, DesktopError } from '../api'
 
 export interface MutationFailure {
   name: string

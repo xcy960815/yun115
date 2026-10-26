@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { listOfflineTasks, toDesktopError } from '../api/desktop'
+import { listOfflineTasks, toDesktopError } from '../api'
 import { useSession } from './useSession'
 
 const activeCount = ref(0)

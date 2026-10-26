@@ -1,0 +1,66 @@
+:root {
+  color-scheme: light;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  /* 亮色令牌取自 115-Desktop 1.5.6 运行截图采样 */
+  --page: #f7f9fc;
+  --sidebar-bg: #f0f4f9;
+  --sidebar-active: #ffffff;
+  --titlebar-bg: #f0f4f9;
+  --panel: #ffffff;
+  --panel-solid: #fcfdfe;
+  --panel-border: #e8eaed;
+  --sidebar-border: #e0e4e8;
+  --inset: #f2f4f7;
+  --row: #f2f4f7;
+  --row-selected: #e7e8eb;
+  --row-selected-hover: #dfe1e3;
+  --field-bg: #ffffff;
+  --field-border: #e8eaed;
+  --text: #1a1a1a;
+  --muted: #5c6370;
+  --faint: #8a919e;
+  --table-head: #8a919e;
+  --accent: #007aff;
+  --accent-strong: #0069d9;
+  --accent-soft: #e5f1ff;
+  --hover: #ebedf0;
+  --ok: #34c759;
+  --error: #fa5151;
+  --error-soft: #ffefee;
+  --shadow: 0 1px 2px rgba(26, 26, 26, 0.04), 0 12px 28px -12px rgba(26, 26, 26, 0.12);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  /* 深色令牌取自 115-Desktop 1.5.6 深色模式运行截图采样（2026-10-25）。 */
+  --page: #202831;
+  --sidebar-bg: #19212a;
+  --sidebar-active: #3f464d;
+  --titlebar-bg: #272e37;
+  --panel: #2b333c;
+  --panel-solid: #2b333c;
+  --panel-border: #323a42;
+  --sidebar-border: #2f3740;
+  --inset: #242c35;
+  --row: #242c35;
+  --row-selected: #2f363f;
+  --row-selected-hover: #363d45;
+  --field-bg: #272e37;
+  --field-border: #4a5159;
+  --text: #ffffff;
+  --muted: #999999;
+  --faint: #7f868d;
+  --table-head: #cbcbcb;
+  --accent: #298fff;
+  --accent-strong: #1f7fe6;
+  --accent-soft: rgba(41, 143, 255, 0.18);
+  --hover: #2a323b;
+  --ok: #3ddc84;
+  --error: #ff6b6b;
+  --error-soft: rgba(255, 107, 107, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 28px -12px rgba(0, 0, 0, 0.5);
+}

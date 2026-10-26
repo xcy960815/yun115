@@ -10,7 +10,7 @@ import {
   type Bootstrap,
   type DesktopError,
   type LoginChallenge
-} from '../api/desktop'
+} from '../api'
 import { delay } from '../utils/format'
 
 type LoginPhase = 'waiting' | 'scanned'

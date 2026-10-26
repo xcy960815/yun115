@@ -1,6 +1,6 @@
 # 上传与下载
 
-入口：`src/pages/DownloadsPage.vue`、`src/composables/useDownloads.ts`、`useUploads.ts`、`src/api/desktop.ts`；Rust 为 `src-tauri/src/download.rs`、`upload.rs`、`plan.rs`，初始化与事件在 `lib.rs`。
+入口：`src/pages/DownloadsPage.vue`、`src/composables/useDownloads.ts`、`useUploads.ts`、`src/api/`（`downloads.ts` / `uploads.ts`）；Rust 为 `src-tauri/src/download.rs`、`upload.rs`、`plan.rs`，初始化与事件在 `lib.rs`。
 
 ## 下载
 

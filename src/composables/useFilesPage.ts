@@ -28,7 +28,7 @@ import {
   type FileDetail,
   type FileFilter,
   type FileOrder
-} from '../api/desktop'
+} from '../api'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useDownloads } from './useDownloads'

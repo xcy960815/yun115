@@ -28,7 +28,7 @@ import {
   type OfflineQuota,
   type OfflineTask,
   type TorrentPreview
-} from '../api/desktop'
+} from '../api'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useRowSelection } from './useRowSelection'

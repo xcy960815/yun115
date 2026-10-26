@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api/desktop'
+import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../api'
 import { useDownloads } from './useDownloads'
 import { useSession } from './useSession'
 import { useSettingsSearch } from './useSettingsSearch'

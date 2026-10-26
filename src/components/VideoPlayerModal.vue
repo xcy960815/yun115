@@ -8,7 +8,7 @@ import {
   toDesktopError,
   type DesktopError,
   type VideoOpenResult
-} from '../api/desktop'
+} from '../api'
 
 const props = defineProps<{ fileId: string; fileName: string }>()
 const emit = defineEmits<{ close: [] }>()

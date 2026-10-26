@@ -42,7 +42,7 @@
 ## 默认工作方式
 
 - 先检查问题的前提、信息缺失和逻辑跳跃；区分已验证事实、推断与未知，不迎合、不把编译通过当作验收。
-- 沿真实调用链定位：`pages/components → composables → api/desktop.ts → commands.rs → AppCore/管理器 → Rust 模块`。
+- 沿真实调用链定位：`pages/components → composables → api/ → commands.rs → AppCore/管理器 → Rust 模块`。
 - 复用已有实现，最小必要修改；不新增只转发、只改名或重复下层判断的包装，不为未来假设泛化。
 - 不用 `any`；不可信输入在边界使用 `unknown` 并收窄。注释解释原因，删除逻辑时同步清理专用引用。
 - 验证按 [验证规则](.agents/core/verification.md) 选择最小充分集合；通过后停止无必要的重复验证。

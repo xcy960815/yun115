@@ -4,15 +4,15 @@ Yun115 是 macOS 优先的独立第三方 115 客户端，使用 Tauri 2、Vue 3
 
 ## 真实调用链
 
-`页面/组件 → composables → src/api/desktop.ts → commands.rs → AppCore/任务管理器 → Rust 业务模块 → 网络/钥匙串/本地文件`
+`页面/组件 → composables → src/api/ → commands.rs → AppCore/任务管理器 → Rust 业务模块 → 网络/钥匙串/本地文件`
 
 | 入口                                                     | 职责                                      |
 | -------------------------------------------------------- | ----------------------------------------- |
 | `src/App.vue`、`src/router/index.ts`                     | 应用框架、导航、路由与会话入口            |
 | `src/pages/`、`src/components/`                          | 页面交互与播放器等组件                    |
 | `src/composables/`                                       | 会话、传输状态、事件订阅与确认交互        |
-| `src/api/desktop.ts`                                     | 类型化 IPC 与前端展示契约                 |
-| `src/ui/naive.ts`、`src/style.css`                       | Naive UI 主题和公共样式                   |
+| `src/api/`（`index.ts` 聚合，按域拆分）                  | 类型化 IPC 与前端展示契约                 |
+| `src/ui/naive.ts`、`src/styles/`                         | Naive UI 主题和公共样式                   |
 | `src-tauri/src/lib.rs`、`commands.rs`                    | Tauri 初始化、命令注册、管理器与事件接线  |
 | `src-tauri/src/app.rs`                                   | 核心业务入口与鉴权编排                    |
 | `auth.rs`、`files.rs`、`offline.rs`、`video.rs`          | 开放平台业务；路径均位于 `src-tauri/src/` |
