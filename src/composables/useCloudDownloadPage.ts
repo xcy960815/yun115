@@ -136,6 +136,18 @@ export function useCloudDownloadPage() {
   const folderPickerDirs = ref<CloudFile[]>([])
   const folderPickerLoading = ref(false)
   const folderPickerError = ref<DesktopError | null>(null)
+  const folderPickerHasMore = ref(false)
+  const folderPickerOffset = ref(0)
+  const folderPickerRetryId = ref('0')
+  const folderPickerRetryOffset = ref(0)
+  let folderPickerRequest = 0
+
+  const folderPickerCurrentName = computed(() => {
+    const last = folderPickerPath.value[folderPickerPath.value.length - 1]
+    return (
+      last?.name || (folderPickerId.value === '0' ? '根目录' : `文件夹 ${folderPickerId.value}`)
+    )
+  })
 
   function openAddModal(mode: 'urls' | 'bt') {
     addMode.value = mode
@@ -162,6 +174,8 @@ export function useCloudDownloadPage() {
     addOutcomes.value = null
     writeError.value = null
     folderPickerOpen.value = false
+    folderPickerRequest += 1
+    folderPickerLoading.value = false
     txtCreateFolder.value = false
     txtSourceName.value = ''
     dropActive.value = false
@@ -548,41 +562,83 @@ export function useCloudDownloadPage() {
 
   async function openFolderPicker() {
     folderPickerOpen.value = true
+    folderPickerError.value = null
+    folderPickerDirs.value = []
+    folderPickerHasMore.value = false
+    folderPickerOffset.value = 0
     folderPickerId.value = wpPathId.value.trim() || '0'
     folderPickerPath.value = [{ id: '0', name: '根目录' }]
     await loadFolderPicker(folderPickerId.value)
   }
 
-  async function loadFolderPicker(folderId: string) {
+  async function loadFolderPicker(folderId: string, offset = 0) {
+    const request = ++folderPickerRequest
+    folderPickerRetryId.value = folderId
+    folderPickerRetryOffset.value = offset
     const gate = liveAccessError()
     if (gate) {
       folderPickerError.value = gate
+      folderPickerDirs.value = []
+      folderPickerHasMore.value = false
+      folderPickerLoading.value = false
       return
     }
     folderPickerLoading.value = true
     folderPickerError.value = null
+    if (offset === 0) {
+      folderPickerDirs.value = []
+      folderPickerHasMore.value = false
+    }
     try {
       const page = await listFiles({
         folderId,
-        offset: 0,
+        offset,
         limit: 200,
         order: 'file_name',
         ascending: true,
         filter: 'all'
       })
+      if (request !== folderPickerRequest) return
+      const dirs = page.files.filter((file) => file.isDirectory)
+      folderPickerDirs.value = offset === 0 ? dirs : [...folderPickerDirs.value, ...dirs]
       folderPickerId.value = folderId
-      folderPickerPath.value =
-        page.path.length > 0
-          ? page.path
-          : [{ id: folderId, name: folderId === '0' ? '根目录' : folderId }]
-      folderPickerDirs.value = page.files.filter((file) => file.isDirectory)
+      if (offset === 0) {
+        folderPickerPath.value =
+          page.path.length > 0
+            ? page.path
+            : [{ id: folderId, name: folderId === '0' ? '根目录' : folderId }]
+      }
+      folderPickerOffset.value = page.offset + page.files.length
+      folderPickerHasMore.value = page.hasMore
     } catch (error) {
+      if (request !== folderPickerRequest) return
       const normalized = toDesktopError(error)
       folderPickerError.value = normalized
       await handleAuthError(normalized)
     } finally {
-      folderPickerLoading.value = false
+      if (request === folderPickerRequest) folderPickerLoading.value = false
     }
+  }
+
+  function loadMoreFolderPicker() {
+    if (folderPickerLoading.value || !folderPickerHasMore.value) return
+    void loadFolderPicker(folderPickerId.value, folderPickerOffset.value)
+  }
+
+  function retryFolderPicker() {
+    void loadFolderPicker(folderPickerRetryId.value, folderPickerRetryOffset.value)
+  }
+
+  function goFolderPickerRoot() {
+    void loadFolderPicker('0', 0)
+  }
+
+  /** 关闭目录弹层后取消未完成请求，避免离开动画期间状态被旧响应覆盖。 */
+  function onFolderPickerClosed() {
+    if (folderPickerOpen.value) return
+    folderPickerRequest += 1
+    folderPickerLoading.value = false
+    folderPickerError.value = null
   }
 
   function enterFolderPickerDir(file: CloudFile) {
@@ -594,6 +650,7 @@ export function useCloudDownloadPage() {
   }
 
   function confirmFolderPicker() {
+    if (folderPickerLoading.value || folderPickerError.value) return
     wpPathId.value = folderPickerId.value
     folderPickerOpen.value = false
   }
@@ -849,11 +906,16 @@ export function useCloudDownloadPage() {
     txtCreateFolder,
     txtSourceName,
     folderPickerOpen,
-    folderPickerId,
     folderPickerPath,
     folderPickerDirs,
     folderPickerLoading,
     folderPickerError,
+    folderPickerHasMore,
+    loadMoreFolderPicker,
+    retryFolderPicker,
+    goFolderPickerRoot,
+    onFolderPickerClosed,
+    folderPickerCurrentName,
     ctxMenuOptions,
     formatBytes,
     formatDate

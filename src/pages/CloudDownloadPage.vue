@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin } from 'naive-ui'
+import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin, NSwitch } from 'naive-ui'
 import { useCloudDownloadPage } from '../composables/useCloudDownloadPage'
 import ListEmptyState from '../components/ListEmptyState.vue'
 
@@ -71,11 +71,16 @@ const {
   txtCreateFolder,
   txtSourceName,
   folderPickerOpen,
-  folderPickerId,
   folderPickerPath,
   folderPickerDirs,
   folderPickerLoading,
   folderPickerError,
+  folderPickerHasMore,
+  loadMoreFolderPicker,
+  retryFolderPicker,
+  goFolderPickerRoot,
+  onFolderPickerClosed,
+  folderPickerCurrentName,
   ctxMenuOptions,
   formatBytes,
   formatDate
@@ -380,8 +385,8 @@ const {
 
     <n-modal
       v-model:show="addModalOpen"
-      :mask-closable="!writing && !previewingTorrent"
-      :close-on-esc="!writing && !previewingTorrent"
+      :mask-closable="!folderPickerOpen && !writing && !previewingTorrent"
+      :close-on-esc="!folderPickerOpen && !writing && !previewingTorrent"
       @after-leave="onAddModalClosed"
     >
       <section
@@ -394,14 +399,14 @@ const {
         <header class="cloud-add-head">
           <h2>创建云下载任务</h2>
           <div class="cloud-add-head-actions">
-            <button
-              type="button"
-              class="files-link-btn"
-              :disabled="writing || previewingTorrent"
-              @click="compactMode = !compactMode"
-            >
-              {{ compactMode ? '标准模式' : '精简模式' }}
-            </button>
+            <label class="cloud-add-compact">
+              <span>精简模式</span>
+              <n-switch
+                v-model:value="compactMode"
+                size="small"
+                :disabled="writing || previewingTorrent"
+              />
+            </label>
             <button
               type="button"
               class="cloud-add-close"
@@ -423,31 +428,38 @@ const {
         </header>
 
         <div class="cloud-add-body">
-          <div class="cloud-add-drop" :class="{ 'is-active': dropActive }" aria-label="拖放区域">
-            <p>
+          <div
+            v-if="!compactMode"
+            class="cloud-add-drop"
+            :class="{ 'is-active': dropActive }"
+            aria-label="拖放区域"
+          >
+            <p class="cloud-add-drop__hint">
               {{
                 dropActive
                   ? '松开以添加 .torrent 或链接 .txt'
-                  : '可将 .torrent 或包含链接的 .txt 拖放到此处'
+                  : '拖放包含链接的 TXT 文件或 BT 种子文件到这里'
               }}
             </p>
+            <p class="cloud-add-drop__or">或者</p>
             <div class="cloud-add-drop-actions">
-              <n-button
-                secondary
-                size="small"
+              <button
+                type="button"
+                class="files-link-btn"
                 :disabled="writing || previewingTorrent || loggedOut"
                 @click="pickTxtLinks"
               >
-                选择 TXT…
-              </n-button>
-              <n-button
-                secondary
-                size="small"
+                浏览 TXT 文件
+              </button>
+              <span class="muted">/</span>
+              <button
+                type="button"
+                class="files-link-btn"
                 :disabled="writing || previewingTorrent || loggedOut"
                 @click="previewBtFromLocal"
               >
-                选择种子…
-              </n-button>
+                浏览种子文件
+              </button>
             </div>
           </div>
 
@@ -463,16 +475,16 @@ const {
           </label>
 
           <div class="cloud-add-folder">
-            <span>保存到文件夹</span>
+            <span>保存目录</span>
             <div class="cloud-add-folder-row">
               <n-input
                 v-model:value="wpPathId"
                 inputmode="numeric"
                 :disabled="writing || loggedOut"
-                placeholder="0"
+                placeholder="0（根目录）"
               />
               <n-button secondary :disabled="writing || loggedOut" @click="openFolderPicker">
-                选择…
+                修改…
               </n-button>
             </div>
           </div>
@@ -483,63 +495,9 @@ const {
             </n-checkbox>
           </label>
 
-          <section v-if="folderPickerOpen" class="cloud-folder-picker" aria-label="选择保存目录">
-            <header class="cloud-folder-picker__head">
-              <strong>选择保存目录</strong>
-              <button type="button" class="files-link-btn" @click="folderPickerOpen = false">
-                收起
-              </button>
-            </header>
-            <nav class="cloud-folder-picker__crumbs" aria-label="目录路径">
-              <button
-                v-for="(item, index) in folderPickerPath"
-                :key="`${item.id}-${index}`"
-                type="button"
-                class="files-link-btn"
-                :disabled="folderPickerLoading"
-                @click="goFolderPickerPath(item)"
-              >
-                {{ item.name || item.id }}
-              </button>
-            </nav>
-            <p v-if="folderPickerError" class="error-banner">{{ folderPickerError.message }}</p>
-            <n-spin :show="folderPickerLoading">
-              <ul v-if="folderPickerDirs.length" class="cloud-folder-picker__list">
-                <li v-for="dir in folderPickerDirs" :key="dir.id">
-                  <button
-                    type="button"
-                    class="cloud-folder-picker__item"
-                    :disabled="folderPickerLoading"
-                    @click="enterFolderPickerDir(dir)"
-                  >
-                    {{ dir.name }}
-                  </button>
-                </li>
-              </ul>
-              <p v-else-if="!folderPickerLoading" class="muted">此目录下没有子文件夹</p>
-            </n-spin>
-            <footer class="cloud-folder-picker__foot">
-              <span class="muted">当前：{{ folderPickerId }}</span>
-              <n-button type="primary" size="small" @click="confirmFolderPicker">
-                使用此目录
-              </n-button>
-            </footer>
-          </section>
-
-          <div class="cloud-add-bt-toggle">
-            <button
-              type="button"
-              class="files-link-btn"
-              :disabled="writing || previewingTorrent"
-              @click="addMode = addMode === 'bt' ? 'urls' : 'bt'"
-            >
-              {{ addMode === 'bt' ? '收起 BT 种子' : '添加 BT 种子' }}
-            </button>
-            <span class="muted">本地 .torrent 会先上传到保存目录</span>
-          </div>
-
           <template v-if="addMode === 'bt'">
             <section class="cloud-add-bt" aria-label="添加 BT 种子任务">
+              <p class="hint">本地 .torrent 会先上传到保存目录</p>
               <label class="cloud-add-label">
                 <span>网盘种子文件 ID</span>
                 <n-input
@@ -649,6 +607,14 @@ const {
         </div>
 
         <footer class="cloud-add-foot">
+          <button
+            type="button"
+            class="files-link-btn cloud-add-bt-link"
+            :disabled="writing || previewingTorrent"
+            @click="addMode = addMode === 'bt' ? 'urls' : 'bt'"
+          >
+            {{ addMode === 'bt' ? '收起 BT 种子' : '添加 BT 种子' }}
+          </button>
           <span v-if="quotaLabel" class="files-count">{{ quotaLabel }}</span>
           <span v-else-if="quotaError" class="files-count">配额：{{ quotaError.message }}</span>
           <div class="cloud-add-actions">
@@ -667,6 +633,125 @@ const {
               @click="confirmTorrentAdd"
             >
               {{ writing ? '正在创建…' : '立即创建' }}
+            </n-button>
+          </div>
+        </footer>
+      </section>
+    </n-modal>
+
+    <n-modal
+      v-model:show="folderPickerOpen"
+      :z-index="3000"
+      :mask-closable="!folderPickerLoading"
+      :close-on-esc="!folderPickerLoading"
+      @after-leave="onFolderPickerClosed"
+    >
+      <section
+        class="folder-picker-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择保存目录"
+      >
+        <header class="folder-picker-dialog__head">
+          <h2>选择保存目录</h2>
+          <button
+            type="button"
+            class="cloud-add-close"
+            :disabled="folderPickerLoading"
+            title="关闭"
+            aria-label="关闭"
+            @click="folderPickerOpen = false"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m6 6 12 12M18 6 6 18"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+
+        <nav class="folder-picker-dialog__crumbs" aria-label="目录路径">
+          <template v-for="(item, index) in folderPickerPath" :key="`${item.id}-${index}`">
+            <span v-if="index > 0" class="folder-picker-dialog__sep" aria-hidden="true">/</span>
+            <button
+              type="button"
+              class="files-link-btn"
+              :disabled="folderPickerLoading"
+              @click="goFolderPickerPath(item)"
+            >
+              {{ item.name || item.id }}
+            </button>
+          </template>
+        </nav>
+
+        <div class="folder-picker-dialog__body">
+          <div v-if="folderPickerError" class="folder-picker-dialog__error">
+            <p class="error-banner">{{ folderPickerError.message }}</p>
+            <div class="folder-picker-dialog__error-actions">
+              <n-button size="small" secondary @click="retryFolderPicker">重试</n-button>
+              <n-button size="small" secondary @click="goFolderPickerRoot">回到根目录</n-button>
+            </div>
+          </div>
+
+          <n-spin :show="folderPickerLoading">
+            <ul v-if="folderPickerDirs.length" class="folder-picker-dialog__list">
+              <li v-for="dir in folderPickerDirs" :key="dir.id">
+                <button
+                  type="button"
+                  class="folder-picker-dialog__item"
+                  :disabled="folderPickerLoading"
+                  @click="enterFolderPickerDir(dir)"
+                >
+                  <svg
+                    class="folder-picker-dialog__icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 7.2A1.7 1.7 0 0 1 4.7 5.5h4l2 2.2h8.6A1.7 1.7 0 0 1 21 9.4v8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 17.4V7.2Z"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span>{{ dir.name }}</span>
+                </button>
+              </li>
+            </ul>
+            <p
+              v-else-if="!folderPickerLoading && !folderPickerError"
+              class="folder-picker-dialog__empty muted"
+            >
+              {{ folderPickerHasMore ? '当前页没有子文件夹，可继续加载' : '此目录下没有子文件夹' }}
+            </p>
+          </n-spin>
+
+          <div v-if="folderPickerHasMore && !folderPickerError" class="folder-picker-dialog__more">
+            <n-button
+              size="small"
+              secondary
+              :disabled="folderPickerLoading"
+              @click="loadMoreFolderPicker"
+            >
+              {{ folderPickerLoading ? '加载中…' : '加载更多' }}
+            </n-button>
+          </div>
+        </div>
+
+        <footer class="folder-picker-dialog__foot">
+          <span class="muted">当前：{{ folderPickerCurrentName }}</span>
+          <div class="folder-picker-dialog__actions">
+            <n-button secondary @click="folderPickerOpen = false">取消</n-button>
+            <n-button
+              type="primary"
+              :disabled="folderPickerLoading || !!folderPickerError"
+              @click="confirmFolderPicker"
+            >
+              使用此目录
             </n-button>
           </div>
         </footer>

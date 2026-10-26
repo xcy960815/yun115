@@ -42,7 +42,7 @@ function buildSampleFiles(): PreviewFile[] {
     const base: string = SAMPLE_NAMES[index % SAMPLE_NAMES.length] ?? '示例文件'
     const suffixIndex = Math.floor(index / SAMPLE_NAMES.length)
     const name = isDirectory
-      ? `${base} ${String.fromCharCode(65 + ((index / 9) % 7))}`
+      ? `示例文件夹 ${String.fromCharCode(65 + ((index / 9) % 7))}`
       : suffixIndex > 0
         ? base.replace(/(\.\w+)$/, `-${suffixIndex}$1`)
         : base
