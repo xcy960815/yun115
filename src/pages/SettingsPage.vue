@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { NButton, NInput, NInputNumber, NSpin, NSwitch } from 'naive-ui'
 import { useSettingsPage } from '../composables/useSettingsPage'
-import styles from '../styles/settings.module.css'
-import filesStyles from '../styles/files.module.css'
-import sharedStyles from '../styles/shared.module.css'
-
 const {
   openSearchResult,
   loadUserInfo,
@@ -44,20 +40,14 @@ const {
 </script>
 
 <template>
-  <main
-    :class="[
-      filesStyles['files-page'],
-      styles['settings-page'],
-      searching ? styles['is-searching'] : undefined
-    ]"
-  >
-    <header v-if="!searching" role="tablist" aria-label="设置分类" :class="styles['settings-tabs']">
+  <main :class="['files-page', 'settings-page', searching ? 'is-searching' : undefined]">
+    <header v-if="!searching" role="tablist" aria-label="设置分类" class="settings-tabs">
       <button
         type="button"
         role="tab"
         :aria-selected="activeTab === 'account'"
         @click="activeTab = 'account'"
-        :class="[styles['settings-tab'], activeTab === 'account' ? styles['is-active'] : undefined]"
+        :class="['settings-tab', activeTab === 'account' ? 'is-active' : undefined]"
       >
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
@@ -75,10 +65,7 @@ const {
         role="tab"
         :aria-selected="activeTab === 'transfer'"
         @click="activeTab = 'transfer'"
-        :class="[
-          styles['settings-tab'],
-          activeTab === 'transfer' ? styles['is-active'] : undefined
-        ]"
+        :class="['settings-tab', activeTab === 'transfer' ? 'is-active' : undefined]"
       >
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
@@ -96,7 +83,7 @@ const {
         role="tab"
         :aria-selected="activeTab === 'app'"
         @click="activeTab = 'app'"
-        :class="[styles['settings-tab'], activeTab === 'app' ? styles['is-active'] : undefined]"
+        :class="['settings-tab', activeTab === 'app' ? 'is-active' : undefined]"
       >
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
@@ -112,9 +99,9 @@ const {
       </button>
     </header>
 
-    <div :class="[filesStyles['files-title-row'], styles['settings-title-row']]">
+    <div :class="['files-title-row', 'settings-title-row']">
       <h1>{{ tabTitle }}</h1>
-      <span v-if="searching" aria-live="polite" :class="styles['settings-search-count']">
+      <span v-if="searching" aria-live="polite" class="settings-search-count">
         {{ searchResults.length }} 个结果
       </span>
       <n-button
@@ -131,25 +118,20 @@ const {
     </div>
 
     <template v-if="searching">
-      <div v-if="searchResults.length" :class="styles['settings-search-list']">
+      <div v-if="searchResults.length" class="settings-search-list">
         <button
           v-for="result in searchResults"
           :key="result.id"
           type="button"
           @click="openSearchResult(result)"
-          :class="styles['settings-search-result']"
+          class="settings-search-result"
         >
-          <span :class="styles['settings-search-category']">{{ categoryLabels[result.tab] }}</span>
-          <span :class="styles['settings-search-copy']">
+          <span class="settings-search-category">{{ categoryLabels[result.tab] }}</span>
+          <span class="settings-search-copy">
             <strong>{{ result.title }}</strong>
-            <span :class="styles['settings-search-description']">{{ result.description }}</span>
+            <span class="settings-search-description">{{ result.description }}</span>
           </span>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            :class="styles['settings-search-chevron']"
-          >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="settings-search-chevron">
             <path
               d="m9 6 6 6-6 6"
               stroke="currentColor"
@@ -161,9 +143,9 @@ const {
         </button>
       </div>
 
-      <div v-else :class="styles['settings-list']">
-        <div :class="[styles['settings-row'], styles['settings-search-empty']]">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+      <div v-else class="settings-list">
+        <div :class="['settings-row', 'settings-search-empty']">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="10.5" cy="10.5" r="5.5" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -174,11 +156,11 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>没有找到匹配的设置</strong>
             <p>试试「下载」「托盘」「账号」或「app_id」。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-button secondary size="small" @click="clearSettingsSearch">清除搜索</n-button>
           </div>
         </div>
@@ -186,9 +168,9 @@ const {
     </template>
 
     <template v-else-if="activeTab === 'account'">
-      <div :class="styles['settings-list']">
-        <div v-if="!authenticated" :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+      <div class="settings-list">
+        <div v-if="!authenticated" class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -199,11 +181,11 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>未登录</strong>
             <p>登录后可查看昵称、用户 ID、空间用量与会员等级。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-button
               v-if="configured"
               type="primary"
@@ -218,8 +200,8 @@ const {
           </div>
         </div>
 
-        <div v-else-if="userInfoError" :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div v-else-if="userInfoError" class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -230,17 +212,17 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>无法读取账号信息</strong>
             <p>{{ userInfoError.message }}</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-button secondary size="small" @click="loadUserInfo">重试</n-button>
           </div>
         </div>
 
-        <div v-else-if="userInfoLoading && !userInfo" :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div v-else-if="userInfoLoading && !userInfo" class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -251,18 +233,18 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>正在读取账号信息…</strong>
             <p>来自官方 Open API /open/user/info。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-spin size="small" />
           </div>
         </div>
 
         <template v-else-if="userInfo">
-          <div v-if="displayName" :class="styles['settings-row']">
-            <span aria-hidden="true" :class="styles['settings-row-icon']">
+          <div v-if="displayName" class="settings-row">
+            <span aria-hidden="true" class="settings-row-icon">
               <svg viewBox="0 0 24 24" fill="none">
                 <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
                 <path
@@ -273,17 +255,17 @@ const {
                 />
               </svg>
             </span>
-            <div :class="styles['settings-row-copy']">
+            <div class="settings-row-copy">
               <strong>昵称</strong>
               <p>账号显示名称。</p>
             </div>
-            <div :class="styles['settings-row-control']">
-              <span :class="styles['settings-value']">{{ displayName }}</span>
+            <div class="settings-row-control">
+              <span class="settings-value">{{ displayName }}</span>
             </div>
           </div>
 
-          <div :class="styles['settings-row']">
-            <span aria-hidden="true" :class="styles['settings-row-icon']">
+          <div class="settings-row">
+            <span aria-hidden="true" class="settings-row-icon">
               <svg viewBox="0 0 24 24" fill="none">
                 <rect
                   x="3.5"
@@ -303,19 +285,17 @@ const {
                 />
               </svg>
             </span>
-            <div :class="styles['settings-row-copy']">
+            <div class="settings-row-copy">
               <strong>用户 ID</strong>
               <p>115 账号的唯一标识。</p>
             </div>
-            <div :class="styles['settings-row-control']">
-              <span :class="[styles['settings-value'], styles['settings-value--mono']]">{{
-                userInfo.userId
-              }}</span>
+            <div class="settings-row-control">
+              <span :class="['settings-value', 'settings-value--mono']">{{ userInfo.userId }}</span>
             </div>
           </div>
 
-          <div v-if="spaceLabel" :class="styles['settings-row']">
-            <span aria-hidden="true" :class="styles['settings-row-icon']">
+          <div v-if="spaceLabel" class="settings-row">
+            <span aria-hidden="true" class="settings-row-icon">
               <svg viewBox="0 0 24 24" fill="none">
                 <ellipse cx="12" cy="6.5" rx="7" ry="3" stroke="currentColor" stroke-width="1.7" />
                 <path
@@ -325,17 +305,17 @@ const {
                 />
               </svg>
             </span>
-            <div :class="styles['settings-row-copy']">
+            <div class="settings-row-copy">
               <strong>已用 / 总空间</strong>
               <p>官方接口返回的空间用量。</p>
             </div>
-            <div :class="styles['settings-row-control']">
-              <span :class="styles['settings-value']">{{ spaceLabel }}</span>
+            <div class="settings-row-control">
+              <span class="settings-value">{{ spaceLabel }}</span>
             </div>
           </div>
 
-          <div v-if="userInfo.vipLevelName" :class="styles['settings-row']">
-            <span aria-hidden="true" :class="styles['settings-row-icon']">
+          <div v-if="userInfo.vipLevelName" class="settings-row">
+            <span aria-hidden="true" class="settings-row-icon">
               <svg viewBox="0 0 24 24" fill="none">
                 <path
                   d="m4 7 4 4 4-6 4 6 4-4-1.5 11h-13L4 7Z"
@@ -345,17 +325,17 @@ const {
                 />
               </svg>
             </span>
-            <div :class="styles['settings-row-copy']">
+            <div class="settings-row-copy">
               <strong>会员</strong>
               <p>当前账号的会员等级。</p>
             </div>
-            <div :class="styles['settings-row-control']">
-              <span :class="styles['settings-value']">{{ userInfo.vipLevelName }}</span>
+            <div class="settings-row-control">
+              <span class="settings-value">{{ userInfo.vipLevelName }}</span>
             </div>
           </div>
 
-          <div :class="styles['settings-row']">
-            <span aria-hidden="true" :class="styles['settings-row-icon']">
+          <div class="settings-row">
+            <span aria-hidden="true" class="settings-row-icon">
               <svg viewBox="0 0 24 24" fill="none">
                 <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
                 <path
@@ -366,7 +346,7 @@ const {
                 />
               </svg>
             </span>
-            <div :class="styles['settings-row-copy']">
+            <div class="settings-row-copy">
               <strong>数据来源</strong>
               <p>
                 官方 Open API <code>/open/user/info</code>，只读展示；未登录时不请求、不填充假数据。
@@ -375,8 +355,8 @@ const {
           </div>
         </template>
 
-        <div v-else :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div v-else class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -387,17 +367,17 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>暂无账号信息</strong>
             <p>可以刷新后重试，或确认当前登录状态。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-button secondary size="small" @click="loadUserInfo">刷新</n-button>
           </div>
         </div>
 
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <path
                 d="M12 4v4m0 8v4M4 12h4m8 0h4"
@@ -408,7 +388,7 @@ const {
               <circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.7" />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>应用更新</strong>
             <p>
               当前版本 v{{
@@ -417,7 +397,7 @@ const {
             </p>
             <p v-if="updateCheckNote">{{ updateCheckNote }}</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-button
               secondary
               size="small"
@@ -433,9 +413,9 @@ const {
     </template>
 
     <template v-else-if="activeTab === 'transfer'">
-      <form @submit.prevent="saveDownloadSettingsFlow" :class="styles['settings-list']">
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+      <form @submit.prevent="saveDownloadSettingsFlow" class="settings-list">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <path
                 d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"
@@ -452,24 +432,24 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>同时下载任务数</strong>
             <p>并发范围 1–5，调整后立即生效。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-input-number
               v-model:value="downloadConcurrencyInput"
               :min="1"
               :max="5"
               :step="1"
               :disabled="savingDownloadSettings"
-              :class="styles['settings-number']"
+              class="settings-number"
             />
           </div>
         </div>
 
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <path
                 d="M5 18a8 8 0 1 1 14 0"
@@ -486,25 +466,25 @@ const {
               <circle cx="12" cy="14" r="1" fill="currentColor" />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>下载速度限制</strong>
             <p>填 0 表示不限速，否则范围 128–1,048,576 KiB/s。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-input-number
               v-model:value="downloadRateLimitInput"
               :min="0"
               :max="1048576"
               :step="1"
               :disabled="savingDownloadSettings"
-              :class="styles['settings-number']"
+              class="settings-number"
             />
-            <span :class="styles['settings-unit']">KiB/s</span>
+            <span class="settings-unit">KiB/s</span>
           </div>
         </div>
 
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <path
                 d="M4 13h4l1.5 3h5L16 13h4"
@@ -521,17 +501,17 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>关闭时最小化到托盘</strong>
             <p>开启后点窗口关闭会隐藏到菜单栏托盘，可再次打开；关闭该选项则退出应用。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-switch v-model:value="closeToTrayInput" :disabled="savingDownloadSettings" />
           </div>
         </div>
 
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <path
                 d="M5 4h11l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z"
@@ -547,11 +527,11 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>保存设置</strong>
             <p>设置立即生效并保存到本机。</p>
           </div>
-          <div :class="styles['settings-row-control']">
+          <div class="settings-row-control">
             <n-button
               type="primary"
               size="small"
@@ -564,27 +544,20 @@ const {
           </div>
         </div>
 
-        <p
-          v-if="downloadSettingsError"
-          :class="[sharedStyles['error-banner'], styles['settings-error']]"
-        >
+        <p v-if="downloadSettingsError" :class="['error-banner', 'settings-error']">
           {{ downloadSettingsError.message }}
         </p>
       </form>
     </template>
 
     <template v-else>
-      <p v-if="settingsError" :class="[sharedStyles['error-banner'], styles['settings-error']]">
+      <p v-if="settingsError" :class="['error-banner', 'settings-error']">
         {{ settingsError.message }}
       </p>
 
-      <form
-        v-if="showAppIdForm"
-        @submit.prevent="saveAppIdHandler"
-        :class="styles['settings-list']"
-      >
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+      <form v-if="showAppIdForm" @submit.prevent="saveAppIdHandler" class="settings-list">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -596,11 +569,11 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
-            <label for="settings-app-id" :class="styles['settings-row-title']">app_id</label>
+          <div class="settings-row-copy">
+            <label for="settings-app-id" class="settings-row-title">app_id</label>
             <p>仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
           </div>
-          <div :class="[styles['settings-row-control'], styles['settings-app-form']]">
+          <div :class="['settings-row-control', 'settings-app-form']">
             <n-input
               id="settings-app-id"
               v-model:value="appIdInput"
@@ -608,7 +581,7 @@ const {
               spellcheck="false"
               placeholder="请输入你自己的开放平台 app_id"
               :disabled="savingAppId"
-              :class="styles['settings-app-input']"
+              class="settings-app-input"
             />
             <n-button
               type="primary"
@@ -632,9 +605,9 @@ const {
         </div>
       </form>
 
-      <div v-else :class="styles['settings-list']">
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+      <div v-else class="settings-list">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
               <path
@@ -646,18 +619,18 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>app_id</strong>
             <p>仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
           </div>
-          <div :class="styles['settings-row-control']">
-            <code :class="styles['settings-code']">{{ bootstrap?.appId }}</code>
+          <div class="settings-row-control">
+            <code class="settings-code">{{ bootstrap?.appId }}</code>
             <n-button secondary size="small" @click="beginAppIdEdit">更换 app_id</n-button>
           </div>
         </div>
 
-        <div :class="styles['settings-row']">
-          <span aria-hidden="true" :class="styles['settings-row-icon']">
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
               <path
                 d="M12 3.5 19 6v5.2c0 4.2-2.8 7.3-7 9.3-4.2-2-7-5.1-7-9.3V6l7-2.5Z"
@@ -674,7 +647,7 @@ const {
               />
             </svg>
           </span>
-          <div :class="styles['settings-row-copy']">
+          <div class="settings-row-copy">
             <strong>扫码授权</strong>
             <p>
               授权后的 token 与刷新凭证只保存在 Rust 与系统钥匙串，页面只接收二维码图片和展示字段。
@@ -685,3 +658,9 @@ const {
     </template>
   </main>
 </template>
+
+<style lang="less" scoped>
+@import '../styles/shared.less';
+@import '../styles/files.less';
+@import '../styles/settings.less';
+</style>

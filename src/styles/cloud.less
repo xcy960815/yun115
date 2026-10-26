@@ -5,7 +5,7 @@
   align-items: stretch;
 }
 
-.cloud-add-split :global(.n-button) {
+.cloud-add-split :deep(.n-button) {
   border-radius: 8px 0 0 8px;
 }
 
@@ -111,7 +111,7 @@
   font-weight: 500;
 }
 
-.cloud-add-folder :global(.n-input) {
+.cloud-add-folder :deep(.n-input) {
   width: 200px;
 }
 
@@ -150,23 +150,23 @@
 
 /* 参考端创建云下载任务面板使用中性灰，而不是主界面的蓝灰面板。 */
 
-:global(:root[data-theme='dark']) .cloud-add-modal {
+:root[data-theme='dark'] .cloud-add-modal {
   border-color: var(--modal-border);
   background: var(--modal-panel);
 }
 
-:global(:root[data-theme='dark']) .cloud-add-modal .cloud-add-foot,
-:global(:root[data-theme='dark']) .cloud-add-modal .cloud-add-bt {
+:root[data-theme='dark'] .cloud-add-modal .cloud-add-foot,
+:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
   border-color: var(--modal-border);
 }
 
-:global(:root[data-theme='dark']) .cloud-add-modal .cloud-add-bt {
+:root[data-theme='dark'] .cloud-add-modal .cloud-add-bt {
   background: var(--modal-inset);
 }
 
 /* Naive UI 把主题变量写成元素内联样式，这里的 !important 用于覆盖内联值。 */
 
-:global(:root[data-theme='dark']) .cloud-add-modal :global(.n-input) {
+:root[data-theme='dark'] .cloud-add-modal :deep(.n-input) {
   --n-color: var(--modal-inset) !important;
   --n-color-focus: var(--modal-inset) !important;
   --n-border: 1px solid var(--modal-border) !important;
@@ -176,8 +176,8 @@
   --n-text-color: #ffffff !important;
 }
 
-:global(:root[data-theme='dark']) .cloud-add-modal :global(.n-button--secondary),
-:global(:root[data-theme='dark']) .folder-picker-dialog :global(.n-button--secondary) {
+:root[data-theme='dark'] .cloud-add-modal :deep(.n-button--secondary),
+:root[data-theme='dark'] .folder-picker-dialog :deep(.n-button--secondary) {
   --n-color: var(--modal-secondary) !important;
   --n-color-hover: var(--modal-secondary-hover) !important;
   --n-color-pressed: var(--modal-secondary-pressed) !important;
@@ -192,12 +192,8 @@
   --n-text-color-focus: #ffffff !important;
 }
 
-:global(:root[data-theme='dark'])
-  .cloud-add-modal
-  :global(.n-button--primary-type.n-button--disabled),
-:global(:root[data-theme='dark'])
-  .folder-picker-dialog
-  :global(.n-button--primary-type.n-button--disabled) {
+:root[data-theme='dark'] .cloud-add-modal :deep(.n-button--primary-type.n-button--disabled),
+:root[data-theme='dark'] .folder-picker-dialog :deep(.n-button--primary-type.n-button--disabled) {
   border-color: var(--modal-disabled);
   background: var(--modal-disabled);
   color: var(--modal-disabled-text);
@@ -267,7 +263,7 @@
   align-items: center;
 }
 
-.cloud-add-folder-row :global(.n-input) {
+.cloud-add-folder-row :deep(.n-input) {
   flex: 1;
 }
 
@@ -415,21 +411,21 @@
   gap: 8px;
 }
 
-:global(:root[data-theme='dark']) .cloud-add-drop {
+:root[data-theme='dark'] .cloud-add-drop {
   background: var(--modal-inset);
   border-color: var(--modal-border-hover);
 }
 
-:global(:root[data-theme='dark']) .folder-picker-dialog {
+:root[data-theme='dark'] .folder-picker-dialog {
   border-color: var(--modal-border);
   background: var(--modal-panel);
 }
 
-:global(:root[data-theme='dark']) .folder-picker-dialog__foot {
+:root[data-theme='dark'] .folder-picker-dialog__foot {
   border-color: var(--modal-border);
 }
 
-:global(:root[data-theme='dark']) .folder-picker-dialog__item:hover:not(:disabled) {
+:root[data-theme='dark'] .folder-picker-dialog__item:hover:not(:disabled) {
   background: var(--modal-secondary);
 }
 

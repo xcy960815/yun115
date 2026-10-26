@@ -40,6 +40,7 @@
     "eslint": "^9.39.2",
     "eslint-plugin-vue": "^10.7.0",
     "husky": "^9.1.7",
+    "less": "^4.9.1",
     "lint-staged": "^16.2.7",
     "prettier": "^3.8.1",
     "typescript": "~6.0.3",
@@ -51,7 +52,7 @@
       "eslint --fix",
       "prettier --write"
     ],
-    "*.{json,md,html,css}": [
+    "*.{json,md,html,css,less}": [
       "prettier --write"
     ]
   }

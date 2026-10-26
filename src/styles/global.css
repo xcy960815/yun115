@@ -1,4 +1,4 @@
-/* 全局层：令牌 + 重置 + Naive 传送门遮罩。页面样式改为 Vue 侧 CSS Modules / scoped。 */
+/* 全局层：令牌 + 重置 + Naive 传送门遮罩。页面/布局样式在各 Vue SFC 的 <style lang="less" scoped> 中。 */
 @import './tokens.css';
 @import './base.css';
 @import './naive-portals.css';

@@ -2,10 +2,6 @@
 import { NButton, NCheckbox, NDropdown } from 'naive-ui'
 import { useDownloadsPage } from '../composables/useDownloadsPage'
 import ListEmptyState from '../components/ListEmptyState.vue'
-import styles from '../styles/transfer.module.css'
-import filesStyles from '../styles/files.module.css'
-import sharedStyles from '../styles/shared.module.css'
-
 const {
   refreshAll,
   switchTab,
@@ -48,17 +44,14 @@ const {
 </script>
 
 <template>
-  <main :class="filesStyles['files-page']">
-    <header role="tablist" aria-label="传输管理" :class="styles['transfer-tabs']">
+  <main class="files-page">
+    <header role="tablist" aria-label="传输管理" class="transfer-tabs">
       <button
         type="button"
         role="tab"
         :aria-selected="activeTab === 'downloads'"
         @click="switchTab('downloads')"
-        :class="[
-          styles['transfer-tab'],
-          activeTab === 'downloads' ? styles['is-active'] : undefined
-        ]"
+        :class="['transfer-tab', activeTab === 'downloads' ? 'is-active' : undefined]"
       >
         下载管理
       </button>
@@ -67,7 +60,7 @@ const {
         role="tab"
         :aria-selected="activeTab === 'uploads'"
         @click="switchTab('uploads')"
-        :class="[styles['transfer-tab'], activeTab === 'uploads' ? styles['is-active'] : undefined]"
+        :class="['transfer-tab', activeTab === 'uploads' ? 'is-active' : undefined]"
       >
         上传管理
       </button>
@@ -75,18 +68,9 @@ const {
 
     <section
       aria-label="传输操作"
-      :class="[
-        filesStyles['files-actions'],
-        filesStyles['files-actions--plain'],
-        styles['transfer-actions']
-      ]"
+      :class="['files-actions', 'files-actions--plain', 'transfer-actions']"
     >
-      <button
-        type="button"
-        title="刷新下载与上传任务"
-        @click="refreshAll"
-        :class="filesStyles['files-action']"
-      >
+      <button type="button" title="刷新下载与上传任务" @click="refreshAll" class="files-action">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
             d="M19 12a7 7 0 1 1-2.05-4.95M19 4v3.5h-3.5"
@@ -100,23 +84,23 @@ const {
       </button>
     </section>
 
-    <p v-if="currentError" :class="sharedStyles['error-banner']">{{ currentError.message }}</p>
+    <p v-if="currentError" class="error-banner">{{ currentError.message }}</p>
 
     <template v-if="activeTab === 'downloads'">
       <section
         v-if="downloads.length"
         aria-label="下载任务"
-        :class="[filesStyles['files-table-wrap'], styles['transfer-table-panel']]"
+        :class="['files-table-wrap', 'transfer-table-panel']"
       >
-        <div @contextmenu="onEmptyContextMenu" :class="filesStyles['files-table-scroll']">
-          <table :class="[filesStyles['files-table'], styles['transfer-table']]">
+        <div @contextmenu="onEmptyContextMenu" class="files-table-scroll">
+          <table :class="['files-table', 'transfer-table']">
             <thead>
               <tr>
                 <th style="width: 40px"></th>
                 <th>文件名</th>
-                <th style="width: 84px" :class="filesStyles['files-cell-center']">大小</th>
-                <th style="width: 190px" :class="filesStyles['files-cell-center']">进度</th>
-                <th style="width: 84px" :class="filesStyles['files-cell-center']">状态</th>
+                <th style="width: 84px" class="files-cell-center">大小</th>
+                <th style="width: 190px" class="files-cell-center">进度</th>
+                <th style="width: 84px" class="files-cell-center">状态</th>
                 <th style="width: 190px"></th>
               </tr>
             </thead>
@@ -125,7 +109,7 @@ const {
                 v-for="task in downloads"
                 :key="task.id"
                 @contextmenu="onRowContextMenu($event, task)"
-                :class="[rowChecked(task) ? filesStyles['is-selected'] : undefined]"
+                :class="[rowChecked(task) ? 'is-selected' : undefined]"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -135,13 +119,8 @@ const {
                   />
                 </td>
                 <td>
-                  <span :class="filesStyles['files-name-cell']">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      aria-hidden="true"
-                      :class="filesStyles['files-file-icon']"
-                    >
+                  <span class="files-name-cell">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="files-file-icon">
                       <path
                         d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
                         stroke="currentColor"
@@ -150,60 +129,50 @@ const {
                       />
                       <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
                     </svg>
-                    <span :class="filesStyles['files-name-stack']">
-                      <span :title="task.fileName" :class="filesStyles['item-name']">{{
-                        task.fileName
-                      }}</span>
+                    <span class="files-name-stack">
+                      <span :title="task.fileName" class="item-name">{{ task.fileName }}</span>
                       <span
                         v-if="task.status === 'failed' && task.error"
                         :title="task.error.message"
-                        :class="styles['transfer-task-error']"
+                        class="transfer-task-error"
                         >{{ task.error.message }}</span
                       >
                       <span
                         v-else
                         :title="task.destination"
-                        :class="[filesStyles['files-name-url'], styles['transfer-name-clip']]"
+                        :class="['files-name-url', 'transfer-name-clip']"
                         >{{ task.destination }}</span
                       >
                     </span>
                   </span>
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-num']]">
+                <td :class="['files-cell-center', 'files-cell-num']">
                   {{ task.bytesTotal > 0 ? formatBytes(task.bytesTotal) : '—' }}
                 </td>
-                <td :class="styles['transfer-progress-cell']">
+                <td class="transfer-progress-cell">
                   <template v-if="task.bytesTotal > 0">
                     <n-progress
                       type="line"
                       :percentage="downloadPercent(task)"
                       :show-indicator="false"
                     />
-                    <span :class="styles['transfer-progress-meta']">
+                    <span class="transfer-progress-meta">
                       {{ downloadPercent(task) }}% · {{ formatBytes(task.bytesDone) }} /
                       {{ formatBytes(task.bytesTotal) }}
                     </span>
                   </template>
-                  <span
-                    v-else-if="task.status === 'paused'"
-                    :class="styles['transfer-progress-meta']"
-                  >
+                  <span v-else-if="task.status === 'paused'" class="transfer-progress-meta">
                     已暂停，已下载分片会保留
                   </span>
-                  <span v-else :class="styles['transfer-progress-meta']">等待任务开始…</span>
+                  <span v-else class="transfer-progress-meta">等待任务开始…</span>
                 </td>
-                <td :class="filesStyles['files-cell-center']">
-                  <span
-                    :class="[
-                      sharedStyles['download-status'],
-                      styles['transfer-status'],
-                      sharedStyles[`status--${task.status}`]
-                    ]"
-                    >{{ downloadStatusText(task) }}</span
-                  >
+                <td class="files-cell-center">
+                  <span :class="['download-status', 'transfer-status', `status--${task.status}`]">{{
+                    downloadStatusText(task)
+                  }}</span>
                 </td>
                 <td>
-                  <div :class="styles['transfer-task-actions']">
+                  <div class="transfer-task-actions">
                     <n-button
                       v-if="task.status === 'queued' || task.status === 'downloading'"
                       secondary
@@ -261,7 +230,7 @@ const {
         variant="download"
         title="暂无下载任务"
         @contextmenu="onEmptyContextMenu"
-        :class="styles['transfer-empty']"
+        class="transfer-empty"
       >
         <template v-if="!authenticated">登录后可以从文件列表中选择文件进行下载</template>
         <template v-else>还没有添加任何下载任务<br />可以从文件列表中选择文件进行下载</template>
@@ -272,17 +241,17 @@ const {
       <section
         v-if="uploads.length"
         aria-label="上传任务"
-        :class="[filesStyles['files-table-wrap'], styles['transfer-table-panel']]"
+        :class="['files-table-wrap', 'transfer-table-panel']"
       >
-        <div @contextmenu="onEmptyContextMenu" :class="filesStyles['files-table-scroll']">
-          <table :class="[filesStyles['files-table'], styles['transfer-table']]">
+        <div @contextmenu="onEmptyContextMenu" class="files-table-scroll">
+          <table :class="['files-table', 'transfer-table']">
             <thead>
               <tr>
                 <th style="width: 40px"></th>
                 <th>文件名</th>
-                <th style="width: 84px" :class="filesStyles['files-cell-center']">大小</th>
-                <th style="width: 190px" :class="filesStyles['files-cell-center']">进度</th>
-                <th style="width: 84px" :class="filesStyles['files-cell-center']">状态</th>
+                <th style="width: 84px" class="files-cell-center">大小</th>
+                <th style="width: 190px" class="files-cell-center">进度</th>
+                <th style="width: 84px" class="files-cell-center">状态</th>
                 <th style="width: 190px"></th>
               </tr>
             </thead>
@@ -291,7 +260,7 @@ const {
                 v-for="task in uploads"
                 :key="task.id"
                 @contextmenu="onRowContextMenu($event, task)"
-                :class="[rowChecked(task) ? filesStyles['is-selected'] : undefined]"
+                :class="[rowChecked(task) ? 'is-selected' : undefined]"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -301,13 +270,8 @@ const {
                   />
                 </td>
                 <td>
-                  <span :class="filesStyles['files-name-cell']">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      aria-hidden="true"
-                      :class="filesStyles['files-file-icon']"
-                    >
+                  <span class="files-name-cell">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="files-file-icon">
                       <path
                         d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
                         stroke="currentColor"
@@ -316,61 +280,53 @@ const {
                       />
                       <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
                     </svg>
-                    <span :class="filesStyles['files-name-stack']">
-                      <span :title="task.localPath" :class="filesStyles['item-name']">{{
+                    <span class="files-name-stack">
+                      <span :title="task.localPath" class="item-name">{{
                         task.relativePath || task.fileName
                       }}</span>
                       <span
                         v-if="task.status === 'failed' && task.error"
                         :title="task.error.message"
-                        :class="styles['transfer-task-error']"
+                        class="transfer-task-error"
                         >{{ task.error.message }}</span
                       >
                       <span
                         v-else
                         :title="task.localPath"
-                        :class="[filesStyles['files-name-url'], styles['transfer-name-clip']]"
+                        :class="['files-name-url', 'transfer-name-clip']"
                         >{{ task.localPath }}</span
                       >
                     </span>
                   </span>
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-num']]">
+                <td :class="['files-cell-center', 'files-cell-num']">
                   {{ task.bytesTotal > 0 ? formatBytes(task.bytesTotal) : '—' }}
                 </td>
-                <td :class="styles['transfer-progress-cell']">
+                <td class="transfer-progress-cell">
                   <template v-if="task.bytesTotal > 0">
                     <n-progress
                       type="line"
                       :percentage="uploadPercent(task)"
                       :show-indicator="false"
                     />
-                    <span :class="styles['transfer-progress-meta']">
+                    <span class="transfer-progress-meta">
                       {{ uploadPercent(task) }}% · {{ formatBytes(task.bytesDone) }} /
                       {{ formatBytes(task.bytesTotal) }}
                       <template v-if="task.instant"> · 秒传</template>
                     </span>
                   </template>
-                  <span
-                    v-else-if="task.status === 'hashing'"
-                    :class="styles['transfer-progress-meta']"
-                  >
+                  <span v-else-if="task.status === 'hashing'" class="transfer-progress-meta">
                     正在准备…
                   </span>
-                  <span v-else :class="styles['transfer-progress-meta']">等待任务开始…</span>
+                  <span v-else class="transfer-progress-meta">等待任务开始…</span>
                 </td>
-                <td :class="filesStyles['files-cell-center']">
-                  <span
-                    :class="[
-                      sharedStyles['download-status'],
-                      styles['transfer-status'],
-                      sharedStyles[`status--${task.status}`]
-                    ]"
-                    >{{ uploadStatusText(task) }}</span
-                  >
+                <td class="files-cell-center">
+                  <span :class="['download-status', 'transfer-status', `status--${task.status}`]">{{
+                    uploadStatusText(task)
+                  }}</span>
                 </td>
                 <td>
-                  <div :class="styles['transfer-task-actions']">
+                  <div class="transfer-task-actions">
                     <n-button
                       v-if="
                         task.status === 'queued' ||
@@ -404,7 +360,7 @@ const {
         variant="upload"
         title="暂无上传任务"
         @contextmenu="onEmptyContextMenu"
-        :class="styles['transfer-empty']"
+        class="transfer-empty"
       >
         <template v-if="!authenticated">登录后可以在主页当前目录上传文件</template>
         <template v-else
@@ -413,12 +369,12 @@ const {
       </ListEmptyState>
     </template>
 
-    <footer :class="filesStyles['files-bottom-bar']">
+    <footer class="files-bottom-bar">
       <button
         type="button"
         :disabled="currentTasks.length === 0"
         @click="selectAllPage"
-        :class="filesStyles['files-link-btn']"
+        class="files-link-btn"
       >
         全选
       </button>
@@ -426,15 +382,12 @@ const {
         type="button"
         :disabled="currentTasks.length === 0"
         @click="invertSelection"
-        :class="filesStyles['files-link-btn']"
+        class="files-link-btn"
       >
         反选
       </button>
-      <span :class="filesStyles['files-count']">共 {{ currentTasks.length }} 个</span>
-      <span
-        v-if="selectedTasks.length"
-        :class="[filesStyles['files-count'], styles['files-count--selected']]"
-      >
+      <span class="files-count">共 {{ currentTasks.length }} 个</span>
+      <span v-if="selectedTasks.length" :class="['files-count', 'files-count--selected']">
         已选 {{ selectedTasks.length }} 项<template v-if="selectedBytes > 0"
           >，共 {{ formatBytes(selectedBytes) }}</template
         >
@@ -443,12 +396,12 @@ const {
         v-if="selectedTasks.length"
         type="button"
         @click="clearSelection"
-        :class="filesStyles['files-link-btn']"
+        class="files-link-btn"
       >
         清除
       </button>
-      <div :class="filesStyles['files-bottom-right']">
-        <span :class="filesStyles['files-count']">未完成: {{ unfinishedCount }} 个</span>
+      <div class="files-bottom-right">
+        <span class="files-count">未完成: {{ unfinishedCount }} 个</span>
       </div>
     </footer>
 
@@ -464,3 +417,9 @@ const {
     />
   </main>
 </template>
+
+<style lang="less" scoped>
+@import '../styles/shared.less';
+@import '../styles/files.less';
+@import '../styles/transfer.less';
+</style>

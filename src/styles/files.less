@@ -102,7 +102,7 @@
   padding-left: 10px;
 }
 
-.files-action-search :global(.n-input) {
+.files-action-search :deep(.n-input) {
   width: min(220px, 30vw);
 }
 
@@ -223,14 +223,14 @@
 }
 
 /* NSpin 的容器参与 flex 链，保证表格区域滚动、底栏贴底 */
-.files-table-wrap :global(.n-spin-container) {
+.files-table-wrap :deep(.n-spin-container) {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-.files-table-wrap :global(.n-spin-content) {
+.files-table-wrap :deep(.n-spin-content) {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -434,7 +434,7 @@
 }
 
 /* 表格复选框：参考端为圆角方形 */
-.files-table :global(.n-checkbox) :global(.n-checkbox-box) {
+.files-table :deep(.n-checkbox .n-checkbox-box) {
   border-radius: 5px;
 }
 

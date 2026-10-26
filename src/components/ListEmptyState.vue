@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import filesStyles from '../styles/files.module.css'
 withDefaults(
   defineProps<{
     title: string
@@ -10,7 +9,7 @@ withDefaults(
 </script>
 
 <template>
-  <div :class="filesStyles['files-empty']">
+  <div class="files-empty">
     <!-- 图标形态对照 115-Desktop 空态：大描边图形 + 标题 + 双行说明，不复制其资源。 -->
     <svg v-if="variant === 'folder'" viewBox="0 0 96 96" fill="none" aria-hidden="true">
       <path
@@ -107,3 +106,7 @@ withDefaults(
     </p>
   </div>
 </template>
+
+<style lang="less" scoped>
+@import '../styles/files.less';
+</style>

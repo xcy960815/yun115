@@ -2,10 +2,6 @@
 import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin, NSwitch } from 'naive-ui'
 import { useCloudDownloadPage } from '../composables/useCloudDownloadPage'
 import ListEmptyState from '../components/ListEmptyState.vue'
-import styles from '../styles/cloud.module.css'
-import filesStyles from '../styles/files.module.css'
-import sharedStyles from '../styles/shared.module.css'
-
 const {
   openAddModal,
   onAddMenuSelect,
@@ -91,20 +87,18 @@ const {
 </script>
 
 <template>
-  <main :class="styles['files-page']">
-    <header :class="filesStyles['files-title-row']">
+  <main class="files-page">
+    <header class="files-title-row">
       <h1>云下载</h1>
-      <span v-if="quotaLabel" :class="filesStyles['files-title-caption']">{{ quotaLabel }}</span>
-      <span v-else-if="quotaError" :class="filesStyles['files-title-caption']"
-        >配额：{{ quotaError.message }}</span
-      >
-      <div :class="filesStyles['files-crumbs-tools']">
+      <span v-if="quotaLabel" class="files-title-caption">{{ quotaLabel }}</span>
+      <span v-else-if="quotaError" class="files-title-caption">配额：{{ quotaError.message }}</span>
+      <div class="files-crumbs-tools">
         <button
           type="button"
           :disabled="loading || writing || loggedOut"
           title="刷新"
           @click="refreshAll"
-          :class="[filesStyles['files-tool-btn'], filesStyles['is-icon']]"
+          :class="['files-tool-btn', 'is-icon']"
         >
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
@@ -116,9 +110,9 @@ const {
             />
           </svg>
         </button>
-        <div :class="styles['cloud-add-split']">
+        <div class="cloud-add-split">
           <n-button type="primary" :disabled="loggedOut" @click="openAddModal('urls')">
-            <span :class="filesStyles['primary-btn-content']">
+            <span class="primary-btn-content">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
                   d="M7.5 18h9a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7.5 18Z"
@@ -143,7 +137,7 @@ const {
               :disabled="loggedOut"
               title="更多添加方式"
               aria-label="更多添加方式"
-              :class="styles['cloud-add-caret']"
+              class="cloud-add-caret"
             >
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
@@ -160,15 +154,12 @@ const {
       </div>
     </header>
 
-    <section
-      aria-label="云下载操作"
-      :class="[filesStyles['files-actions'], filesStyles['files-actions--plain']]"
-    >
+    <section aria-label="云下载操作" :class="['files-actions', 'files-actions--plain']">
       <button
         type="button"
         :disabled="writing || selectedTasks.length === 0"
         @click="requestDeleteSelected(false)"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
@@ -185,7 +176,7 @@ const {
         type="button"
         :disabled="writing || selectedTasks.length === 0"
         @click="requestDeleteSelected(true)"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
@@ -199,13 +190,13 @@ const {
         删除任务并删源文件…
       </button>
 
-      <span :class="filesStyles['files-action-divider']" />
+      <span class="files-action-divider" />
 
       <button
         type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('done')"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         清空已完成…
       </button>
@@ -213,7 +204,7 @@ const {
         type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('failed')"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         清空失败…
       </button>
@@ -221,7 +212,7 @@ const {
         type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('inProgress')"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         清空进行中…
       </button>
@@ -229,7 +220,7 @@ const {
         type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('all')"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         清空全部…
       </button>
@@ -237,7 +228,7 @@ const {
         type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('doneWithFile')"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         清空已完成（含源文件）…
       </button>
@@ -245,37 +236,33 @@ const {
         type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('allWithFile')"
-        :class="filesStyles['files-action']"
+        class="files-action"
       >
         清空全部（含源文件）…
       </button>
     </section>
 
-    <p v-if="writeError && !addModalOpen" :class="sharedStyles['error-banner']">
+    <p v-if="writeError && !addModalOpen" class="error-banner">
       {{ writeError.message }}
     </p>
 
-    <p v-if="listError" :class="sharedStyles['error-banner']">
+    <p v-if="listError" class="error-banner">
       {{ listError.message }}
       <n-button text type="primary" @click="loadTasks(1)">重试</n-button>
     </p>
 
-    <section :class="filesStyles['files-table-wrap']">
+    <section class="files-table-wrap">
       <n-spin :show="loading">
-        <div
-          v-if="tasks.length"
-          @contextmenu="onEmptyContextMenu"
-          :class="filesStyles['files-table-scroll']"
-        >
-          <table :class="filesStyles['files-table']">
+        <div v-if="tasks.length" @contextmenu="onEmptyContextMenu" class="files-table-scroll">
+          <table class="files-table">
             <thead>
               <tr>
                 <th style="width: 40px"></th>
                 <th>文件名</th>
-                <th style="width: 88px" :class="filesStyles['files-cell-center']">状态</th>
-                <th style="width: 72px" :class="filesStyles['files-cell-center']">进度</th>
-                <th style="width: 104px" :class="filesStyles['files-cell-center']">大小</th>
-                <th style="width: 140px" :class="filesStyles['files-cell-center']">添加时间</th>
+                <th style="width: 88px" class="files-cell-center">状态</th>
+                <th style="width: 72px" class="files-cell-center">进度</th>
+                <th style="width: 104px" class="files-cell-center">大小</th>
+                <th style="width: 140px" class="files-cell-center">添加时间</th>
               </tr>
             </thead>
             <tbody>
@@ -283,7 +270,7 @@ const {
                 v-for="task in tasks"
                 :key="task.infoHash"
                 @contextmenu="onRowContextMenu($event, task)"
-                :class="[rowChecked(task) ? filesStyles['is-selected'] : undefined]"
+                :class="[rowChecked(task) ? 'is-selected' : undefined]"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -294,41 +281,32 @@ const {
                   />
                 </td>
                 <td>
-                  <span :class="filesStyles['files-name-stack']">
-                    <span :title="task.name" :class="filesStyles['item-name']">{{
+                  <span class="files-name-stack">
+                    <span :title="task.name" class="item-name">{{
                       task.name || '（未命名任务）'
                     }}</span>
-                    <span
-                      v-if="task.url"
-                      :title="task.url"
-                      :class="filesStyles['files-name-url']"
-                      >{{ task.url }}</span
-                    >
+                    <span v-if="task.url" :title="task.url" class="files-name-url">{{
+                      task.url
+                    }}</span>
                   </span>
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-muted']]">
+                <td :class="['files-cell-center', 'files-cell-muted']">
                   {{ statusLabel(task.status) }}
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-num']]">
+                <td :class="['files-cell-center', 'files-cell-num']">
                   {{ Math.floor(task.percentDone) }}%
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-num']]">
+                <td :class="['files-cell-center', 'files-cell-num']">
                   {{ task.size > 0 ? formatBytes(task.size) : '—' }}
                 </td>
-                <td
-                  :class="[
-                    filesStyles['files-cell-center'],
-                    filesStyles['files-cell-muted'],
-                    filesStyles['files-cell-num']
-                  ]"
-                >
+                <td :class="['files-cell-center', 'files-cell-muted', 'files-cell-num']">
                   {{ formatDate(task.addTime) }}
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div v-else-if="loading" :class="filesStyles['spin-placeholder']" />
+        <div v-else-if="loading" class="spin-placeholder" />
         <ListEmptyState
           v-else
           variant="cloud"
@@ -340,12 +318,12 @@ const {
         </ListEmptyState>
       </n-spin>
 
-      <footer :class="filesStyles['files-bottom-bar']">
+      <footer class="files-bottom-bar">
         <button
           type="button"
           :disabled="loading || tasks.length === 0 || loggedOut"
           @click="selectAllPage"
-          :class="filesStyles['files-link-btn']"
+          class="files-link-btn"
         >
           全选
         </button>
@@ -353,11 +331,11 @@ const {
           type="button"
           :disabled="loading || tasks.length === 0 || loggedOut"
           @click="invertSelection"
-          :class="filesStyles['files-link-btn']"
+          class="files-link-btn"
         >
           反选
         </button>
-        <span :class="filesStyles['files-count']">{{
+        <span class="files-count">{{
           count === 0 ? '共 0 项' : `第 ${page} / ${Math.max(pageCount, 1)} 页，共 ${count} 项`
         }}</span>
         <button
@@ -365,17 +343,17 @@ const {
           type="button"
           :disabled="loading"
           @click="clearSelection"
-          :class="filesStyles['files-link-btn']"
+          class="files-link-btn"
         >
           清除
         </button>
-        <div :class="filesStyles['files-bottom-right']">
+        <div class="files-bottom-right">
           <button
             type="button"
             :disabled="page <= 1 || loading || loggedOut"
             title="上一页"
             @click="loadTasks(page - 1)"
-            :class="filesStyles['page-step']"
+            class="page-step"
           >
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
@@ -392,7 +370,7 @@ const {
             :disabled="!hasMore || loading || loggedOut"
             title="下一页"
             @click="loadTasks(page + 1)"
-            :class="filesStyles['page-step']"
+            class="page-step"
           >
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
@@ -419,15 +397,15 @@ const {
         aria-modal="true"
         aria-label="创建云下载任务"
         :class="[
-          styles['cloud-add-modal'],
-          compactMode ? styles['is-compact'] : undefined,
-          dropActive ? styles['is-drop-active'] : undefined
+          'cloud-add-modal',
+          compactMode ? 'is-compact' : undefined,
+          dropActive ? 'is-drop-active' : undefined
         ]"
       >
-        <header :class="styles['cloud-add-head']">
+        <header class="cloud-add-head">
           <h2>创建云下载任务</h2>
-          <div :class="styles['cloud-add-head-actions']">
-            <label :class="styles['cloud-add-compact']">
+          <div class="cloud-add-head-actions">
+            <label class="cloud-add-compact">
               <span>精简模式</span>
               <n-switch
                 v-model:value="compactMode"
@@ -441,7 +419,7 @@ const {
               title="关闭"
               aria-label="关闭"
               @click="closeAddModal"
-              :class="styles['cloud-add-close']"
+              class="cloud-add-close"
             >
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
@@ -455,42 +433,42 @@ const {
           </div>
         </header>
 
-        <div :class="styles['cloud-add-body']">
+        <div class="cloud-add-body">
           <div
             v-if="!compactMode"
             aria-label="拖放区域"
-            :class="[styles['cloud-add-drop'], dropActive ? styles['is-active'] : undefined]"
+            :class="['cloud-add-drop', dropActive ? 'is-active' : undefined]"
           >
-            <p :class="styles['cloud-add-drop__hint']">
+            <p class="cloud-add-drop__hint">
               {{
                 dropActive
                   ? '松开以添加 .torrent 或链接 .txt'
                   : '拖放包含链接的 TXT 文件或 BT 种子文件到这里'
               }}
             </p>
-            <p :class="styles['cloud-add-drop__or']">或者</p>
-            <div :class="styles['cloud-add-drop-actions']">
+            <p class="cloud-add-drop__or">或者</p>
+            <div class="cloud-add-drop-actions">
               <button
                 type="button"
                 :disabled="writing || previewingTorrent || loggedOut"
                 @click="pickTxtLinks"
-                :class="[filesStyles['files-link-btn'], styles['cloud-add-drop-link']]"
+                :class="['files-link-btn', 'cloud-add-drop-link']"
               >
                 浏览 TXT 文件
               </button>
-              <span :class="sharedStyles['muted']">/</span>
+              <span class="muted">/</span>
               <button
                 type="button"
                 :disabled="writing || previewingTorrent || loggedOut"
                 @click="previewBtFromLocal"
-                :class="[filesStyles['files-link-btn'], styles['cloud-add-drop-link']]"
+                :class="['files-link-btn', 'cloud-add-drop-link']"
               >
                 浏览种子文件
               </button>
             </div>
           </div>
 
-          <label v-if="!compactMode || addMode === 'urls'" :class="styles['cloud-add-label']">
+          <label v-if="!compactMode || addMode === 'urls'" class="cloud-add-label">
             <span>下载链接</span>
             <n-input
               v-model:value="urlInput"
@@ -501,9 +479,9 @@ const {
             />
           </label>
 
-          <div :class="styles['cloud-add-folder']">
+          <div class="cloud-add-folder">
             <span>保存目录</span>
-            <div :class="styles['cloud-add-folder-row']">
+            <div class="cloud-add-folder-row">
               <n-input
                 v-model:value="wpPathId"
                 inputmode="numeric"
@@ -516,16 +494,16 @@ const {
             </div>
           </div>
 
-          <label v-if="txtSourceName" :class="styles['cloud-add-txt-opt']">
+          <label v-if="txtSourceName" class="cloud-add-txt-opt">
             <n-checkbox v-model:checked="txtCreateFolder" :disabled="writing || loggedOut">
               用 TXT「{{ txtSourceName }}」在保存目录下新建文件夹
             </n-checkbox>
           </label>
 
           <template v-if="addMode === 'bt'">
-            <section aria-label="添加 BT 种子任务" :class="styles['cloud-add-bt']">
-              <p :class="sharedStyles['hint']">本地 .torrent 会先上传到保存目录</p>
-              <label :class="styles['cloud-add-label']">
+            <section aria-label="添加 BT 种子任务" class="cloud-add-bt">
+              <p class="hint">本地 .torrent 会先上传到保存目录</p>
+              <label class="cloud-add-label">
                 <span>网盘种子文件 ID</span>
                 <n-input
                   v-model:value="torrentFileId"
@@ -534,7 +512,7 @@ const {
                   placeholder="云盘中 .torrent 的文件 ID"
                 />
               </label>
-              <div :class="styles['cloud-add-bt-actions']">
+              <div class="cloud-add-bt-actions">
                 <n-button
                   type="primary"
                   secondary
@@ -553,11 +531,11 @@ const {
               </div>
             </section>
 
-            <div v-if="torrentPreview" aria-label="种子文件列表" :class="styles['torrent-preview']">
-              <header :class="sharedStyles['torrent-preview__head']">
+            <div v-if="torrentPreview" aria-label="种子文件列表" class="torrent-preview">
+              <header class="torrent-preview__head">
                 <div>
                   <strong>{{ torrentPreview.torrentName || '未命名种子' }}</strong>
-                  <p :class="sharedStyles['muted']">
+                  <p class="muted">
                     共 {{ torrentPreview.fileCount }} 个文件 ·
                     {{ torrentPreview.fileSize > 0 ? formatBytes(torrentPreview.fileSize) : '—' }}
                     <template v-if="torrentPreviewSource?.kind === 'local'">
@@ -565,29 +543,29 @@ const {
                     </template>
                   </p>
                 </div>
-                <div :class="sharedStyles['form-actions']">
+                <div class="form-actions">
                   <n-button secondary size="small" :disabled="writing" @click="clearTorrentPreview">
                     取消
                   </n-button>
                 </div>
               </header>
-              <p :class="sharedStyles['hint']">
+              <p class="hint">
                 已选 {{ torrentWantedCount }} 项
                 <template v-if="torrentWantedSize > 0">
                   · {{ formatBytes(torrentWantedSize) }}
                 </template>
               </p>
-              <div :class="sharedStyles['torrent-preview__toolbar']">
+              <div class="torrent-preview__toolbar">
                 <n-checkbox
                   :checked="torrentAllSelected"
                   :disabled="writing"
                   @update:checked="toggleTorrentSelectAll"
-                  :class="sharedStyles['torrent-preview__all']"
+                  class="torrent-preview__all"
                 >
                   全选
                 </n-checkbox>
               </div>
-              <ul :class="sharedStyles['torrent-file-list']">
+              <ul class="torrent-file-list">
                 <li v-for="file in torrentPreview.files" :key="file.index">
                   <label>
                     <n-checkbox
@@ -595,10 +573,10 @@ const {
                       :disabled="writing"
                       @update:checked="() => toggleTorrentFile(file.index)"
                     />
-                    <span :class="sharedStyles['torrent-file-list__name']">{{
+                    <span class="torrent-file-list__name">{{
                       file.path || `文件 #${file.index + 1}`
                     }}</span>
-                    <span :class="[sharedStyles['muted'], 'numeric']">{{
+                    <span :class="['muted', 'numeric']">{{
                       file.size > 0 ? formatBytes(file.size) : '—'
                     }}</span>
                   </label>
@@ -607,56 +585,44 @@ const {
             </div>
           </template>
 
-          <p v-if="writeError" :class="sharedStyles['error-banner']">{{ writeError.message }}</p>
-          <ul
-            v-if="addOutcomes?.length"
-            aria-label="链接添加结果"
-            :class="styles['batch-failure-list']"
-          >
+          <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+          <ul v-if="addOutcomes?.length" aria-label="链接添加结果" class="batch-failure-list">
             <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
-              <span :class="sharedStyles['batch-failure-name']">{{
-                outcome.ok ? '成功' : '失败'
-              }}</span>
-              <span :class="sharedStyles['muted']">{{ outcome.url || '（未返回链接）' }}</span>
+              <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+              <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
             </li>
           </ul>
-          <p v-if="btResult" :class="sharedStyles['hint']">
+          <p v-if="btResult" class="hint">
             已添加「{{ btResult.torrentName || btResult.infoHash }}」（{{ btResult.fileCount }}
             个文件）
           </p>
           <ul
             v-if="torrentLocalOutcomes?.length"
             aria-label="种子添加结果"
-            :class="styles['batch-failure-list']"
+            class="batch-failure-list"
           >
             <li v-for="(outcome, index) in torrentLocalOutcomes" :key="`${outcome.path}-${index}`">
-              <span :class="sharedStyles['batch-failure-name']">{{
-                outcome.ok ? '成功' : '失败'
-              }}</span>
-              <span :class="sharedStyles['muted']">{{
+              <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+              <span class="muted">{{
                 outcome.result?.torrentName || outcome.path.split(/[/\\]/).pop() || outcome.path
               }}</span>
-              <span v-if="outcome.error" :class="sharedStyles['muted']">
-                — {{ outcome.error.message }}</span
-              >
+              <span v-if="outcome.error" class="muted"> — {{ outcome.error.message }}</span>
             </li>
           </ul>
         </div>
 
-        <footer :class="styles['cloud-add-foot']">
+        <footer class="cloud-add-foot">
           <button
             type="button"
             :disabled="writing || previewingTorrent"
             @click="addMode = addMode === 'bt' ? 'urls' : 'bt'"
-            :class="[filesStyles['files-link-btn'], styles['cloud-add-bt-link']]"
+            :class="['files-link-btn', 'cloud-add-bt-link']"
           >
             {{ addMode === 'bt' ? '收起 BT 种子' : '添加 BT 种子' }}
           </button>
-          <span v-if="quotaLabel" :class="filesStyles['files-count']">{{ quotaLabel }}</span>
-          <span v-else-if="quotaError" :class="filesStyles['files-count']"
-            >配额：{{ quotaError.message }}</span
-          >
-          <div :class="styles['cloud-add-actions']">
+          <span v-if="quotaLabel" class="files-count">{{ quotaLabel }}</span>
+          <span v-else-if="quotaError" class="files-count">配额：{{ quotaError.message }}</span>
+          <div class="cloud-add-actions">
             <n-button
               v-if="addMode === 'urls'"
               type="primary"
@@ -689,9 +655,9 @@ const {
         role="dialog"
         aria-modal="true"
         aria-label="选择保存目录"
-        :class="styles['folder-picker-dialog']"
+        class="folder-picker-dialog"
       >
-        <header :class="styles['folder-picker-dialog__head']">
+        <header class="folder-picker-dialog__head">
           <h2>选择保存目录</h2>
           <button
             type="button"
@@ -699,7 +665,7 @@ const {
             title="关闭"
             aria-label="关闭"
             @click="folderPickerOpen = false"
-            :class="styles['cloud-add-close']"
+            class="cloud-add-close"
           >
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
@@ -712,45 +678,43 @@ const {
           </button>
         </header>
 
-        <nav aria-label="目录路径" :class="styles['folder-picker-dialog__crumbs']">
+        <nav aria-label="目录路径" class="folder-picker-dialog__crumbs">
           <template v-for="(item, index) in folderPickerPath" :key="`${item.id}-${index}`">
-            <span v-if="index > 0" aria-hidden="true" :class="styles['folder-picker-dialog__sep']"
-              >/</span
-            >
+            <span v-if="index > 0" aria-hidden="true" class="folder-picker-dialog__sep">/</span>
             <button
               type="button"
               :disabled="folderPickerLoading"
               @click="goFolderPickerPath(item)"
-              :class="filesStyles['files-link-btn']"
+              class="files-link-btn"
             >
               {{ item.name || item.id }}
             </button>
           </template>
         </nav>
 
-        <div :class="styles['folder-picker-dialog__body']">
-          <div v-if="folderPickerError" :class="styles['folder-picker-dialog__error']">
-            <p :class="sharedStyles['error-banner']">{{ folderPickerError.message }}</p>
-            <div :class="styles['folder-picker-dialog__error-actions']">
+        <div class="folder-picker-dialog__body">
+          <div v-if="folderPickerError" class="folder-picker-dialog__error">
+            <p class="error-banner">{{ folderPickerError.message }}</p>
+            <div class="folder-picker-dialog__error-actions">
               <n-button size="small" secondary @click="retryFolderPicker">重试</n-button>
               <n-button size="small" secondary @click="goFolderPickerRoot">回到根目录</n-button>
             </div>
           </div>
 
           <n-spin :show="folderPickerLoading">
-            <ul v-if="folderPickerDirs.length" :class="styles['folder-picker-dialog__list']">
+            <ul v-if="folderPickerDirs.length" class="folder-picker-dialog__list">
               <li v-for="dir in folderPickerDirs" :key="dir.id">
                 <button
                   type="button"
                   :disabled="folderPickerLoading"
                   @click="enterFolderPickerDir(dir)"
-                  :class="styles['folder-picker-dialog__item']"
+                  class="folder-picker-dialog__item"
                 >
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
                     aria-hidden="true"
-                    :class="styles['folder-picker-dialog__icon']"
+                    class="folder-picker-dialog__icon"
                   >
                     <path
                       d="M3 7.2A1.7 1.7 0 0 1 4.7 5.5h4l2 2.2h8.6A1.7 1.7 0 0 1 21 9.4v8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 17.4V7.2Z"
@@ -765,16 +729,13 @@ const {
             </ul>
             <p
               v-else-if="!folderPickerLoading && !folderPickerError"
-              :class="[styles['folder-picker-dialog__empty'], sharedStyles['muted']]"
+              :class="['folder-picker-dialog__empty', 'muted']"
             >
               {{ folderPickerHasMore ? '当前页没有子文件夹，可继续加载' : '此目录下没有子文件夹' }}
             </p>
           </n-spin>
 
-          <div
-            v-if="folderPickerHasMore && !folderPickerError"
-            :class="styles['folder-picker-dialog__more']"
-          >
+          <div v-if="folderPickerHasMore && !folderPickerError" class="folder-picker-dialog__more">
             <n-button
               size="small"
               secondary
@@ -786,9 +747,9 @@ const {
           </div>
         </div>
 
-        <footer :class="styles['folder-picker-dialog__foot']">
-          <span :class="sharedStyles['muted']">当前：{{ folderPickerCurrentName }}</span>
-          <div :class="styles['folder-picker-dialog__actions']">
+        <footer class="folder-picker-dialog__foot">
+          <span class="muted">当前：{{ folderPickerCurrentName }}</span>
+          <div class="folder-picker-dialog__actions">
             <n-button secondary @click="folderPickerOpen = false">取消</n-button>
             <n-button
               type="primary"
@@ -814,3 +775,9 @@ const {
     />
   </main>
 </template>
+
+<style lang="less" scoped>
+@import '../styles/shared.less';
+@import '../styles/files.less';
+@import '../styles/cloud.less';
+</style>

@@ -168,7 +168,7 @@ async function requestClose() {
   </n-modal>
 </template>
 
-<style scoped>
+<style lang="less" scoped>
 .player-shell {
   width: min(92vw, 1080px);
   background: var(--bg, #1e1e1e);

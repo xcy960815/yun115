@@ -4,8 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useOfflineActiveCount } from '../composables/useOfflineActiveCount'
 import { useSession } from '../composables/useSession'
 import { useAppTheme } from '../ui/naive'
-import styles from './AppSidebar.module.css'
-
 const route = useRoute()
 const router = useRouter()
 const { authenticated, configured, phaseTag, signOut, bootstrap } = useSession()
@@ -136,23 +134,23 @@ function onSelect(key: string) {
 </script>
 
 <template>
-  <nav aria-label="主导航" :class="styles['app-rail']">
-    <div :class="styles['rail-nav']">
+  <nav aria-label="主导航" class="app-rail">
+    <div class="rail-nav">
       <button
         v-for="item in mainItems"
         :key="item.key"
         type="button"
         @click="onSelect(item.key)"
-        :class="[styles['rail-item'], activeKey === item.key ? styles['is-active'] : undefined]"
+        :class="['rail-item', activeKey === item.key ? 'is-active' : undefined]"
       >
-        <span :class="styles['rail-icon-wrap']">
+        <span class="rail-icon-wrap">
           <component
             :is="activeKey === item.key && item.activeIcon ? item.activeIcon : item.icon"
           />
           <span
             v-if="item.key === 'cloud' && offlineActiveCount > 0"
             :title="`进行中 ${offlineActiveCount} 个`"
-            :class="styles['rail-badge']"
+            class="rail-badge"
             >{{ offlineActiveCount > 99 ? '99+' : offlineActiveCount }}</span
           >
         </span>
@@ -160,16 +158,16 @@ function onSelect(key: string) {
       </button>
     </div>
 
-    <div :class="styles['rail-spacer']" />
+    <div class="rail-spacer" />
 
     <button
       type="button"
       :disabled="!canEnterLogin"
       :title="canEnterLogin ? '去登录' : undefined"
       @click="canEnterLogin && router.push({ name: 'login' })"
-      :class="styles['rail-user']"
+      class="rail-user"
     >
-      <span aria-hidden="true" :class="styles['rail-avatar']">
+      <span aria-hidden="true" class="rail-avatar">
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
           <circle cx="12" cy="8.6" r="3.4" stroke="currentColor" stroke-width="1.7" />
           <path
@@ -180,18 +178,15 @@ function onSelect(key: string) {
           />
         </svg>
       </span>
-      <span :class="styles['rail-user-name']">{{ phaseTag }}</span>
-      <span v-if="bootstrap" :class="styles['rail-user-meta']">v{{ bootstrap.appVersion }}</span>
+      <span class="rail-user-name">{{ phaseTag }}</span>
+      <span v-if="bootstrap" class="rail-user-meta">v{{ bootstrap.appVersion }}</span>
     </button>
 
-    <div :class="styles['rail-nav']">
+    <div class="rail-nav">
       <button
         type="button"
         @click="onSelect(settingsItem.key)"
-        :class="[
-          styles['rail-item'],
-          activeKey === settingsItem.key ? styles['is-active'] : undefined
-        ]"
+        :class="['rail-item', activeKey === settingsItem.key ? 'is-active' : undefined]"
       >
         <component :is="settingsItem.icon" />
         <span>{{ settingsItem.label }}</span>
@@ -200,7 +195,7 @@ function onSelect(key: string) {
         type="button"
         :title="`外观：${appearanceLabel}（点击切换）`"
         @click="onSelect('appearance')"
-        :class="styles['rail-item']"
+        class="rail-item"
       >
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <path
@@ -218,7 +213,7 @@ function onSelect(key: string) {
         </svg>
         <span>{{ appearanceLabel }}</span>
       </button>
-      <button type="button" @click="onSelect('logout')" :class="styles['rail-item']">
+      <button type="button" @click="onSelect('logout')" class="rail-item">
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <template v-if="authenticated">
             <path
@@ -244,3 +239,7 @@ function onSelect(key: string) {
     </div>
   </nav>
 </template>
+
+<style lang="less" scoped>
+@import './AppSidebar.less';
+</style>

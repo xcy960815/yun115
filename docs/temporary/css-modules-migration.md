@@ -1,10 +1,17 @@
-# CSS Modules 迁移说明（2026-10-26）
+# 样式约定迁移说明
 
-页面样式改为 Vue 侧 CSS Modules / scoped 导入；全局仅保留令牌、重置与 Naive 传送门遮罩。详见 [.agents/standards/frontend-page-patterns.md](../../.agents/standards/frontend-page-patterns.md)「样式加载约定」。
+## 2026-10-26（本轮）：SFC scoped less + 抽出 layout
 
-仍全局的文件：
+对齐参考前端 `study-java-vue`：
 
-- `src/styles/tokens.css` / `base.css`：`:root` / `data-theme` 与文档重置
-- `src/styles/naive-portals.css`：`.n-modal-mask` 等无本地根节点、必须挂到 body 的覆盖
+- `App.vue` 仅 Naive providers + `<router-view />`
+- 布局 chrome 在 `src/layouts/AppLayout.vue`，由路由父级挂载
+- 页面/组件样式改为 Vue SFC 内 `<style lang="less" scoped>`；跨页 partial 为 `src/styles/*.less`，在 SFC 中 `@import`
+- 已移除旁挂 `*.module.css` / CSS Modules 绑定；全局仍仅 `tokens` / `base` / `naive-portals`
+- 预处理器选用 **less**（参考项目 SFC 以 less 为主，同时有少量 scss；本仓库统一 less）
 
-页面模块：`files` / `shared` / `cloud` / `login` / `settings` / `transfer` / `app-shell`，以及侧栏/标题栏旁挂 `.module.css`。
+详见 [.agents/standards/frontend-page-patterns.md](../../.agents/standards/frontend-page-patterns.md)「样式加载约定」。
+
+## 上一轮（已取代）：CSS Modules
+
+曾取消 `src/styles/index.css` 全局桶，改为 `*.module.css`。该方案已被本轮 SFC scoped less 取代，勿再恢复 Modules 旁挂文件。

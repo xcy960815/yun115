@@ -6,58 +6,64 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: '/files'
-    },
-    {
-      path: '/setup',
-      name: 'setup',
-      redirect: '/settings'
-    },
-    {
-      path: '/login',
-      name: 'login',
-      component: () => import('../pages/LoginPage.vue'),
-      meta: { title: '登录', public: true }
-    },
-    {
-      path: '/files',
-      name: 'files',
-      component: () => import('../pages/FilesPage.vue'),
-      meta: { title: '主页' }
-    },
-    {
-      path: '/cloud',
-      name: 'cloud',
-      component: () => import('../pages/CloudDownloadPage.vue'),
-      meta: { title: '云下载' }
-    },
-    {
-      path: '/share',
-      name: 'share',
-      component: () => import('../pages/SharePage.vue'),
-      meta: { title: '分享' }
-    },
-    {
-      path: '/recycle',
-      name: 'recycle',
-      component: () => import('../pages/RecyclePage.vue'),
-      meta: { title: '回收站' }
-    },
-    {
-      path: '/downloads',
-      name: 'downloads',
-      component: () => import('../pages/DownloadsPage.vue'),
-      meta: { title: '传输' }
-    },
-    {
-      path: '/settings',
-      name: 'settings',
-      component: () => import('../pages/SettingsPage.vue'),
-      meta: { title: '设置' }
-    },
-    {
-      path: '/:pathMatch(.*)*',
-      redirect: '/files'
+      component: () => import('../layouts/AppLayout.vue'),
+      children: [
+        {
+          path: '',
+          redirect: '/files'
+        },
+        {
+          path: 'setup',
+          name: 'setup',
+          redirect: '/settings'
+        },
+        {
+          path: 'login',
+          name: 'login',
+          component: () => import('../pages/LoginPage.vue'),
+          meta: { title: '登录', public: true }
+        },
+        {
+          path: 'files',
+          name: 'files',
+          component: () => import('../pages/FilesPage.vue'),
+          meta: { title: '主页' }
+        },
+        {
+          path: 'cloud',
+          name: 'cloud',
+          component: () => import('../pages/CloudDownloadPage.vue'),
+          meta: { title: '云下载' }
+        },
+        {
+          path: 'share',
+          name: 'share',
+          component: () => import('../pages/SharePage.vue'),
+          meta: { title: '分享' }
+        },
+        {
+          path: 'recycle',
+          name: 'recycle',
+          component: () => import('../pages/RecyclePage.vue'),
+          meta: { title: '回收站' }
+        },
+        {
+          path: 'downloads',
+          name: 'downloads',
+          component: () => import('../pages/DownloadsPage.vue'),
+          meta: { title: '传输' }
+        },
+        {
+          path: 'settings',
+          name: 'settings',
+          component: () => import('../pages/SettingsPage.vue'),
+          meta: { title: '设置' }
+        },
+        {
+          path: ':pathMatch(.*)*',
+          redirect: '/files'
+        }
+      ]
     }
   ]
 })

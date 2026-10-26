@@ -2,9 +2,6 @@
 import { NButton, NCheckbox, NDropdown, NSelect, NSpin } from 'naive-ui'
 import ListEmptyState from '../components/ListEmptyState.vue'
 import { useRecyclePage } from '../composables/useRecyclePage'
-import filesStyles from '../styles/files.module.css'
-import sharedStyles from '../styles/shared.module.css'
-
 const {
   loadRecycle,
   requestRestoreSelected,
@@ -48,17 +45,17 @@ const {
 </script>
 
 <template>
-  <main :class="filesStyles['files-page']">
-    <header :class="filesStyles['files-title-row']">
+  <main class="files-page">
+    <header class="files-title-row">
       <h1>回收站</h1>
-      <span :class="filesStyles['files-title-caption']">文件保留15天后删除</span>
-      <div :class="filesStyles['files-crumbs-tools']">
+      <span class="files-title-caption">文件保留15天后删除</span>
+      <div class="files-crumbs-tools">
         <button
           type="button"
           :disabled="recycleLoading"
           title="刷新"
           @click="loadRecycle(0)"
-          :class="[filesStyles['files-tool-btn'], filesStyles['is-icon']]"
+          :class="['files-tool-btn', 'is-icon']"
         >
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
@@ -74,7 +71,7 @@ const {
           type="button"
           :disabled="writing || recycleLoading || recycleCount === 0"
           @click="requestRestoreAll"
-          :class="filesStyles['files-tool-btn']"
+          class="files-tool-btn"
         >
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
@@ -92,7 +89,7 @@ const {
           :disabled="writing || recycleLoading || recycleCount === 0"
           @click="requestEmptyRecycle"
         >
-          <span :class="filesStyles['primary-btn-content']">
+          <span class="primary-btn-content">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M9 4h6m-8 3h10m-1.2 0-.8 12.2a1.5 1.5 0 0 1-1.5 1.4H9.5a1.5 1.5 0 0 1-1.5-1.4L7.2 7"
@@ -108,24 +105,16 @@ const {
       </div>
     </header>
 
-    <p
-      v-if="recyclePasswordProtected"
-      style="margin-top: 12px"
-      :class="sharedStyles['error-banner']"
-    >
+    <p v-if="recyclePasswordProtected" style="margin-top: 12px" class="error-banner">
       当前账号可能开启了回收站密码；开放接口无法提交密码，还原/删除可能失败。
     </p>
-    <p v-if="writeError" :class="sharedStyles['error-banner']">{{ writeError.message }}</p>
-    <p v-if="recycleError" :class="sharedStyles['error-banner']">
+    <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+    <p v-if="recycleError" class="error-banner">
       {{ recycleError.message }}
       <n-button text type="primary" @click="loadRecycle(0)">重试</n-button>
     </p>
 
-    <section
-      v-if="recycleSelectedItems.length"
-      aria-label="回收站批量操作"
-      :class="sharedStyles['batch-bar']"
-    >
+    <section v-if="recycleSelectedItems.length" aria-label="回收站批量操作" class="batch-bar">
       <span
         >已选 <strong>{{ recycleSelectedItems.length }}</strong> 项</span
       >
@@ -140,23 +129,23 @@ const {
       </n-button>
     </section>
 
-    <section :class="filesStyles['files-table-wrap']">
+    <section class="files-table-wrap">
       <n-spin :show="recycleLoading">
         <div
           v-if="recycleItems.length"
           @contextmenu="onEmptyContextMenu"
-          :class="filesStyles['files-table-scroll']"
+          class="files-table-scroll"
         >
-          <table :class="filesStyles['files-table']">
+          <table class="files-table">
             <thead>
               <tr>
                 <th style="width: 40px"></th>
                 <th>文件名</th>
-                <th style="width: 110px" :class="filesStyles['files-cell-center']">大小</th>
-                <th style="width: 160px" :class="filesStyles['files-cell-center']">原位置</th>
-                <th style="width: 92px" :class="filesStyles['files-cell-center']">类型</th>
-                <th style="width: 150px" :class="filesStyles['files-cell-center']">删除时间</th>
-                <th style="width: 88px" :class="filesStyles['files-cell-center']">状态</th>
+                <th style="width: 110px" class="files-cell-center">大小</th>
+                <th style="width: 160px" class="files-cell-center">原位置</th>
+                <th style="width: 92px" class="files-cell-center">类型</th>
+                <th style="width: 150px" class="files-cell-center">删除时间</th>
+                <th style="width: 88px" class="files-cell-center">状态</th>
               </tr>
             </thead>
             <tbody>
@@ -164,7 +153,7 @@ const {
                 v-for="item in recycleItems"
                 :key="item.id"
                 @contextmenu="onRowContextMenu($event, item)"
-                :class="[rowChecked(item) ? filesStyles['is-selected'] : undefined]"
+                :class="[rowChecked(item) ? 'is-selected' : undefined]"
               >
                 <td @click.stop>
                   <n-checkbox
@@ -175,12 +164,12 @@ const {
                   />
                 </td>
                 <td>
-                  <span :class="filesStyles['files-name-cell']">
+                  <span class="files-name-cell">
                     <svg
                       v-if="item.isDirectory"
                       viewBox="0 0 24 24"
                       aria-hidden="true"
-                      :class="filesStyles['files-folder-icon']"
+                      class="files-folder-icon"
                     >
                       <path
                         d="M3 6.9c0-.9.7-1.6 1.6-1.6h4.2c.5 0 1 .23 1.3.63l1 1.27h8.3c.9 0 1.6.7 1.6 1.6v1.3H3V6.9Z"
@@ -196,7 +185,7 @@ const {
                       viewBox="0 0 24 24"
                       fill="none"
                       aria-hidden="true"
-                      :class="filesStyles['files-file-icon']"
+                      class="files-file-icon"
                     >
                       <path
                         d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
@@ -206,51 +195,40 @@ const {
                       />
                       <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
                     </svg>
-                    <span :title="item.name" :class="filesStyles['item-name']">{{
-                      item.name
-                    }}</span>
+                    <span :title="item.name" class="item-name">{{ item.name }}</span>
                   </span>
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-num']]">
+                <td :class="['files-cell-center', 'files-cell-num']">
                   {{ item.isDirectory ? '—' : formatBytes(item.size) }}
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-muted']]">
+                <td :class="['files-cell-center', 'files-cell-muted']">
                   <button
                     v-if="item.parentId"
                     type="button"
                     :title="`跳转到原位置（${parentLabel(item)}）`"
                     @click="jumpToParent(item)"
-                    :class="[filesStyles['files-link-btn'], filesStyles['recycle-parent-link']]"
+                    :class="['files-link-btn', 'recycle-parent-link']"
                   >
                     {{ parentLabel(item) }}
                   </button>
-                  <span
-                    v-else
-                    :title="item.parentName || undefined"
-                    :class="filesStyles['item-name']"
-                    >{{ parentLabel(item) }}</span
-                  >
+                  <span v-else :title="item.parentName || undefined" class="item-name">{{
+                    parentLabel(item)
+                  }}</span>
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-muted']]">
+                <td :class="['files-cell-center', 'files-cell-muted']">
                   {{ item.isDirectory ? '文件夹' : '文件' }}
                 </td>
-                <td
-                  :class="[
-                    filesStyles['files-cell-center'],
-                    filesStyles['files-cell-muted'],
-                    filesStyles['files-cell-num']
-                  ]"
-                >
+                <td :class="['files-cell-center', 'files-cell-muted', 'files-cell-num']">
                   {{ formatDate(item.deletedAt) }}
                 </td>
-                <td :class="[filesStyles['files-cell-center'], filesStyles['files-cell-muted']]">
+                <td :class="['files-cell-center', 'files-cell-muted']">
                   {{ item.status === -1 ? '还原中' : '可还原' }}
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div v-else-if="recycleLoading" :class="filesStyles['spin-placeholder']" />
+        <div v-else-if="recycleLoading" class="spin-placeholder" />
         <ListEmptyState
           v-else
           variant="recycle"
@@ -262,12 +240,12 @@ const {
         </ListEmptyState>
       </n-spin>
 
-      <footer :class="filesStyles['files-bottom-bar']">
+      <footer class="files-bottom-bar">
         <button
           type="button"
           :disabled="recycleLoading || recycleItems.length === 0"
           @click="selectAllPage"
-          :class="filesStyles['files-link-btn']"
+          class="files-link-btn"
         >
           全选
         </button>
@@ -275,18 +253,18 @@ const {
           type="button"
           :disabled="recycleLoading || recycleItems.length === 0"
           @click="invertSelection"
-          :class="filesStyles['files-link-btn']"
+          class="files-link-btn"
         >
           反选
         </button>
-        <span :class="filesStyles['files-count']">{{ recycleRangeLabel }}</span>
-        <div :class="filesStyles['files-bottom-right']">
+        <span class="files-count">{{ recycleRangeLabel }}</span>
+        <div class="files-bottom-right">
           <button
             type="button"
             :disabled="recycleOffset === 0 || recycleLoading"
             title="上一页"
             @click="loadRecycle(Math.max(0, recycleOffset - recyclePageSize))"
-            :class="filesStyles['page-step']"
+            class="page-step"
           >
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
@@ -303,7 +281,7 @@ const {
             :disabled="!recycleHasMore || recycleLoading"
             title="下一页"
             @click="loadRecycle(recycleOffset + recyclePageSize)"
-            :class="filesStyles['page-step']"
+            class="page-step"
           >
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
@@ -315,7 +293,7 @@ const {
               />
             </svg>
           </button>
-          <span :class="filesStyles['files-page-size']">
+          <span class="files-page-size">
             每页显示
             <n-select
               v-model:value="recyclePageSize"
@@ -329,27 +307,23 @@ const {
       </footer>
     </section>
 
-    <section
-      v-if="mutationNotice"
-      aria-label="写操作结果"
-      :class="[sharedStyles['panel'], sharedStyles['batch-panel']]"
-    >
-      <header :class="sharedStyles['download-head']">
-        <p :class="sharedStyles['eyebrow']">{{ mutationNotice.title }}结果</p>
+    <section v-if="mutationNotice" aria-label="写操作结果" :class="['panel', 'batch-panel']">
+      <header class="download-head">
+        <p class="eyebrow">{{ mutationNotice.title }}结果</p>
         <n-button text type="primary" @click="closeMutationNotice">关闭</n-button>
       </header>
-      <p :class="[sharedStyles['muted'], sharedStyles['batch-summary']]">
+      <p :class="['muted', 'batch-summary']">
         成功 {{ mutationNotice.succeeded }} 项<template v-if="mutationNotice.failures.length"
           >，失败 {{ mutationNotice.failures.length }} 项</template
         ><template v-if="mutationNotice.unverified"
           >，待核对 {{ mutationNotice.unverified }} 项</template
         >。
       </p>
-      <p v-if="mutationNotice.note" :class="sharedStyles['hint']">{{ mutationNotice.note }}</p>
-      <ul v-if="mutationNotice.failures.length" :class="sharedStyles['batch-failure-list']">
+      <p v-if="mutationNotice.note" class="hint">{{ mutationNotice.note }}</p>
+      <ul v-if="mutationNotice.failures.length" class="batch-failure-list">
         <li v-for="(failure, index) in mutationNotice.failures" :key="`${failure.name}-${index}`">
-          <span :class="sharedStyles['batch-failure-name']">{{ failure.name }}</span>
-          <span :class="sharedStyles['muted']">{{ failure.message }}</span>
+          <span class="batch-failure-name">{{ failure.name }}</span>
+          <span class="muted">{{ failure.message }}</span>
         </li>
       </ul>
     </section>
@@ -366,3 +340,8 @@ const {
     />
   </main>
 </template>
+
+<style lang="less" scoped>
+@import '../styles/shared.less';
+@import '../styles/files.less';
+</style>

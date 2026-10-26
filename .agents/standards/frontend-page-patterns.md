@@ -2,23 +2,24 @@
 
 功能开发正在推进，样式对齐是并行工作线。开始前看目标页面及工作区差异，明确本轮负责的一个页面/组件与验收状态。
 
-- 使用现有 Vue 3、Naive UI 与主题体系；旧归档中的“禁止组件库”不再适用。优先查 `src/App.vue`、`src/ui/naive.ts`、`src/styles/` 与同类页面，再新增样式。
+- 使用现有 Vue 3、Naive UI 与主题体系；旧归档中的“禁止组件库”不再适用。优先查 `src/App.vue`、`src/layouts/`、`src/ui/naive.ts`、`src/styles/` 与同类页面，再新增样式。
 - 样式任务保留事件、表单语义、数据绑定、路由、IPC 与业务校验。若需要改变行为，说明原因并判断是否属于当前授权范围。
 - 跨页面统一间距、字号、颜色、表格密度、弹窗、按钮和状态表达；“所有页面一致”指共用视觉语言，页面结构按各自用途对齐，不套成相同布局。
 - 先复用主题变量和组件 overrides；全局选择器检查所有消费方，局部样式尽量限制作用域。禁止为匹配一张截图破坏深浅色、滚动或长文本。
 - 空态、未登录、加载、错误、选中、禁用、弹窗都属于页面验收；不能只对齐有数据的静态首页。
 - 未配置 app_id 仍可导航；不恢复设置拦截、预览模式开关或催促配置的横幅。前端开发样例必须与真实 Tauri 运行隔离，不能伪造业务成功。
 
-## 样式加载约定（CSS Modules / scoped）
+## 样式加载约定（SFC scoped less，对齐 study-java-vue）
 
-- 全局只保留令牌与重置：`src/styles/global.css`（`tokens.css` + `base.css` + `naive-portals.css`）由 `main.ts` 引入一次。禁止再恢复把各页 CSS 打进 `styles/index.css` 桶文件的做法。
-- 页面/组件样式用 Vue 侧导入：
-  - 页面级 BEM 类：`import styles from './xxx.module.css'`，模板用 `:class="styles['foo']"`（CSS Modules）。
-  - 跨页列表壳：`files.module.css` / `shared.module.css`，在用到的 SFC 里按需 import，不全局注入。
-  - 壳层：`app-shell.module.css`、`AppSidebar.module.css`、`AppTitlebar.module.css`。
-  - 极小的组件局部微调：`<style scoped>`（如 `VideoPlayerModal.vue`）。
-- Naive UI 会 teleport 到 `body` 的节点：本地 class 仍走 Modules；选择器里的 `.n-*` 用 `:global(.n-xxx)`。纯遮罩等无本地根节点的规则放在 `naive-portals.css`（保持全局），避免深色弹层/目录选择器样式丢失。
-- 不引入 Tailwind/SCSS；Vite 原生 CSS Modules 足够。
+- `src/App.vue` 只保留 Naive 应用级 providers（`NConfigProvider` / `NMessageProvider` / `NDialogProvider`）与 `<router-view />`，不含侧栏/标题栏等布局 chrome。
+- 布局抽到 `src/layouts/AppLayout.vue`，由路由父级挂载（侧栏壳 + 启动/错误 solo 壳 + 内层 `<RouterView />`）。
+- 全局只保留令牌与重置：`src/styles/global.css`（`tokens.css` + `base.css` + `naive-portals.css`）由 `main.ts` 引入一次。禁止再恢复把各页 CSS 打进 `styles/index.css` 桶文件，也不再使用 CSS Modules 旁挂 `*.module.css`。
+- 页面/组件样式写在 Vue SFC 内：
+  - `<style lang="less" scoped>`（与参考前端 study-java-vue 一致；该仓库以 less 为主，本项目统一 less，已安装 `less`）。
+  - 跨页复用：`src/styles/files.less` / `shared.less` 等 partial，在 SFC 的 scoped 块里 `@import`，不要全局注入。
+  - 壳层：`app-shell.less`、侧栏/标题栏旁挂 `AppSidebar.less` / `AppTitlebar.less`，由对应 SFC import。
+- Naive UI 会 teleport 到 `body` 的节点：本地 class 仍走 scoped；穿透子组件/内部节点用 `:deep(.n-xxx)`。纯遮罩等无本地根节点的规则放在 `naive-portals.css`（保持全局），避免深色弹层/目录选择器样式丢失。
+- 不引入 Tailwind；需要预处理器时用 less（与参考项目一致），不要再加一套 CSS Modules。
 
 对照参考应用时先选一页，记录窗口尺寸/缩放、主题、状态及证据；同条件截图后再调整。样式相似度是观察结论，不使用未经测量的“100% 还原”。复现视觉结构时使用自有实现，不复制专有代码、图标、资源或整段文案。
 
