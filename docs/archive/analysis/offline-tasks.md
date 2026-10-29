@@ -61,6 +61,14 @@ rb（list/revert/del）、offline ×7、user/info、video（play/history/subtitl
 - `pnpm typecheck`：通过。
 - 未验证：真实账号下的接口行为（无 app_id/账号）；UI 手动路径（需登录态）。
 
+## 后续取证（2026-10-28）
+
+- `_add_offline_url_tasks_in_batches` 的 `batch_size` 已补证为 100，批内 URL
+  用 `"\n"` 连接。证据与代码影响见
+  [rea-static-findings-2026-10-28.md](../../temporary/rea-static-findings-2026-10-28.md)；
+  文末“未知项”保留为当时记录。yun115 的 `MAX_ADD_URLS = 50` 低于该阈值，
+  未改分块逻辑。
+
 ## 未知项与限制
 
 - `batch_size` 数值与批内 `urls` 连接符（yun115 沿用 `\n`，elevengo 一系惯例；原应用值在编译代码内，

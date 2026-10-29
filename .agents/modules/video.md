@@ -2,7 +2,7 @@
 
 入口：`src/components/VideoPlayerModal.vue`、`src/api/`（`video.ts`）；Rust 为 `src-tauri/src/video.rs`、`video_proxy.rs`，编排在 `app.rs`，代理生命周期在 `lib.rs`。
 
-- 转码播放、源文件播放、字幕和进度是不同契约；改动时检查接口字段、前端选择和切换后的状态。
+- 转码播放、源文件播放、字幕和进度是不同契约；改动时检查接口字段、前端选择和切换后的状态。play 与 subtitle 都以 `pick_code` 为参数（115-Desktop 1.5.6 静态取证），不是 `file_id`；play 请求不传 `definition`，清晰度由响应字典在客户端选择。
 - 真实播放地址、下载地址和 pick_code 留在 Rust。播放器只使用本地代理地址；字幕同样不能把上游签名 URL 透传给前端。
 - 代理只绑定 `127.0.0.1` 随机端口，通过不透明会话/资源键映射上游 HTTPS。保留 m3u8 改写、嵌套资源、Range、会话关闭与边界校验。
 - Tauri CSP 仅为媒体开放 `media-src 'self' http://127.0.0.1:*`，不放开任意前端连接或远程页面。

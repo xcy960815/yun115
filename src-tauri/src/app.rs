@@ -736,18 +736,20 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         let proxy = self.ensure_video_proxy().await?;
         let file_id = request.file_id();
+        // play/subtitle/progress 都以 pick_code 为参数（115-Desktop 1.5.6 静态取证）；
+        // 展示模型不保留 pick_code，因此在 core 内按 file_id 解析一次。
+        let source = crate::files::get_download_source(&self.http, &access_token, file_id).await?;
+        let pick_code = source.pick_code.as_str();
 
         let (url, definition, definitions) = match request.mode() {
             crate::video_proxy::VideoMode::Source => {
-                let source =
-                    crate::files::get_download_source(&self.http, &access_token, file_id).await?;
                 let url =
                     crate::files::get_download_url(&self.http, &access_token, &source).await?;
                 (url, "源文件".to_owned(), vec!["源文件".to_owned()])
             }
             crate::video_proxy::VideoMode::Transcode => {
                 let info =
-                    crate::video::get_video_play_info(&self.http, &access_token, file_id).await?;
+                    crate::video::get_video_play_info(&self.http, &access_token, pick_code).await?;
                 let definitions: Vec<String> = info
                     .sources
                     .iter()
@@ -768,7 +770,8 @@ impl AppCore {
         let (session_id, proxy_url) = proxy.open(&url).await?;
         // 字幕：取列表并把带 URL 的条目登记进会话经代理下发；失败不打断播放。
         let subtitles =
-            match crate::video::get_video_subtitle_list(&self.http, &access_token, file_id).await {
+            match crate::video::get_video_subtitle_list(&self.http, &access_token, pick_code).await
+            {
                 Ok(list) => {
                     let mut tracks = Vec::new();
                     for subtitle in list {
@@ -789,20 +792,11 @@ impl AppCore {
                 }
                 Err(_) => Vec::new(),
             };
-        // 续播进度：按 file_id 解析 pick_code 后读云端记录；任一步失败不打断播放。
-        let resume_seconds = crate::files::get_download_source(&self.http, &access_token, file_id)
+        // 续播进度读取失败不打断播放。
+        let resume_seconds = crate::video::get_video_progress(&self.http, &access_token, pick_code)
             .await
             .ok()
-            .map(|source| source.pick_code);
-        let resume_seconds = match resume_seconds {
-            Some(pick_code) => {
-                crate::video::get_video_progress(&self.http, &access_token, &pick_code)
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => None,
-        };
+            .flatten();
         Ok(crate::video_proxy::VideoOpenResult {
             session_id,
             url: proxy_url,

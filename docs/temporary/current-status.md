@@ -2,6 +2,26 @@
 
 状态整理日期：2026-10-26（第十八轮：右键菜单辅助抽取与代码风格整理）。本文是接续任务的状态入口；长期边界见 [AGENTS.md](../../AGENTS.md)，逐轮证据见 [归档](../archive/README.md)。工作区可能有其他 AI 的进行中修改，接手前重新检查，不将本页当作实时任务锁。
 
+## 静态取证补记（2026-10-28）
+
+无 app_id / 无登录态下，用 Nuitka 常量 blob 与反汇编核对参考应用 1.5.6
+（`app.cpython-311-darwin.so`，SHA-256 `42d097…5fecf`），未启动应用、未抓包。
+完整证据与偏移见 [rea-static-findings-2026-10-28.md](./rea-static-findings-2026-10-28.md)。
+
+- `ufile/copy`：≤100 个 ID 单请求，>100 按 100 分块。`copy_files` 已按
+  `COPY_CHUNK = 100` 分块并合并逐批结果。
+- 云下载多链接：参考应用 `batch_size = 100`、`"\n"` 连接；yun115 仍以
+  `MAX_ADD_URLS = 50` 限制单次输入，低于该阈值，未改。
+- 视频 play/subtitle：参数是 `pick_code`（非空），不是 `file_id`；play 不传
+  `definition`，清晰度由响应字典选择。`video.rs` 已改参，`app.rs` 在 core 内
+  按 `file_id` 解析一次 `pick_code` 复用；源文件模式不再重复取下载源。
+- 下载 UA 未改：参考应用默认 UA 绑定 115Browser，但允许设置覆盖；没有运行时
+  证据表明网关/CDN 强制该 UA，不把伪装 UA 当作修复。
+- 验证：`cargo test` 112 通过，clippy `-D warnings`、`cargo fmt --check`、
+  `pnpm typecheck`、`pnpm build`、ESLint、Prettier、`git diff --check` 通过。
+- 未验证：真实账号下的 copy 分块、play/subtitle 的 `pick_code` 请求与下载 UA；
+  copy 分块中途失败的部分结果语义仍需实测。
+
 ## 本轮样式架构（2026-10-26，SFC scoped less + layout）
 
 对齐 study-java-vue：`App.vue` 仅 providers + `<router-view />`；布局在 `src/layouts/AppLayout.vue`；页面/组件样式为 `<style lang="less" scoped>`（partial `@import`），已退役 CSS Modules。全局仍仅 `global.css`（tokens/base/naive-portals）。说明见 [css-modules-migration.md](./css-modules-migration.md) 与前端页面标准。

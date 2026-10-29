@@ -1,9 +1,10 @@
 //! 官方 Open API 视频播放支持。
 //!
 //! 端点与字段对照 115-Desktop 1.5.6 编译产物核实（`app.cpython-311-darwin.so`，
-//! 证据见 docs/archive/analysis/video.md）：`GET /open/video/play` 响应 `data.video_url`
-//! 为「清晰度 → 转码地址」字典（https m3u8）；`GET /open/video/subtitle`
-//! 响应 `data.list[]` 含 `sid`/`name`；进度保存 `POST /open/video/history`
+//! 证据见 docs/archive/analysis/video.md）：`GET /open/video/play` 与
+//! `GET /open/video/subtitle` 都以 `pick_code`（非空）为参数；play 响应
+//! `data.video_url` 为「清晰度 → 转码地址」字典（https m3u8）；subtitle 响应
+//! `data.list[]` 含 `sid`/`name`；进度保存 `POST /open/video/history`
 //! 参数 `pick_code`(非空)/`time`(≥0)/`watch_end`(0|1)。
 //!
 //! 播放地址为一次性签名 URL，与下载地址同等敏感：只在本 crate 内流转，
@@ -51,15 +52,13 @@ pub struct VideoSubtitle {
 pub async fn get_video_play_info(
     http: &HttpClient,
     access_token: &str,
-    file_id: &str,
+    pick_code: &str,
 ) -> Result<VideoPlayInfo, CoreError> {
-    if !is_file_id(file_id) {
-        return Err(CoreError::INVALID_QUERY);
-    }
+    let pick_code = validate_pick_code(pick_code)?;
     let response = http
         .get_authorized(
             VIDEO_PLAY_URL,
-            &[("file_id", file_id.to_owned())],
+            &[("pick_code", pick_code.to_owned())],
             access_token,
         )
         .await?;
@@ -69,15 +68,13 @@ pub async fn get_video_play_info(
 pub async fn get_video_subtitle_list(
     http: &HttpClient,
     access_token: &str,
-    file_id: &str,
+    pick_code: &str,
 ) -> Result<Vec<VideoSubtitle>, CoreError> {
-    if !is_file_id(file_id) {
-        return Err(CoreError::INVALID_QUERY);
-    }
+    let pick_code = validate_pick_code(pick_code)?;
     let response = http
         .get_authorized(
             VIDEO_SUBTITLE_URL,
-            &[("file_id", file_id.to_owned())],
+            &[("pick_code", pick_code.to_owned())],
             access_token,
         )
         .await?;
@@ -92,10 +89,7 @@ pub async fn save_video_progress(
     position_seconds: u64,
     watch_end: bool,
 ) -> Result<(), CoreError> {
-    let pick_code = pick_code.trim();
-    if pick_code.is_empty() || pick_code.len() > 128 || pick_code.contains('\0') {
-        return Err(CoreError::INVALID_QUERY);
-    }
+    let pick_code = validate_pick_code(pick_code)?;
     let watch_end = if watch_end { "1" } else { "0" };
     let response = http
         .post_form_authorized(
@@ -120,10 +114,7 @@ pub async fn get_video_progress(
     access_token: &str,
     pick_code: &str,
 ) -> Result<Option<u64>, CoreError> {
-    let pick_code = pick_code.trim();
-    if pick_code.is_empty() || pick_code.len() > 128 || pick_code.contains('\0') {
-        return Err(CoreError::INVALID_QUERY);
-    }
+    let pick_code = validate_pick_code(pick_code)?;
     let response = http
         .get_authorized(
             VIDEO_HISTORY_URL,
@@ -154,8 +145,12 @@ fn parse_video_progress(value: &Value) -> Result<Option<u64>, CoreError> {
     Ok(Some(time))
 }
 
-fn is_file_id(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+fn validate_pick_code(value: &str) -> Result<&str, CoreError> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 128 || value.contains('\0') {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    Ok(value)
 }
 
 fn parse_play_info(value: &Value) -> Result<VideoPlayInfo, CoreError> {
@@ -326,6 +321,21 @@ mod tests {
         let http = HttpClient::new().unwrap();
         assert_eq!(
             save_video_progress(&http, "token", "  ", 10, false)
+                .await
+                .unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+    }
+
+    #[tokio::test]
+    async fn play_and_subtitle_validate_pick_code() {
+        let http = HttpClient::new().unwrap();
+        assert_eq!(
+            get_video_play_info(&http, "token", " ").await.unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+        assert_eq!(
+            get_video_subtitle_list(&http, "token", "")
                 .await
                 .unwrap_err(),
             CoreError::INVALID_QUERY

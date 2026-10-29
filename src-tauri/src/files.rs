@@ -782,21 +782,33 @@ pub async fn copy_files(
     if !is_id(target_folder_id) {
         return Err(CoreError::INVALID_QUERY);
     }
-    let joined = ids.join(",");
     let nodupli = if deny_duplicate { "1" } else { "0" };
-    let response = http
-        .post_form_authorized(
-            FILE_COPY_URL,
-            &[
-                ("pid", target_folder_id),
-                ("file_id", joined.as_str()),
-                ("nodupli", nodupli),
-            ],
-            access_token,
-        )
-        .await?;
-    parse_batch_mutation(&response, &ids)
+    let mut outcomes = Vec::with_capacity(ids.len());
+    let mut itemized = true;
+    for chunk in ids.chunks(COPY_CHUNK) {
+        let joined = chunk.join(",");
+        let response = http
+            .post_form_authorized(
+                FILE_COPY_URL,
+                &[
+                    ("pid", target_folder_id),
+                    ("file_id", joined.as_str()),
+                    ("nodupli", nodupli),
+                ],
+                access_token,
+            )
+            .await?;
+        let result = parse_batch_mutation(&response, chunk)?;
+        itemized &= result.itemized;
+        outcomes.extend(result.outcomes);
+    }
+    Ok(BatchMutationResult { outcomes, itemized })
 }
+
+/// ufile/copy 的单次请求分块上限：115-Desktop 1.5.6 对超过 100 个
+/// file_id 的复制按 100 分块（`len <= 100` 走单请求，否则
+/// `range(0, len, 100)` + 切片），见 docs/temporary/rea-static-findings-2026-10-28.md。
+const COPY_CHUNK: usize = 100;
 
 /// ufile/delete 的单次请求分块上限（115-Desktop 证实为静默分块，
 /// 与回收站接口 1150 的显式校验上限不同，见 docs/archive/analysis/write-ops.md）。

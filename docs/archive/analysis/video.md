@@ -120,3 +120,12 @@
 
 - play 请求 `file_id` 参数与 definition 取值串（"SD"/"HD"…为字典键的推断）。
 - 进度读取的响应字段与端点方法。
+
+## 后续取证（2026-10-28）
+
+- play 与 subtitle 的请求参数均为 `pick_code`（`strip()` 后非空），不是
+  `file_id`；play 请求不传 `definition`，清晰度由响应 `data.video_url`
+  字典在客户端选择。subtitle 超时 5 秒。证据与代码改动见
+  [rea-static-findings-2026-10-28.md](../../temporary/rea-static-findings-2026-10-28.md)。
+  本文上表 #7 与“未知项”保留为当时结论。
+- 未推翻：play 响应字典、清晰度枚举、history 参数与周期保存。
