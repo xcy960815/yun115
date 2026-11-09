@@ -8,8 +8,8 @@
 //! 参数 `pick_code`(非空)/`time`(≥0)/`watch_end`(0|1)。
 //!
 //! 播放地址为一次性签名 URL，与下载地址同等敏感：只在本 crate 内流转，
-//! 不注册 IPC 命令、不进入展示层；前端播放需经本地代理（原应用同架构，
-//! `proxy_server_manager` + `use_localhost`），待后续轮次实现。
+//! 不注册 IPC 命令、不进入展示层；前端经 `video_proxy` 本地代理播放
+//! （原应用同架构，`proxy_server_manager` + `use_localhost`）。
 
 use serde::Serialize;
 use serde_json::Value;

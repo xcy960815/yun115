@@ -14,6 +14,8 @@ import VideoPlayerModal from '../../components/VideoPlayerModal/index.vue'
 import { useFilesPage } from '../../composables/useFilesPage'
 const {
   activateFile,
+  analyzeSpeedFlow,
+  analyzingSpeed,
   ascending,
   authenticated,
   batchError,
@@ -170,7 +172,7 @@ const {
             stroke-linejoin="round"
           />
         </svg>
-        {{ batchRunning ? '正在加入…' : '下载所选…' }}
+        {{ batchRunning ? '正在加入…' : '下载所选' }}
       </button>
       <button
         type="button"
@@ -187,7 +189,7 @@ const {
             stroke-linejoin="round"
           />
         </svg>
-        移动…
+        移动
       </button>
       <button
         type="button"
@@ -212,7 +214,7 @@ const {
             stroke-linecap="round"
           />
         </svg>
-        复制…
+        复制
       </button>
       <button
         type="button"
@@ -229,7 +231,7 @@ const {
             stroke-linejoin="round"
           />
         </svg>
-        删除…
+        删除
       </button>
     </section>
 
@@ -635,6 +637,22 @@ const {
               <dt>星标</dt>
               <dd>{{ selected.starred ? '已星标' : '未星标' }}</dd>
             </div>
+            <div>
+              <dt>文件 ID</dt>
+              <dd class="detail-id-row">
+                <span class="detail-id">{{ selected.id }}</span>
+                <n-button
+                  v-if="!selected.isDirectory"
+                  secondary
+                  size="tiny"
+                  :loading="analyzingSpeed"
+                  :disabled="writing || analyzingSpeed"
+                  @click="analyzeSpeedFlow"
+                >
+                  分析下载速度
+                </n-button>
+              </dd>
+            </div>
           </dl>
           <p v-if="detailLoading" class="hint">正在核对官方详情…</p>
           <p v-else-if="detailError" class="error-banner">
@@ -677,7 +695,7 @@ const {
               :disabled="savingPath"
               @click="startDownloadFlow(selected)"
             >
-              {{ savingPath ? '选择保存位置…' : '下载到…' }}
+              {{ savingPath ? '选择保存位置…' : '下载到' }}
             </n-button>
             <n-button
               secondary
@@ -686,7 +704,7 @@ const {
               :disabled="writing"
               @click="requestDeleteCurrent"
             >
-              删除…
+              删除
             </n-button>
           </div>
           <p v-if="downloadStartError" class="error-banner">

@@ -20,8 +20,8 @@ use crate::json;
 
 /// 单页最多展示任务数由服务端决定；客户端只校验页码。
 const MAX_OFFLINE_PAGE: u32 = 1000;
-/// 单次添加链接上限（开放接口未写死；取保守上限避免失控批量）。
-const MAX_ADD_URLS: usize = 50;
+/// 单次添加链接上限：对齐参考应用 batch_size=100（1.5.6 静态取证）。
+const MAX_ADD_URLS: usize = 100;
 
 /// `POST /open/offline/clear_task` 的 `flag`（0–5）。
 /// 语义对照 115-Desktop 1.5.6（`app.cpython-311-darwin.so` 内 choices 表，
@@ -986,6 +986,17 @@ mod tests {
             normalize_urls(&[String::new(), "  ".to_string()]).unwrap_err(),
             CoreError::INVALID_QUERY
         );
+    }
+
+    #[test]
+    fn normalize_urls_accepts_hundred_and_rejects_over_limit() {
+        let hundred: Vec<String> = (0..MAX_ADD_URLS)
+            .map(|i| format!("https://example.invalid/{i}"))
+            .collect();
+        assert_eq!(normalize_urls(&hundred).unwrap().len(), MAX_ADD_URLS);
+        let mut over = hundred;
+        over.push("https://example.invalid/overflow".to_string());
+        assert_eq!(normalize_urls(&over).unwrap_err(), CoreError::INVALID_QUERY);
     }
 
     #[test]

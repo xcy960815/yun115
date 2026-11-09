@@ -14,3 +14,5 @@
 - `pnpm tauri build` 才是桌面打包；`pnpm build` 仅验证前端。签名验证、实际启动、公证和发布分别记录，不互相替代。
 
 验证重点：无配置启动、登录前后导航、关闭/退出、托盘唤醒、主题切换与设置恢复。启动同 bundle ID 发布包可能转发到正在运行的开发实例，不能误当作发布包启动成功。
+
+- `magnet://` 由 `tauri-plugin-deep-link` 在 `tauri.conf.json` 静态注册；macOS 仅打包安装后的 `.app` 可被系统唤起，`pnpm tauri dev` 无法完整验收 scheme。收到链接后亮起主窗并经 `offline:magnet` / `take_pending_magnets` 交给云下载添加表单。

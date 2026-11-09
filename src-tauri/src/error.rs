@@ -53,6 +53,14 @@ impl CoreError {
         Self::new("UPLOAD_TASK_CONFLICT", "同一文件已有进行中的上传任务");
     pub const UPLOAD_INTERRUPTED: Self =
         Self::new("UPLOAD_INTERRUPTED", "应用退出导致上传中断，可重试");
+    /// 下载 URL query 缺少 s/us/uc 或无法解析为非负十进制整数。
+    pub const SPEED_INFO_MISSING: Self =
+        Self::new("SPEED_INFO_MISSING", "下载链接中未包含速度限制信息");
+    /// get_info 未返回可用 pick_code，无法换取下载地址做速度分析。
+    pub const PICK_CODE_MISSING: Self =
+        Self::new("PICK_CODE_MISSING", "无法获取文件提取码，无法分析下载速度");
+    /// downurl 失败或响应无法解析为可用 https 地址（分析路径专用文案）。
+    pub const DOWNLOAD_URL_FAILED: Self = Self::new("DOWNLOAD_URL_FAILED", "获取下载链接失败");
 }
 
 impl fmt::Display for CoreError {

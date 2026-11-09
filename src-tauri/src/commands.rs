@@ -3,12 +3,12 @@ use crate::{
     AddOfflineTorrentLocalRequest, AddOfflineUrlsRequest, AddOfflineUrlsResult, AppCore,
     BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage,
     ConfirmOfflineTorrentLocalRequest, CoreError, CreatedFolder, DeleteOfflineTaskRequest,
-    DownloadManager, DownloadTaskView, ExpandLocalPathsResult, FileDetail, FilesQuery,
-    FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag, OfflineListQuery,
-    OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
-    PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery, RestoreAllRecycleResult,
-    SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome, UploadItem, UploadManager,
-    UploadTaskView, UserInfo, expand_local_paths,
+    DownloadManager, DownloadSpeedInfo, DownloadTaskView, ExpandLocalPathsResult, FileDetail,
+    FilesQuery, FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag,
+    OfflineListQuery, OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest,
+    PreviewOfflineTorrentLocalRequest, PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery,
+    RestoreAllRecycleResult, SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome,
+    UploadItem, UploadManager, UploadTaskView, UserInfo, expand_local_paths,
 };
 use serde::Serialize;
 use tauri::State;
@@ -124,6 +124,14 @@ pub async fn file_detail(
     file_id: String,
 ) -> Result<FileDetail, CommandError> {
     Ok(core.file_detail(&file_id).await?)
+}
+
+#[tauri::command]
+pub async fn analyze_download_speed(
+    core: State<'_, AppCore>,
+    file_id: String,
+) -> Result<DownloadSpeedInfo, CommandError> {
+    Ok(core.analyze_download_speed(&file_id).await?)
 }
 
 #[tauri::command]
@@ -313,6 +321,14 @@ pub async fn video_save_progress(
 pub async fn video_close(core: State<'_, AppCore>, session_id: String) -> Result<(), CommandError> {
     core.video_close(&session_id).await;
     Ok(())
+}
+
+/// 取走冷启动或事件到达时缓存的 magnet 链接；可与 `offline:magnet` 事件并用。
+#[tauri::command]
+pub fn take_pending_magnets(
+    state: State<'_, crate::magnet_deep_link::PendingMagnetUrls>,
+) -> Result<Vec<String>, CommandError> {
+    Ok(crate::magnet_deep_link::take_pending(&state))
 }
 
 #[tauri::command]

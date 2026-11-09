@@ -1,8 +1,9 @@
 import type { DropdownDividerOption, DropdownOption } from 'naive-ui'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
+  analyzeDownloadSpeed,
   copyFiles,
   createFolder,
   deleteFiles,
@@ -25,10 +26,12 @@ import {
   type CloudFile,
   type CloudPath,
   type DesktopError,
+  type DownloadSpeedInfo,
   type FileDetail,
   type FileFilter,
   type FileOrder
 } from '../api'
+import { dialog, message } from '../ui/naive'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useDownloads } from './useDownloads'
@@ -108,6 +111,7 @@ export function useFilesPage() {
   const detail = ref<FileDetail | null>(null)
   const detailLoading = ref(false)
   const detailError = ref<DesktopError | null>(null)
+  const analyzingSpeed = ref(false)
   let detailRequest = 0
 
   const playingFile = ref<CloudFile | null>(null)
@@ -489,6 +493,48 @@ export function useFilesPage() {
     }
   }
 
+  /** 对齐参考：≥1 MiB/s 用 MB/s（两位），否则 KB/s。 */
+  function formatDownloadSpeed(bytesPerSecond: number): string {
+    if (bytesPerSecond >= 1_048_576) {
+      return `${Math.round((bytesPerSecond / 1_048_576) * 100) / 100} MB/s`
+    }
+    return `${Math.round((bytesPerSecond / 1024) * 100) / 100} KB/s`
+  }
+
+  function showSpeedAnalysis(info: DownloadSpeedInfo) {
+    dialog.info({
+      title: '下载链接速度分析',
+      content: () =>
+        h('div', { class: 'speed-analysis-body' }, [
+          h('p', `单线程速度：${formatDownloadSpeed(info.singleSpeed)}`),
+          h('p', `总速度限制：${formatDownloadSpeed(info.totalSpeed)}`),
+          h('p', `总线程数：${info.totalThreads}`)
+        ]),
+      positiveText: '我知道了'
+    })
+  }
+
+  async function analyzeSpeedFlow() {
+    const file = selected.value
+    if (!file || file.isDirectory || analyzingSpeed.value || writing.value) return
+    const gate = liveAccessError()
+    if (gate) {
+      message.error(gate.message)
+      return
+    }
+    analyzingSpeed.value = true
+    try {
+      const info = await analyzeDownloadSpeed(file.id)
+      showSpeedAnalysis(info)
+    } catch (error) {
+      const normalized = toDesktopError(error)
+      message.error(normalized.message)
+      await handleAuthError(normalized)
+    } finally {
+      analyzingSpeed.value = false
+    }
+  }
+
   function closeDetail() {
     detailRequest += 1
     selected.value = null
@@ -496,6 +542,7 @@ export function useFilesPage() {
     detailLoading.value = false
     detailError.value = null
     downloadStartError.value = null
+    analyzingSpeed.value = false
     renameDraft.value = ''
   }
 
@@ -840,13 +887,13 @@ export function useFilesPage() {
       })
     } else if (single && !single.isDirectory) {
       options.push({
-        label: savingPath.value ? '选择保存位置…' : '下载到…',
+        label: savingPath.value ? '选择保存位置…' : '下载到',
         key: 'download',
         disabled: busy || liveBlocked || savingPath.value
       })
     } else if (multi && downloadableSelected.value.length > 0) {
       options.push({
-        label: batchRunning.value ? '正在加入…' : '下载所选…',
+        label: batchRunning.value ? '正在加入…' : '下载所选',
         key: 'download-selected',
         disabled: busy || liveBlocked || batchRunning.value || planningFolderId.value !== null
       })
@@ -869,17 +916,17 @@ export function useFilesPage() {
     if (items.length > 0) {
       options.push({ type: 'divider', key: 'd-batch' })
       options.push({
-        label: '移动…',
+        label: '移动',
         key: 'move',
         disabled: busy || liveBlocked || inSearch
       })
       options.push({
-        label: '复制…',
+        label: '复制',
         key: 'copy',
         disabled: busy || liveBlocked || inSearch
       })
       options.push({
-        label: '删除…',
+        label: '删除',
         key: 'delete',
         disabled: busy || liveBlocked || inSearch
       })
@@ -975,6 +1022,8 @@ export function useFilesPage() {
 
   return {
     activateFile,
+    analyzeSpeedFlow,
+    analyzingSpeed,
     ascending,
     authenticated,
     batchError,

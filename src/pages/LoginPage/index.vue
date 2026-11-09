@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui'
+import { onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSession } from '../../composables/useSession'
+
 const router = useRouter()
 const {
   bootstrap,
@@ -9,6 +11,8 @@ const {
   loginStarting,
   loginError,
   loginStatusText,
+  configured,
+  authenticated,
   startLoginFlow,
   cancelLoginFlow,
   beginAppIdEdit
@@ -18,6 +22,23 @@ function onEditAppId() {
   beginAppIdEdit()
   void router.push({ name: 'settings' })
 }
+
+/** Cancel any active challenge, then start a fresh QR (retry / refresh). */
+async function refreshQr() {
+  cancelLoginFlow()
+  await startLoginFlow()
+}
+
+onMounted(() => {
+  // Router already sends unconfigured users to settings; still guard before calling OpenAPI.
+  if (configured.value && !authenticated.value) {
+    void startLoginFlow()
+  }
+})
+
+onUnmounted(() => {
+  cancelLoginFlow()
+})
 </script>
 
 <template>
@@ -45,24 +66,24 @@ function onEditAppId() {
               />
               <path d="M42 42h12v12H42z" fill="currentColor" />
             </svg>
-            <p>二维码将在本机生成</p>
+            <p v-if="loginError">二维码生成失败</p>
+            <p v-else>{{ loginStarting ? '正在生成二维码…' : '正在准备二维码…' }}</p>
           </template>
         </div>
 
         <p v-if="login" aria-live="polite" class="qr-status">{{ loginStatusText }}</p>
+        <p v-else-if="loginStarting" aria-live="polite" class="qr-status">正在生成二维码…</p>
 
         <div class="login-qr-actions">
-          <n-button
-            v-if="!login"
-            type="primary"
-            block
-            :loading="loginStarting"
-            :disabled="loginStarting"
-            @click="startLoginFlow"
-          >
-            {{ loginStarting ? '正在生成二维码…' : '生成登录二维码' }}
+          <template v-if="login">
+            <n-button secondary block :disabled="loginStarting" @click="refreshQr">
+              刷新二维码
+            </n-button>
+            <n-button quaternary block @click="cancelLoginFlow">取消登录</n-button>
+          </template>
+          <n-button v-else-if="!loginStarting" secondary block @click="startLoginFlow">
+            重新生成二维码
           </n-button>
-          <n-button v-else secondary block @click="cancelLoginFlow">取消登录</n-button>
         </div>
 
         <p v-if="loginError" role="alert" :class="['error-banner', 'login-error']">

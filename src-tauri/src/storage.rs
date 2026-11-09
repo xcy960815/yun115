@@ -9,6 +9,9 @@ use crate::error::CoreError;
 const SETTINGS_VERSION: u32 = 1;
 const SETTINGS_FILE: &str = "settings.json";
 const SETTINGS_TEMP_FILE: &str = ".settings.json.tmp";
+/// 临时默认开放平台 app_id（借用 115-Desktop 公开 client_id，仅供本机真机验证）。
+/// 待用户自己的开放平台 app_id 下来后应改回空字符串，并由设置页配置。
+pub const DEFAULT_OPEN_API_APP_ID: &str = "100195471";
 pub const DEFAULT_DOWNLOAD_CONCURRENCY: u8 = 3;
 pub const MIN_DOWNLOAD_CONCURRENCY: u8 = 1;
 pub const MAX_DOWNLOAD_CONCURRENCY: u8 = 5;
@@ -42,7 +45,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: SETTINGS_VERSION,
-            app_id: String::new(),
+            // 临时默认：见 DEFAULT_OPEN_API_APP_ID 注释；用户自有 app_id 到位后改回 String::new()
+            app_id: DEFAULT_OPEN_API_APP_ID.to_owned(),
             download_concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
             download_rate_limit_kib: 0,
             close_to_tray: true,
@@ -201,10 +205,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_uses_empty_settings() {
+    fn missing_file_uses_default_settings() {
         let directory = temporary_directory();
         let store = SettingsStore::new(directory.clone());
-        assert_eq!(store.load().unwrap(), Settings::default());
+        let settings = store.load().unwrap();
+        assert_eq!(settings, Settings::default());
+        assert_eq!(settings.app_id, DEFAULT_OPEN_API_APP_ID);
         let _ = fs::remove_dir_all(directory);
     }
 

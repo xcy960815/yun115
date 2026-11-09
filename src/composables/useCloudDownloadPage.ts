@@ -33,6 +33,7 @@ import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
 import { useRowSelection } from './useRowSelection'
 import { bumpOfflineActiveCount } from './useOfflineActiveCount'
+import { takePendingMagnetUrls, usePendingMagnetUrls } from './useMagnetDeepLink'
 import { useSession } from './useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
@@ -158,6 +159,13 @@ export function useCloudDownloadPage() {
     torrentLocalOutcomes.value = null
   }
 
+  function applyPendingMagnets() {
+    const magnets = takePendingMagnetUrls()
+    if (magnets.length === 0) return
+    urlInput.value = magnets.join('\n')
+    openAddModal('urls')
+  }
+
   function onAddMenuSelect(key: string | number) {
     openAddModal(key === 'add-bt' ? 'bt' : 'urls')
   }
@@ -182,11 +190,14 @@ export function useCloudDownloadPage() {
     void clearTorrentPreview()
   }
 
+  const { pendingMagnetUrls } = usePendingMagnetUrls()
+
   onMounted(() => {
     if (authenticated.value) {
       void refreshAll()
     }
     void setupModalDrop()
+    applyPendingMagnets()
   })
 
   onUnmounted(() => {
@@ -196,6 +207,10 @@ export function useCloudDownloadPage() {
 
   watch(authenticated, (value) => {
     if (value) void refreshAll()
+  })
+
+  watch(pendingMagnetUrls, (urls) => {
+    if (urls.length > 0) applyPendingMagnets()
   })
 
   async function refreshAll() {
@@ -755,12 +770,12 @@ export function useCloudDownloadPage() {
     if (ctxTarget.value && selectedTasks.value.length > 0) {
       const count = selectedTasks.value.length
       options.push({
-        label: count > 1 ? `删除所选（${count}）…` : '删除任务…',
+        label: count > 1 ? `删除所选（${count}）` : '删除任务',
         key: 'delete',
         disabled: busy
       })
       options.push({
-        label: count > 1 ? `删除所选并删源文件（${count}）…` : '删除任务与源文件…',
+        label: count > 1 ? `删除所选并删源文件（${count}）` : '删除任务与源文件',
         key: 'delete-with-file',
         disabled: busy
       })
@@ -768,32 +783,32 @@ export function useCloudDownloadPage() {
     }
 
     options.push({
-      label: '清空已完成…',
+      label: '清空已完成',
       key: 'clear-done',
       disabled: busy
     })
     options.push({
-      label: '清空失败…',
+      label: '清空失败',
       key: 'clear-failed',
       disabled: busy
     })
     options.push({
-      label: '清空进行中…',
+      label: '清空进行中',
       key: 'clear-in-progress',
       disabled: busy
     })
     options.push({
-      label: '清空全部…',
+      label: '清空全部',
       key: 'clear-all',
       disabled: busy
     })
     options.push({
-      label: '清空已完成（含源文件）…',
+      label: '清空已完成（含源文件）',
       key: 'clear-done-with-file',
       disabled: busy
     })
     options.push({
-      label: '清空全部（含源文件）…',
+      label: '清空全部（含源文件）',
       key: 'clear-all-with-file',
       disabled: busy
     })

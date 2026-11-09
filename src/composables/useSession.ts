@@ -134,6 +134,7 @@ export function useSession() {
 
   async function startLoginFlow() {
     if (loginStarting.value || login.value) return
+    if (!configured.value || authenticated.value) return
     loginStarting.value = true
     loginError.value = null
     try {

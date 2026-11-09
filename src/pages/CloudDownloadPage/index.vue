@@ -170,7 +170,7 @@ const {
             stroke-linejoin="round"
           />
         </svg>
-        删除任务…
+        删除任务
       </button>
       <button
         type="button"
@@ -187,7 +187,7 @@ const {
             stroke-linejoin="round"
           />
         </svg>
-        删除任务并删源文件…
+        删除任务并删源文件
       </button>
 
       <span class="files-action-divider" />
@@ -198,7 +198,7 @@ const {
         @click="requestClear('done')"
         class="files-action"
       >
-        清空已完成…
+        清空已完成
       </button>
       <button
         type="button"
@@ -206,7 +206,7 @@ const {
         @click="requestClear('failed')"
         class="files-action"
       >
-        清空失败…
+        清空失败
       </button>
       <button
         type="button"
@@ -214,7 +214,7 @@ const {
         @click="requestClear('inProgress')"
         class="files-action"
       >
-        清空进行中…
+        清空进行中
       </button>
       <button
         type="button"
@@ -222,7 +222,7 @@ const {
         @click="requestClear('all')"
         class="files-action"
       >
-        清空全部…
+        清空全部
       </button>
       <button
         type="button"
@@ -230,7 +230,7 @@ const {
         @click="requestClear('doneWithFile')"
         class="files-action"
       >
-        清空已完成（含源文件）…
+        清空已完成（含源文件）
       </button>
       <button
         type="button"
@@ -238,7 +238,7 @@ const {
         @click="requestClear('allWithFile')"
         class="files-action"
       >
-        清空全部（含源文件）…
+        清空全部（含源文件）
       </button>
     </section>
 
@@ -489,7 +489,7 @@ const {
                 placeholder="0（根目录）"
               />
               <n-button secondary :disabled="writing || loggedOut" @click="openFolderPicker">
-                修改…
+                修改
               </n-button>
             </div>
           </div>
@@ -526,7 +526,7 @@ const {
                   :disabled="writing || previewingTorrent || loggedOut"
                   @click="previewBtFromLocal"
                 >
-                  选择本地 .torrent…
+                  选择本地 .torrent
                 </n-button>
               </div>
             </section>

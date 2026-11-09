@@ -317,6 +317,109 @@ fn validate_https_url(url_text: &str) -> Result<Url, CoreError> {
     }
 }
 
+/// 从一次性下载 URL 的 query 解析出的限速信息；不含 URL 本身。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadSpeedInfo {
+    pub single_speed: u64,
+    pub task_threads: u32,
+    pub total_speed: u64,
+    pub total_threads: u32,
+}
+
+/// 解析下载 URL query 中的 `s`/`c`/`us`/`uc`。
+/// `c` 缺失时按 0；`s`/`us`/`uc` 任一缺失或非十进制非负整数则 `SPEED_INFO_MISSING`。
+pub fn parse_download_speed_info(url: &str) -> Result<DownloadSpeedInfo, CoreError> {
+    let parsed = Url::parse(url).map_err(|_| CoreError::SPEED_INFO_MISSING)?;
+    let mut single_speed: Option<u64> = None;
+    let mut task_threads: Option<u32> = None;
+    let mut total_speed: Option<u64> = None;
+    let mut total_threads: Option<u32> = None;
+    for (key, value) in parsed.query_pairs() {
+        match key.as_ref() {
+            "s" if single_speed.is_none() => {
+                single_speed = Some(parse_decimal_u64(&value)?);
+            }
+            "c" if task_threads.is_none() => {
+                task_threads = Some(parse_decimal_u32(&value)?);
+            }
+            "us" if total_speed.is_none() => {
+                total_speed = Some(parse_decimal_u64(&value)?);
+            }
+            "uc" if total_threads.is_none() => {
+                total_threads = Some(parse_decimal_u32(&value)?);
+            }
+            _ => {}
+        }
+    }
+    Ok(DownloadSpeedInfo {
+        single_speed: single_speed.ok_or(CoreError::SPEED_INFO_MISSING)?,
+        task_threads: task_threads.unwrap_or(0),
+        total_speed: total_speed.ok_or(CoreError::SPEED_INFO_MISSING)?,
+        total_threads: total_threads.ok_or(CoreError::SPEED_INFO_MISSING)?,
+    })
+}
+
+fn parse_decimal_u64(text: &str) -> Result<u64, CoreError> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(CoreError::SPEED_INFO_MISSING);
+    }
+    text.parse::<u64>()
+        .map_err(|_| CoreError::SPEED_INFO_MISSING)
+}
+
+fn parse_decimal_u32(text: &str) -> Result<u32, CoreError> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(CoreError::SPEED_INFO_MISSING);
+    }
+    text.parse::<u32>()
+        .map_err(|_| CoreError::SPEED_INFO_MISSING)
+}
+
+fn require_pick_code(value: &Value) -> Result<(), CoreError> {
+    let data = unwrap_envelope(read_envelope(value)?)?;
+    let object = json::object(&data)?;
+    match object.get("pick_code").and_then(Value::as_str) {
+        Some(text) if !text.is_empty() => Ok(()),
+        _ => Err(CoreError::PICK_CODE_MISSING),
+    }
+}
+
+/// 取下载地址并解析限速；URL / pick_code 不离开本函数。
+pub async fn analyze_download_speed(
+    http: &HttpClient,
+    access_token: &str,
+    file_id: &str,
+) -> Result<DownloadSpeedInfo, CoreError> {
+    if !is_id(file_id) {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let info_response = http
+        .get_authorized(
+            FILE_INFO_URL,
+            &[("file_id", file_id.to_owned())],
+            access_token,
+        )
+        .await?;
+    require_pick_code(&info_response)?;
+    let source = parse_download_source(&info_response, file_id)?;
+    let url = match get_download_url(http, access_token, &source).await {
+        Ok(url) => url,
+        Err(error)
+            if error == CoreError::AUTH_EXPIRED
+                || error == CoreError::NETWORK
+                || error == CoreError::RATE_LIMITED
+                || error == CoreError::AUTH_REQUIRED =>
+        {
+            return Err(error);
+        }
+        Err(_) => return Err(CoreError::DOWNLOAD_URL_FAILED),
+    };
+    let info = parse_download_speed_info(&url)?;
+    drop(url);
+    Ok(info)
+}
+
 fn parse_sha1(value: &str) -> Result<[u8; SHA1_LEN], CoreError> {
     if value.len() != SHA1_LEN * 2 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(CoreError::INVALID_RESPONSE);
@@ -1853,5 +1956,77 @@ mod tests {
         assert_eq!(query.validate(), Err(CoreError::INVALID_QUERY));
         query.limit = 201;
         assert_eq!(query.validate(), Err(CoreError::INVALID_QUERY));
+    }
+
+    #[test]
+    fn parses_download_speed_info_from_query() {
+        let info = parse_download_speed_info(
+            "https://cdn.invalid/file?t=1&s=524288000&k=x&us=5242880000&uc=10&c=0&sign=secret",
+        )
+        .unwrap();
+        assert_eq!(info.single_speed, 524_288_000);
+        assert_eq!(info.task_threads, 0);
+        assert_eq!(info.total_speed, 5_242_880_000);
+        assert_eq!(info.total_threads, 10);
+        let serialized = serde_json::to_value(&info).unwrap();
+        assert_eq!(serialized["singleSpeed"], 524_288_000u64);
+        assert_eq!(serialized["taskThreads"], 0);
+        assert_eq!(serialized["totalSpeed"], 5_242_880_000u64);
+        assert_eq!(serialized["totalThreads"], 10);
+        assert!(!serialized.to_string().contains("cdn.invalid"));
+        assert!(!serialized.to_string().contains("sign=secret"));
+    }
+
+    #[test]
+    fn download_speed_info_defaults_missing_c_to_zero() {
+        let info =
+            parse_download_speed_info("https://cdn.invalid/file?s=1024&us=2048&uc=3").unwrap();
+        assert_eq!(info.task_threads, 0);
+        assert_eq!(info.single_speed, 1024);
+        assert_eq!(info.total_speed, 2048);
+        assert_eq!(info.total_threads, 3);
+    }
+
+    #[test]
+    fn rejects_download_speed_info_missing_required_keys() {
+        for url in [
+            "https://cdn.invalid/file?c=1&us=1&uc=1",
+            "https://cdn.invalid/file?s=1&c=1&uc=1",
+            "https://cdn.invalid/file?s=1&c=1&us=1",
+            "https://cdn.invalid/file?s=1&us=1&uc=abc",
+            "https://cdn.invalid/file?s=-1&us=1&uc=1",
+            "not-a-url",
+            "https://cdn.invalid/file",
+        ] {
+            assert_eq!(
+                parse_download_speed_info(url).unwrap_err(),
+                CoreError::SPEED_INFO_MISSING,
+                "url={url}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_info_without_pick_code_for_speed_analysis() {
+        let mut response = download_source_response();
+        response["data"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pick_code");
+        assert_eq!(
+            require_pick_code(&response).unwrap_err(),
+            CoreError::PICK_CODE_MISSING
+        );
+        response = download_source_response();
+        response["data"]["pick_code"] = json!("");
+        assert_eq!(
+            require_pick_code(&response).unwrap_err(),
+            CoreError::PICK_CODE_MISSING
+        );
+        // 下载源解析仍走通用 INVALID_RESPONSE，避免污染下载错误文案。
+        assert_eq!(
+            parse_download_source(&response, "98765432109876543210").unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
     }
 }

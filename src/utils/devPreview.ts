@@ -381,6 +381,13 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
         name: sampleFiles.find((file) => file.id === args.fileId)?.name ?? '示例文件',
         size: 1024 * 1024
       })
+    case 'analyze_download_speed':
+      return Promise.resolve({
+        singleSpeed: 524_288_000,
+        taskThreads: 0,
+        totalSpeed: 5_242_880_000,
+        totalThreads: 10
+      })
     case 'start_login':
       return Promise.resolve({
         loginId: 1,

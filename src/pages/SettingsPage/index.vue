@@ -579,7 +579,7 @@ const {
               v-model:value="appIdInput"
               autocomplete="off"
               spellcheck="false"
-              placeholder="请输入你自己的开放平台 app_id"
+              placeholder="可填自己的开放平台 app_id（当前已内置临时默认）"
               :disabled="savingAppId"
               class="settings-app-input"
             />

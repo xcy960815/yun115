@@ -25,6 +25,8 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 let progressTimer: number | null = null
 let lastSavedAt = 0
 let seekApplied = false
+/** 打开结果回填清晰度时跳过 watch，避免二次 video_open。 */
+let applyingOpenResult = false
 
 onMounted(() => {
   void openSession()
@@ -41,10 +43,17 @@ onBeforeUnmount(() => {
 })
 
 watch(mode, () => {
+  applyingOpenResult = true
   definition.value = ''
+  applyingOpenResult = false
+  seekApplied = false
   void openSession()
 })
-watch(definition, () => void openSession())
+watch(definition, (next) => {
+  if (applyingOpenResult) return
+  if (session.value && next === session.value.definition) return
+  void openSession()
+})
 
 async function releaseSession() {
   const current = session.value
@@ -67,8 +76,10 @@ async function openSession() {
             definition: definition.value || undefined
           }
     )
+    applyingOpenResult = true
     session.value = result
     definition.value = result.definition
+    applyingOpenResult = false
   } catch (reason) {
     error.value = toDesktopError(reason)
   } finally {
@@ -76,10 +87,9 @@ async function openSession() {
   }
 }
 
-// <track> 只支持 WebVTT：代理层已把 SRT 转为 VTT，这里按扩展名过滤可挂载轨。
-const playableSubtitles = computed(() =>
-  (session.value?.subtitles ?? []).filter((subtitle) => /\.(srt|vtt)(\?|$)/i.test(subtitle.url))
-)
+// 代理已把上游字幕登记为 127.0.0.1 地址，并在响应时将 SRT 转为 WebVTT；
+// 代理路径无扩展名，不能再按 .srt/.vtt 过滤，否则轨全部被丢掉。
+const playableSubtitles = computed(() => session.value?.subtitles ?? [])
 
 // 云端续播：只在新会话的首个媒体元素上 seek 一次；接近结尾不再续。
 function onVideoLoaded(event: Event) {

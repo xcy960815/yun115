@@ -8,6 +8,7 @@ pub mod files;
 mod http;
 mod json;
 pub mod keychain;
+mod magnet_deep_link;
 mod offline;
 mod plan;
 mod storage;
@@ -26,9 +27,9 @@ pub use download::{
 };
 pub use error::CoreError;
 pub use files::{
-    BatchMutationResult, CloudFile, CloudPage, CloudPath, CreatedFolder, FileDetail, FileFilter,
-    FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage, RecycleQuery,
-    RestoreAllRecycleResult, SearchQuery, UpdatedFile,
+    BatchMutationResult, CloudFile, CloudPage, CloudPath, CreatedFolder, DownloadSpeedInfo,
+    FileDetail, FileFilter, FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage,
+    RecycleQuery, RestoreAllRecycleResult, SearchQuery, UpdatedFile,
 };
 pub use offline::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
@@ -54,13 +55,26 @@ use tauri::{Emitter, Manager};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // deep-link feature 已把二次启动的 URL 转给主实例；这里只负责亮窗。
             tray::show_main_window(app);
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            app.manage(magnet_deep_link::PendingMagnetUrls::default());
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    magnet_deep_link::ingest_magnet_urls(&handle, &urls);
+                }
+                app.deep_link().on_open_url(move |event| {
+                    magnet_deep_link::ingest_magnet_urls(&handle, &event.urls());
+                });
+            }
             let data_directory = app.path().app_data_dir()?;
             let core = AppCore::new(data_directory.clone())?;
             let handle = app.handle().clone();
@@ -125,6 +139,7 @@ pub fn run() {
             commands::list_files,
             commands::search_files,
             commands::file_detail,
+            commands::analyze_download_speed,
             commands::create_folder,
             commands::rename_file,
             commands::set_star,
@@ -165,6 +180,7 @@ pub fn run() {
             commands::video_open,
             commands::video_save_progress,
             commands::video_close,
+            commands::take_pending_magnets,
         ])
         .build(tauri::generate_context!())
         .expect("Yun115 启动失败")

@@ -90,20 +90,22 @@
 .files-action {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 12px;
+  gap: 5px;
+  padding: 6px 10px;
   border: none;
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.2;
   cursor: pointer;
   user-select: none;
 
   svg {
-    width: 18px;
-    height: 18px;
-    color: var(--muted);
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: currentColor;
   }
 
   &:hover:not(:disabled) {
@@ -112,15 +114,17 @@
 
   &:disabled {
     color: var(--faint);
+    opacity: 0.55;
     cursor: default;
   }
 }
 
 .files-action-divider {
   width: 1px;
-  height: 20px;
-  margin: 0 8px;
+  height: 16px;
+  margin: 0 4px;
   background: var(--panel-border);
+  flex: none;
 }
 
 .files-action-search {

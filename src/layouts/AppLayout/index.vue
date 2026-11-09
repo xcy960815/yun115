@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui'
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppSidebar from '../../components/AppSidebar/index.vue'
 import AppTitlebar from '../../components/AppTitlebar/index.vue'
 import { useDownloadListenerLifecycle } from '../../composables/useDownloads'
 import { useUploadListenerLifecycle } from '../../composables/useUploads'
 import { useSession } from '../../composables/useSession'
+import { installMagnetDeepLinkListener } from '../../composables/useMagnetDeepLink'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,10 +18,20 @@ const { initUploads } = useUploadListenerLifecycle()
 
 const showSidebar = computed(() => !bootstrapping.value && !bootError.value && !!bootstrap.value)
 
+let stopMagnetListener: (() => void) | undefined
+
 onMounted(() => {
   void initDownloads()
   void initUploads()
   void loadBootstrap()
+  void installMagnetDeepLinkListener().then((stop) => {
+    stopMagnetListener = stop
+  })
+})
+
+onUnmounted(() => {
+  stopMagnetListener?.()
+  stopMagnetListener = undefined
 })
 
 watch([authenticated, configured, bootstrapping], () => {

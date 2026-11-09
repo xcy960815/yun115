@@ -7,10 +7,11 @@ use crate::auth::{AuthManager, LoginChallenge, LoginStatus};
 use crate::download::DownloadLimits;
 use crate::error::CoreError;
 use crate::files::{
-    BatchMutationResult, CloudPage, CreatedFolder, FileDetail, FilesQuery, RecyclePage,
-    RecycleQuery, RestoreAllRecycleResult, SearchQuery, UpdatedFile, copy_files, create_folder,
-    delete_files, empty_recycle, get_file_detail, list_files, list_recycle, move_files,
-    purge_recycle, rename_file, restore_all_recycle, restore_recycle, search_files, set_star,
+    BatchMutationResult, CloudPage, CreatedFolder, DownloadSpeedInfo, FileDetail, FilesQuery,
+    RecyclePage, RecycleQuery, RestoreAllRecycleResult, SearchQuery, UpdatedFile, copy_files,
+    create_folder, delete_files, empty_recycle, get_file_detail, list_files, list_recycle,
+    move_files, purge_recycle, rename_file, restore_all_recycle, restore_recycle, search_files,
+    set_star,
 };
 use crate::http::HttpClient;
 use crate::offline::{
@@ -226,6 +227,21 @@ impl AppCore {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match get_file_detail(&self.http, &access_token, file_id).await {
+            Err(error) if error == CoreError::AUTH_EXPIRED => {
+                self.auth.invalidate()?;
+                Err(error)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn analyze_download_speed(
+        &self,
+        file_id: &str,
+    ) -> Result<DownloadSpeedInfo, CoreError> {
+        self.ensure_settings()?;
+        let access_token = self.auth.access_token().await?;
+        match crate::files::analyze_download_speed(&self.http, &access_token, file_id).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
                 self.auth.invalidate()?;
                 Err(error)

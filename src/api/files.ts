@@ -53,6 +53,14 @@ export interface FileDetail {
   size: number | null
 }
 
+/** 下载 URL query 解析后的限速数字；不含 URL / pick_code。 */
+export interface DownloadSpeedInfo {
+  singleSpeed: number
+  taskThreads: number
+  totalSpeed: number
+  totalThreads: number
+}
+
 export interface FolderPlanFile {
   fileId: string
   name: string
@@ -133,6 +141,10 @@ export function searchFiles(query: SearchQuery): Promise<CloudPage> {
 
 export function getFileDetail(fileId: string): Promise<FileDetail> {
   return invoke<FileDetail>('file_detail', { fileId })
+}
+
+export function analyzeDownloadSpeed(fileId: string): Promise<DownloadSpeedInfo> {
+  return invoke<DownloadSpeedInfo>('analyze_download_speed', { fileId })
 }
 
 export function planFolderDownload(folderId: string): Promise<FolderDownloadPlan> {
