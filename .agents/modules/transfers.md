@@ -1,6 +1,6 @@
 # 上传与下载
 
-入口：`src/pages/DownloadsPage.vue`、`src/composables/useDownloads.ts`、`useUploads.ts`、`src/api/`（`downloads.ts` / `uploads.ts`）；Rust 为 `src-tauri/src/download.rs`、`upload.rs`、`plan.rs`，初始化与事件在 `lib.rs`。
+入口：`src/pages/DownloadsPage/index.vue`、`src/composables/useDownloads.ts`、`useUploads.ts`、`src/api/`（`downloads.ts` / `uploads.ts`）；Rust 为 `src-tauri/src/download.rs`、`upload.rs`、`plan.rs`，初始化与事件在 `lib.rs`。
 
 ## 下载
 
@@ -14,11 +14,15 @@
 - 秒传与 OSS 分片是两条有效路径。控制请求走开放平台，STS/OSS 上传属于数据面；不得因笼统的 host 规则误删它。
 - HTTP 2xx 不代表回调成功，尤其 203；解析 OSS 回调的业务结果后才能完成任务。
 - 结构上传保留相对目录映射、查重与建目录行为，不把选中文件夹扁平化。
-- 上传任务已持久化到 `uploads/tasks.json`，不能依据早期“仅内存”注释删除恢复逻辑。重启时活动上传转 `Failed + UPLOAD_INTERRUPTED`，重试重新初始化；这不是跨重启续传 OSS 分片。
+- 上传任务持久化到 `uploads/tasks.json`，包含 OSS 会话与已确认分片；重试/继续重新获取上传上下文、核对远端分片并补传。暂停状态跨重启保留，活动上传重启后转 `Failed + UPLOAD_INTERRUPTED`，由用户重试；不把旧注释中的“仅内存/不能续传”当作现状。
+- 调度先检查容量再领取任务；暂停/取消中断在途 worker，继续/重试只入队，旧 worker 退出后才能重新领取，迟到回调不得覆盖暂停、取消或重新排队状态。
+- 暂停保留已确认分片，不把哈希读取进度计为上传字节。继续前检查源文件大小与完整修改时间；大小变化报错，修改时间变化或旧版亚秒时间记录会丢弃旧分片态，安全回退重新上传。
 
 ## 持久化与事件
 
-- 下载任务在应用数据目录 `downloads/tasks.json`，上传为 `uploads/tasks.json`；不是仓库文件。
+- 新账号任务在应用数据目录 `accounts/<内部账号 UUID>/downloads/tasks.json` 与 `uploads/tasks.json`；原单会话迁移账号保留根目录 `downloads/tasks.json`、`uploads/tasks.json` 和原下载分片布局。无法确定归属的旧任务不分配给新账号，不搬移或删除既有记录。
+- 管理器与取凭证固定绑定账号，切换后旧任务可继续执行，只展示当前账号的任务；退出当前账号暂停其活动任务。非当前账号的任务在本次运行中继续，重启后在再次选择该账号时恢复。新账号下载分片目录也带账号 UUID，不能按相同目标文件名共用分片；最终文件仍不覆盖。
+- 下载全局并发/限速在各账号管理器之间共享。传输 IPC 传预期账号 ID，事件为 `{ accountId, task }`；前端按账号过滤事件，切换时立即清空列表并读取带账号校验的快照，拒绝迟到快照与回包。
 - 原子写入、文件 0600/目录 0700，保留冲突拒绝、损坏记录处理和恢复策略。任务文件只包含恢复所需字段，不含 token、pick_code、签名 URL、SHA-1。
 - 前端事件仅含展示与进度信息；页面卸载/重载时检查监听释放和快照补齐。
 

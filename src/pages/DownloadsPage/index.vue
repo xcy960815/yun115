@@ -24,6 +24,8 @@ const {
   downloadPercent,
   uploads,
   cancelUploadFlow,
+  pauseUploadFlow,
+  resumeUploadFlow,
   retryUploadFlow,
   uploadStatusText,
   uploadPercent,
@@ -303,7 +305,10 @@ const {
                   {{ task.bytesTotal > 0 ? formatBytes(task.bytesTotal) : '—' }}
                 </td>
                 <td class="transfer-progress-cell">
-                  <template v-if="task.bytesTotal > 0">
+                  <span v-if="task.status === 'hashing'" class="transfer-progress-meta">
+                    正在准备…
+                  </span>
+                  <template v-else-if="task.bytesTotal > 0">
                     <n-progress
                       type="line"
                       :percentage="uploadPercent(task)"
@@ -315,9 +320,6 @@ const {
                       <template v-if="task.instant"> · 秒传</template>
                     </span>
                   </template>
-                  <span v-else-if="task.status === 'hashing'" class="transfer-progress-meta">
-                    正在准备…
-                  </span>
                   <span v-else class="transfer-progress-meta">等待任务开始…</span>
                 </td>
                 <td class="files-cell-center">
@@ -332,6 +334,27 @@ const {
                         task.status === 'queued' ||
                         task.status === 'hashing' ||
                         task.status === 'uploading'
+                      "
+                      secondary
+                      size="small"
+                      @click="pauseUploadFlow(task)"
+                    >
+                      暂停
+                    </n-button>
+                    <n-button
+                      v-if="task.status === 'paused'"
+                      secondary
+                      size="small"
+                      @click="resumeUploadFlow(task)"
+                    >
+                      继续
+                    </n-button>
+                    <n-button
+                      v-if="
+                        task.status === 'queued' ||
+                        task.status === 'hashing' ||
+                        task.status === 'uploading' ||
+                        task.status === 'paused'
                       "
                       secondary
                       size="small"

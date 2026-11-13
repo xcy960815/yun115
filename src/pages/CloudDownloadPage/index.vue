@@ -2,6 +2,13 @@
 import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin, NSwitch } from 'naive-ui'
 import { useCloudDownloadPage } from '../../composables/useCloudDownloadPage'
 import ListEmptyState from '../../components/ListEmptyState/index.vue'
+
+const addStatusLabels = {
+  added: '成功',
+  failed: '失败',
+  unconfirmed: '待核对',
+  notSubmitted: '未提交'
+}
 const {
   openAddModal,
   onAddMenuSelect,
@@ -50,6 +57,7 @@ const {
   writing,
   writeError,
   addOutcomes,
+  addResultSummary,
   torrentFileId,
   btResult,
   torrentLocalOutcomes,
@@ -475,7 +483,7 @@ const {
               type="textarea"
               :rows="compactMode ? 4 : 7"
               :disabled="writing || loggedOut"
-              placeholder="支持 HTTP、HTTPS、FTP、磁力链接和电驴链接格式，通过换行可一次性添加多条链接！"
+              placeholder="支持 HTTP、HTTPS、FTP、磁力链接和电驴链接；每行一条，超过 100 条会自动分批创建。"
             />
           </label>
 
@@ -586,9 +594,13 @@ const {
           </template>
 
           <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
+          <p v-if="addResultSummary" class="hint" role="status">{{ addResultSummary }}</p>
+          <p v-if="addOutcomes?.some((item) => item.status === 'unconfirmed')" class="hint">
+            待核对链接可能已创建，请先核对任务列表。输入框仅保留失败和未提交链接。
+          </p>
           <ul v-if="addOutcomes?.length" aria-label="链接添加结果" class="batch-failure-list">
             <li v-for="(outcome, index) in addOutcomes" :key="`${outcome.url}-${index}`">
-              <span class="batch-failure-name">{{ outcome.ok ? '成功' : '失败' }}</span>
+              <span class="batch-failure-name">{{ addStatusLabels[outcome.status] }}</span>
               <span class="muted">{{ outcome.url || '（未返回链接）' }}</span>
             </li>
           </ul>

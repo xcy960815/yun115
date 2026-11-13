@@ -15,9 +15,9 @@ impl CoreError {
     }
 
     pub const AUTH_REQUIRED: Self = Self::new("AUTH_REQUIRED", "请先登录");
+    pub const ACCOUNT_UNKNOWN: Self = Self::new("ACCOUNT_UNKNOWN", "保存的账号不存在");
     pub const AUTH_CANCELLED: Self = Self::new("AUTH_CANCELLED", "登录已取消");
     pub const AUTH_EXPIRED: Self = Self::new("AUTH_EXPIRED", "登录已失效，请重新扫码");
-    pub const LOGOUT_REQUIRED: Self = Self::new("LOGOUT_REQUIRED", "请先退出当前账号");
     pub const RATE_LIMITED: Self = Self::new("RATE_LIMITED", "请求过于频繁，请稍后重试");
     pub const NETWORK: Self = Self::new("NETWORK", "网络连接失败，请检查网络后重试");
     pub const UPSTREAM_REJECTED: Self = Self::new("UPSTREAM_REJECTED", "服务返回异常，请稍后重试");
@@ -45,6 +45,10 @@ impl CoreError {
     pub const LOCAL_FILE: Self = Self::new("LOCAL_FILE", "本机文件写入失败");
     pub const UPLOAD_TASK_UNKNOWN: Self = Self::new("UPLOAD_TASK_UNKNOWN", "上传任务不存在");
     pub const UPLOAD_BUSY: Self = Self::new("UPLOAD_BUSY", "上传仍在进行，不能重试");
+    pub const UPLOAD_STATE_INVALID: Self = Self::new(
+        "UPLOAD_STATE_INVALID",
+        "当前上传状态不允许此操作，请刷新任务",
+    );
     pub const UPLOAD_CANCELLED: Self = Self::new("UPLOAD_CANCELLED", "上传已取消");
     pub const UPLOAD_PATH_INVALID: Self = Self::new("UPLOAD_PATH_INVALID", "本地文件不可用");
     pub const UPLOAD_BATCH_TOO_LARGE: Self =

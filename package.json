@@ -14,6 +14,7 @@
     "typecheck": "vue-tsc --noEmit",
     "tauri": "tauri",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:accounts": "node scripts/check-account-state.mjs",
     "prepare": "husky",
     "format": "prettier --write .",
     "lint": "eslint . --fix",

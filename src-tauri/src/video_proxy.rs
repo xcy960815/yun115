@@ -84,7 +84,11 @@ impl hyper::body::Body for MediaBody {
 
 /// 打开视频播放的请求：转码（选清晰度）或源文件直连。
 #[derive(Clone, Debug, serde::Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
+#[serde(
+    tag = "mode",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum VideoOpenRequest {
     Transcode {
         file_id: String,
@@ -267,6 +271,10 @@ impl VideoProxy {
             .ok_or(CoreError::UPLOAD_TASK_UNKNOWN)?;
         let key = session.register_kind(url.to_owned(), EntryKind::Subtitle);
         Ok(self.proxy_url(session_id, &key))
+    }
+
+    pub async fn close_all(&self) {
+        self.sessions.write().await.clear();
     }
 
     pub async fn close(&self, session_id: &str) {
@@ -580,5 +588,15 @@ mod tests {
             resolved.as_str(),
             "https://cdn.example.invalid/absolute/seg.ts"
         );
+    }
+    #[test]
+    fn video_request_accepts_frontend_camel_case_file_id() {
+        for value in [
+            serde_json::json!({ "mode": "source", "fileId": "123" }),
+            serde_json::json!({ "mode": "transcode", "fileId": "123", "definition": "HD" }),
+        ] {
+            let request: VideoOpenRequest = serde_json::from_value(value).unwrap();
+            assert_eq!(request.file_id(), "123");
+        }
     }
 }

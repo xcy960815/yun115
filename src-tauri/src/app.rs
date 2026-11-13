@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use crate::auth::{AuthManager, LoginChallenge, LoginStatus};
+use crate::auth::{AccountView, AuthManager, LoginChallenge, LoginStatus};
 use crate::download::DownloadLimits;
 use crate::error::CoreError;
 use crate::files::{
@@ -24,7 +24,7 @@ use crate::offline::{
     delete_offline_task, get_offline_quota, list_offline_tasks, preview_offline_bt,
     preview_offline_bt_with_pick,
 };
-use crate::storage::{Settings, SettingsStore, normalize_app_id, validate_download_limits};
+use crate::storage::{OPEN_API_APP_ID, Settings, SettingsStore, validate_download_limits};
 use crate::upload::stage_local_file;
 use crate::user::{UserInfo, get_user_info};
 use uuid::Uuid;
@@ -36,6 +36,7 @@ struct SettingsState {
 
 /// 本地种子预览后暂存的 BT 凭证；仅存于内存，不进入 IPC。
 struct PendingLocalTorrent {
+    account_id: String,
     pick_code: String,
     sha1_hex: String,
     wp_path_id: String,
@@ -45,9 +46,8 @@ struct PendingLocalTorrent {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
-    pub app_id: String,
-    pub app_id_configured: bool,
     pub authenticated: bool,
+    pub active_account_id: Option<String>,
     pub download_concurrency: u8,
     pub download_rate_limit_kib: u32,
     pub close_to_tray: bool,
@@ -72,7 +72,7 @@ impl AppCore {
             Err(error) => (Settings::default(), Some(error)),
         };
         let http = HttpClient::new()?;
-        let auth = Arc::new(AuthManager::new(http.clone(), value.app_id.clone()));
+        let auth = Arc::new(AuthManager::new(http.clone(), OPEN_API_APP_ID.to_owned()));
         let download_limits =
             DownloadLimits::new(value.download_concurrency, value.download_rate_limit_kib);
         Ok(Self {
@@ -103,15 +103,14 @@ impl AppCore {
     pub fn snapshot(&self) -> Result<AppSnapshot, CoreError> {
         self.ensure_settings()?;
         let settings = self.settings_lock();
-        let app_id = settings.value.app_id.clone();
         let download_concurrency = settings.value.download_concurrency;
         let download_rate_limit_kib = settings.value.download_rate_limit_kib;
         let close_to_tray = settings.value.close_to_tray;
         drop(settings);
+        let auth = self.auth.status()?;
         Ok(AppSnapshot {
-            app_id_configured: !app_id.is_empty(),
-            app_id,
-            authenticated: self.auth.status()?.authenticated,
+            authenticated: auth.authenticated,
+            active_account_id: auth.active_account_id,
             download_concurrency,
             download_rate_limit_kib,
             close_to_tray,
@@ -133,26 +132,6 @@ impl AppCore {
             state.value = settings;
             state.error = None;
         }
-        self.snapshot()
-    }
-
-    pub fn save_app_id(&self, raw_app_id: &str) -> Result<AppSnapshot, CoreError> {
-        self.ensure_settings()?;
-        let app_id = normalize_app_id(raw_app_id)?;
-        let current_app_id = self.app_id()?;
-        if app_id != current_app_id && self.auth.has_credentials()? {
-            return Err(CoreError::LOGOUT_REQUIRED);
-        }
-
-        let mut settings = self.settings_lock().value.clone();
-        settings.app_id = app_id.clone();
-        self.settings_store.save(&settings)?;
-        {
-            let mut state = self.settings_lock();
-            state.value = settings;
-            state.error = None;
-        }
-        self.auth.set_app_id(app_id);
         self.snapshot()
     }
 
@@ -186,16 +165,40 @@ impl AppCore {
 
     pub async fn poll_login(&self, login_id: u64) -> Result<LoginStatus, CoreError> {
         self.ensure_settings()?;
-        self.auth.poll_login(login_id).await
+        let status = self.auth.poll_login(login_id).await?;
+        if matches!(status, LoginStatus::Authenticated) {
+            self.clear_account_views().await;
+        }
+        Ok(status)
     }
 
     pub fn cancel_login(&self, login_id: u64) {
         self.auth.cancel_login(login_id);
     }
 
-    pub fn logout(&self) -> Result<AppSnapshot, CoreError> {
+    pub fn accounts(&self) -> Result<Vec<AccountView>, CoreError> {
+        self.ensure_settings()?;
+        self.auth.accounts()
+    }
+
+    pub async fn switch_account(&self, id: &str) -> Result<AppSnapshot, CoreError> {
+        self.ensure_settings()?;
+        self.auth.switch_account(id).await?;
+        self.clear_account_views().await;
+        self.snapshot()
+    }
+
+    async fn clear_account_views(&self) {
+        self.cancel_offline_torrent_preview();
+        if let Some(proxy) = self.video_proxy.get() {
+            proxy.close_all().await;
+        }
+    }
+
+    pub async fn logout(&self) -> Result<AppSnapshot, CoreError> {
         self.ensure_settings()?;
         self.auth.logout()?;
+        self.clear_account_views().await;
         self.snapshot()
     }
 
@@ -204,7 +207,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match list_files(&self.http, &access_token, query).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -216,7 +219,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match search_files(&self.http, &access_token, query).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -228,7 +231,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match get_file_detail(&self.http, &access_token, file_id).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -243,7 +246,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match crate::files::analyze_download_speed(&self.http, &access_token, file_id).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -259,7 +262,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match create_folder(&self.http, &access_token, parent_id, name).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -271,7 +274,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match rename_file(&self.http, &access_token, file_id, name).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -283,7 +286,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match set_star(&self.http, &access_token, file_id, starred).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -299,7 +302,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match move_files(&self.http, &access_token, file_ids, target_folder_id).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -324,7 +327,7 @@ impl AppCore {
         .await
         {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -340,7 +343,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match delete_files(&self.http, &access_token, file_ids, parent_id).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -352,7 +355,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match list_recycle(&self.http, &access_token, query).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -364,7 +367,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match restore_recycle(&self.http, &access_token, tids).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -376,7 +379,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match restore_all_recycle(&self.http, &access_token).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -388,7 +391,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match purge_recycle(&self.http, &access_token, tids).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -400,7 +403,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match empty_recycle(&self.http, &access_token).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -415,7 +418,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match list_offline_tasks(&self.http, &access_token, query).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -427,7 +430,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match get_offline_quota(&self.http, &access_token).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -440,13 +443,14 @@ impl AppCore {
     ) -> Result<AddOfflineUrlsResult, CoreError> {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
-        match add_offline_urls(&self.http, &access_token, request).await {
-            Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
-                Err(error)
-            }
-            result => result,
+        let mut result = add_offline_urls(&self.http, &access_token, request).await?;
+        // 多批次中的鉴权失败由结果携带，不能丢弃先前批次已经创建的任务。
+        if result.error == Some(CoreError::AUTH_EXPIRED)
+            && let Err(error) = self.auth.invalidate_token(&access_token)
+        {
+            result.error = Some(error);
         }
+        Ok(result)
     }
 
     pub async fn delete_offline_task(
@@ -457,7 +461,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match delete_offline_task(&self.http, &access_token, request).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -469,7 +473,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match clear_offline_tasks(&self.http, &access_token, flag).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -484,7 +488,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match add_offline_bt(&self.http, &access_token, request).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -499,7 +503,7 @@ impl AppCore {
         let access_token = self.auth.access_token().await?;
         match preview_offline_bt(&self.http, &access_token, request).await {
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
@@ -511,7 +515,12 @@ impl AppCore {
         request: &PreviewOfflineTorrentLocalRequest,
     ) -> Result<PreviewOfflineTorrentLocalResult, CoreError> {
         self.ensure_settings()?;
-        let access_token = self.auth.access_token().await?;
+        let account = self.auth.account_context()?;
+        let access_token = self
+            .auth
+            .for_account(account.clone())
+            .access_token()
+            .await?;
         let path = request.local_path.trim();
         if path.is_empty() || path.contains('\0') {
             return Err(CoreError::UPLOAD_PATH_INVALID);
@@ -533,7 +542,7 @@ impl AppCore {
         {
             Ok(staged) => staged,
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 return Err(error);
             }
             Err(error) => return Err(error),
@@ -548,7 +557,7 @@ impl AppCore {
         {
             Ok(preview) => preview,
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 return Err(error);
             }
             Err(error) => return Err(error),
@@ -559,9 +568,11 @@ impl AppCore {
                 .pending_local_torrent
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner());
+            self.require_account(&account.id)?;
             *pending = Some((
                 session_id.clone(),
                 PendingLocalTorrent {
+                    account_id: account.id,
                     pick_code: staged.pick_code,
                     sha1_hex: staged.sha1_hex,
                     wp_path_id: wp_path_id.to_owned(),
@@ -581,7 +592,12 @@ impl AppCore {
         request: &ConfirmOfflineTorrentLocalRequest,
     ) -> Result<AddOfflineTorrentLocalOutcome, CoreError> {
         self.ensure_settings()?;
-        let access_token = self.auth.access_token().await?;
+        let account = self.auth.account_context()?;
+        let access_token = self
+            .auth
+            .for_account(account.clone())
+            .access_token()
+            .await?;
         let session_id = request.session_id.trim();
         if session_id.is_empty() {
             return Err(CoreError::INVALID_QUERY);
@@ -592,7 +608,9 @@ impl AppCore {
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner());
             match guard.as_ref() {
-                Some((id, _)) if id == session_id => guard.take(),
+                Some((id, staged)) if id == session_id && staged.account_id == account.id => {
+                    guard.take()
+                }
                 _ => None,
             }
         };
@@ -617,7 +635,7 @@ impl AppCore {
                 error: None,
             }),
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             Err(error) => Ok(AddOfflineTorrentLocalOutcome {
@@ -674,7 +692,7 @@ impl AppCore {
         {
             Ok(staged) => staged,
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 return Err(error);
             }
             Err(error) => {
@@ -703,7 +721,7 @@ impl AppCore {
                 error: None,
             }),
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             Err(error) => Ok(AddOfflineTorrentLocalOutcome {
@@ -719,18 +737,23 @@ impl AppCore {
         self.ensure_settings()?;
         let access_token = self.auth.access_token().await?;
         match get_user_info(&self.http, &access_token).await {
+            Ok(info) => {
+                self.auth.remember_user_info(&access_token, &info)?;
+                Ok(info)
+            }
             Err(error) if error == CoreError::AUTH_EXPIRED => {
-                self.auth.invalidate()?;
+                self.auth.invalidate_token(&access_token)?;
                 Err(error)
             }
             result => result,
         }
     }
 
-    /// 上传入队等命令所需的访问令牌（校验设置后取用）。
-    pub async fn upload_access_token(&self) -> Result<String, CoreError> {
-        self.ensure_settings()?;
-        self.auth.access_token().await
+    fn require_account(&self, id: &str) -> Result<(), CoreError> {
+        if self.auth.account_context()?.id != id {
+            return Err(CoreError::AUTH_CANCELLED);
+        }
+        Ok(())
     }
 
     async fn ensure_video_proxy(&self) -> Result<Arc<crate::video_proxy::VideoProxy>, CoreError> {
@@ -746,10 +769,19 @@ impl AppCore {
     /// 下载地址。真实地址只注册进本地代理，前端拿到 127.0.0.1 代理 URL。
     pub async fn video_open(
         &self,
+        expected_account_id: &str,
         request: &crate::video_proxy::VideoOpenRequest,
     ) -> Result<crate::video_proxy::VideoOpenResult, CoreError> {
         self.ensure_settings()?;
-        let access_token = self.auth.access_token().await?;
+        let account = self.auth.account_context()?;
+        if account.id != expected_account_id {
+            return Err(CoreError::AUTH_CANCELLED);
+        }
+        let access_token = self
+            .auth
+            .for_account(account.clone())
+            .access_token()
+            .await?;
         let proxy = self.ensure_video_proxy().await?;
         let file_id = request.file_id();
         // play/subtitle/progress 都以 pick_code 为参数（115-Desktop 1.5.6 静态取证）；
@@ -813,6 +845,10 @@ impl AppCore {
             .await
             .ok()
             .flatten();
+        if let Err(error) = self.require_account(&account.id) {
+            proxy.close(&session_id).await;
+            return Err(error);
+        }
         Ok(crate::video_proxy::VideoOpenResult {
             session_id,
             url: proxy_url,
@@ -826,12 +862,17 @@ impl AppCore {
     /// 保存观看进度；pick_code 在 core 内由 file_id 解析，不进入 IPC。
     pub async fn video_save_progress(
         &self,
+        expected_account_id: &str,
         file_id: &str,
         position_seconds: u64,
         watch_end: bool,
     ) -> Result<(), CoreError> {
         self.ensure_settings()?;
-        let access_token = self.auth.access_token().await?;
+        let account = self.auth.account_context()?;
+        if account.id != expected_account_id {
+            return Err(CoreError::AUTH_CANCELLED);
+        }
+        let access_token = self.auth.for_account(account).access_token().await?;
         let source = crate::files::get_download_source(&self.http, &access_token, file_id).await?;
         crate::video::save_video_progress(
             &self.http,
@@ -847,11 +888,6 @@ impl AppCore {
         if let Some(proxy) = self.video_proxy.get() {
             proxy.close(session_id).await;
         }
-    }
-
-    fn app_id(&self) -> Result<String, CoreError> {
-        self.ensure_settings()?;
-        Ok(self.settings_lock().value.app_id.clone())
     }
 
     fn ensure_settings(&self) -> Result<(), CoreError> {

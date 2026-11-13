@@ -1,4 +1,4 @@
-import { onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import {
   appBootstrap,
   cancelDownload,
@@ -31,11 +31,13 @@ const downloadSettingsError = ref<DesktopError | null>(null)
 
 let stopListening: UnlistenFn | null = null
 let listenerStarted = false
+let snapshotRequest = 0
 
 export function useDownloads() {
-  const { bootstrap, applyBootstrap } = useSession()
+  const { bootstrap, applyBootstrap, currentAccountId } = useSession()
 
-  function mergeDownloadView(task: DownloadTaskView) {
+  function mergeDownloadView(task: DownloadTaskView, accountId: string | null) {
+    if (!accountId || accountId !== currentAccountId.value) return
     const index = downloads.value.findIndex((item) => item.id === task.id)
     if (index >= 0) {
       downloads.value.splice(index, 1, task)
@@ -48,11 +50,7 @@ export function useDownloads() {
     if (listenerStarted) return
     listenerStarted = true
     stopListening = await listenDownloadProgress(mergeDownloadView)
-    try {
-      downloads.value = await fetchDownloadSnapshot()
-    } catch (error) {
-      downloadError.value = toDesktopError(error)
-    }
+    await syncDownloadSnapshot()
   }
 
   function disposeDownloads() {
@@ -62,11 +60,20 @@ export function useDownloads() {
   }
 
   async function syncDownloadSnapshot() {
+    const accountId = currentAccountId.value
+    const request = ++snapshotRequest
     downloadError.value = null
+    if (!accountId) {
+      downloads.value = []
+      return
+    }
     try {
-      downloads.value = await fetchDownloadSnapshot()
+      const snapshot = await fetchDownloadSnapshot(accountId)
+      if (request === snapshotRequest && accountId === currentAccountId.value)
+        downloads.value = snapshot
     } catch (error) {
-      downloadError.value = toDesktopError(error)
+      if (request === snapshotRequest && accountId === currentAccountId.value)
+        downloadError.value = toDesktopError(error)
     }
   }
 
@@ -79,9 +86,10 @@ export function useDownloads() {
 
   async function loadDownloadSettings() {
     downloadSettingsError.value = null
+    const accountId = currentAccountId.value
     try {
       const next = await appBootstrap()
-      applyBootstrap(next)
+      if (accountId === currentAccountId.value) applyBootstrap(next)
       downloadConcurrencyInput.value = next.downloadConcurrency
       downloadRateLimitInput.value = next.downloadRateLimitKib
       closeToTrayInput.value = next.closeToTray
@@ -128,9 +136,10 @@ export function useDownloads() {
 
     savingDownloadSettings.value = true
     downloadSettingsError.value = null
+    const accountId = currentAccountId.value
     try {
       const next = await saveDownloadSettings(concurrency, rateLimitKib, closeToTrayInput.value)
-      applyBootstrap(next)
+      if (accountId === currentAccountId.value) applyBootstrap(next)
       downloadConcurrencyInput.value = next.downloadConcurrency
       downloadRateLimitInput.value = next.downloadRateLimitKib
       closeToTrayInput.value = next.closeToTray
@@ -143,38 +152,46 @@ export function useDownloads() {
   }
 
   async function cancelDownloadFlow(task: DownloadTaskView) {
+    const accountId = currentAccountId.value
+    if (!accountId) return
     downloadError.value = null
     try {
-      mergeDownloadView(await cancelDownload(task.id))
+      mergeDownloadView(await cancelDownload(task.id, accountId), accountId)
     } catch (error) {
-      downloadError.value = toDesktopError(error)
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
     }
   }
 
   async function pauseDownloadFlow(task: DownloadTaskView) {
+    const accountId = currentAccountId.value
+    if (!accountId) return
     downloadError.value = null
     try {
-      mergeDownloadView(await pauseDownload(task.id))
+      mergeDownloadView(await pauseDownload(task.id, accountId), accountId)
     } catch (error) {
-      downloadError.value = toDesktopError(error)
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
     }
   }
 
   async function resumeDownloadFlow(task: DownloadTaskView) {
+    const accountId = currentAccountId.value
+    if (!accountId) return
     downloadError.value = null
     try {
-      mergeDownloadView(await resumeDownload(task.id))
+      mergeDownloadView(await resumeDownload(task.id, accountId), accountId)
     } catch (error) {
-      downloadError.value = toDesktopError(error)
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
     }
   }
 
   async function retryDownloadFlow(task: DownloadTaskView) {
+    const accountId = currentAccountId.value
+    if (!accountId) return
     downloadError.value = null
     try {
-      mergeDownloadView(await retryDownload(task.id))
+      mergeDownloadView(await retryDownload(task.id, accountId), accountId)
     } catch (error) {
-      downloadError.value = toDesktopError(error)
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
     }
   }
 
@@ -251,7 +268,20 @@ export function useDownloads() {
 
 /** Call once from App shell so the progress listener outlives route changes. */
 export function useDownloadListenerLifecycle() {
-  const { initDownloads, disposeDownloads } = useDownloads()
+  const { initDownloads, disposeDownloads, syncDownloadSnapshot } = useDownloads()
+  const { currentAccountId } = useSession()
+  watch(
+    currentAccountId,
+    () => {
+      snapshotRequest += 1
+      downloads.value = []
+      savingPath.value = false
+      downloadError.value = null
+      downloadStartError.value = null
+      void syncDownloadSnapshot()
+    },
+    { flush: 'sync' }
+  )
   onUnmounted(() => {
     disposeDownloads()
   })

@@ -38,7 +38,12 @@ import { useSession } from './useSession'
 import { formatBytes, formatDate } from '../utils/format'
 
 export function useCloudDownloadPage() {
-  const { authenticated, liveAccessError, handleAuthError } = useSession()
+  const { authenticated, currentAccountId, liveAccessError, handleAuthError } = useSession()
+  const accountId = currentAccountId.value
+  let disposed = false
+  function accountIsCurrent() {
+    return !disposed && !!accountId && accountId === currentAccountId.value && !liveAccessError()
+  }
   const { askConfirm } = useConfirm()
 
   const tasks = ref<OfflineTask[]>([])
@@ -58,6 +63,12 @@ export function useCloudDownloadPage() {
   const writing = ref(false)
   const writeError = ref<DesktopError | null>(null)
   const addOutcomes = ref<AddOfflineUrlOutcome[] | null>(null)
+  const addResultSummary = computed(() => {
+    if (!addOutcomes.value?.length) return null
+    const counts = { added: 0, failed: 0, unconfirmed: 0, notSubmitted: 0 }
+    for (const outcome of addOutcomes.value) counts[outcome.status] += 1
+    return `成功 ${counts.added} 条 · 失败 ${counts.failed} 条 · 待核对 ${counts.unconfirmed} 条 · 未提交 ${counts.notSubmitted} 条`
+  })
 
   const torrentFileId = ref('')
   const btResult = ref<AddOfflineBtResult | null>(null)
@@ -201,6 +212,8 @@ export function useCloudDownloadPage() {
   })
 
   onUnmounted(() => {
+    disposed = true
+    listRequest += 1
     dropUnlisten?.()
     dropUnlisten = null
   })
@@ -214,11 +227,13 @@ export function useCloudDownloadPage() {
   })
 
   async function refreshAll() {
+    if (!accountIsCurrent()) return
     await Promise.all([loadTasks(1), loadQuota()])
     bumpOfflineActiveCount()
   }
 
   async function loadQuota() {
+    if (!accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       quotaError.value = gate
@@ -235,6 +250,7 @@ export function useCloudDownloadPage() {
   }
 
   async function loadTasks(nextPage: number) {
+    if (!accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       listError.value = gate
@@ -278,6 +294,7 @@ export function useCloudDownloadPage() {
   }
 
   async function submitUrls() {
+    if (writing.value) return
     const gate = liveAccessError()
     if (gate) {
       writeError.value = gate
@@ -293,12 +310,21 @@ export function useCloudDownloadPage() {
     addOutcomes.value = null
     try {
       const folderId = await resolveSaveFolderId()
-      if (!folderId) return
+      if (!folderId || !accountIsCurrent()) return
       const result = await addOfflineUrls(urls, folderId)
       addOutcomes.value = result.outcomes
-      const succeeded = result.outcomes.filter((item) => item.ok).length
-      if (succeeded > 0) {
-        urlInput.value = ''
+      const succeeded = result.outcomes.filter((item) => item.status === 'added').length
+      const unconfirmed = result.outcomes.some((item) => item.status === 'unconfirmed')
+      // 保留可重试项；结果不明的当前批先核对列表，避免自动重复创建。
+      urlInput.value = result.outcomes
+        .filter((item) => item.status === 'failed' || item.status === 'notSubmitted')
+        .map((item) => item.url)
+        .join('\n')
+      if (result.error) {
+        writeError.value = result.error
+        await handleAuthError(result.error)
+      }
+      if (succeeded > 0 || unconfirmed) {
         txtSourceName.value = ''
         await refreshAll()
       }
@@ -333,7 +359,7 @@ export function useCloudDownloadPage() {
     torrentPreview.value = null
     torrentPreviewSource.value = null
     torrentWanted.value = new Set()
-    if (source?.kind === 'local') {
+    if (source?.kind === 'local' && accountIsCurrent()) {
       try {
         await cancelOfflineTorrentPreview()
       } catch {
@@ -356,6 +382,7 @@ export function useCloudDownloadPage() {
   }
 
   async function previewBtFromCloud() {
+    if (!accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       writeError.value = gate
@@ -371,6 +398,7 @@ export function useCloudDownloadPage() {
     btResult.value = null
     torrentLocalOutcomes.value = null
     await clearTorrentPreview()
+    if (!accountIsCurrent()) return
     try {
       const preview = await previewOfflineBt(fileId)
       applyTorrentPreview(preview, { kind: 'cloud', torrentFileId: fileId })
@@ -384,6 +412,7 @@ export function useCloudDownloadPage() {
   }
 
   async function previewBtFromLocal() {
+    if (!accountIsCurrent()) return
     addMode.value = 'bt'
     const gate = liveAccessError()
     if (gate) {
@@ -395,10 +424,11 @@ export function useCloudDownloadPage() {
     btResult.value = null
     torrentLocalOutcomes.value = null
     await clearTorrentPreview()
+    if (!accountIsCurrent()) return
     try {
       const paths = await pickTorrentFiles()
       const localPath = paths?.[0]
-      if (!localPath) return
+      if (!localPath || !accountIsCurrent()) return
       const result = await previewOfflineTorrentLocal(localPath, wpPathId.value.trim() || '0')
       applyTorrentPreview(result.preview, {
         kind: 'local',
@@ -415,6 +445,7 @@ export function useCloudDownloadPage() {
   }
 
   async function confirmTorrentAdd() {
+    if (!accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       writeError.value = gate
@@ -473,7 +504,7 @@ export function useCloudDownloadPage() {
     dropUnlisten?.()
     dropUnlisten = null
     try {
-      dropUnlisten = await getCurrentWebview().onDragDropEvent((event) => {
+      const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
         const kind = event.payload.type
         if (!addModalOpen.value) {
           dropActive.value = false
@@ -493,6 +524,8 @@ export function useCloudDownloadPage() {
           void handleDroppedPaths(paths)
         }
       })
+      if (disposed) unlisten()
+      else dropUnlisten = unlisten
     } catch {
       // 浏览器预览无 webview 拖放；忽略。
     }
@@ -524,6 +557,7 @@ export function useCloudDownloadPage() {
   }
 
   async function previewBtFromPath(localPath: string) {
+    if (!accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       writeError.value = gate
@@ -534,6 +568,7 @@ export function useCloudDownloadPage() {
     btResult.value = null
     torrentLocalOutcomes.value = null
     await clearTorrentPreview()
+    if (!accountIsCurrent()) return
     try {
       const result = await previewOfflineTorrentLocal(localPath, wpPathId.value.trim() || '0')
       applyTorrentPreview(result.preview, {
@@ -551,6 +586,7 @@ export function useCloudDownloadPage() {
   }
 
   async function loadTxtLinks(localPath: string) {
+    if (!accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       writeError.value = gate
@@ -587,6 +623,7 @@ export function useCloudDownloadPage() {
   }
 
   async function loadFolderPicker(folderId: string, offset = 0) {
+    if (!accountIsCurrent()) return
     const request = ++folderPickerRequest
     folderPickerRetryId.value = folderId
     folderPickerRetryOffset.value = offset
@@ -706,6 +743,7 @@ export function useCloudDownloadPage() {
         writeError.value = null
         try {
           for (const task of targets) {
+            if (!accountIsCurrent()) return
             await deleteOfflineTask(task.infoHash, deleteSourceFile)
           }
           await loadTasks(1)
@@ -901,6 +939,7 @@ export function useCloudDownloadPage() {
     writing,
     writeError,
     addOutcomes,
+    addResultSummary,
     torrentFileId,
     btResult,
     torrentLocalOutcomes,

@@ -3,9 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 export interface Bootstrap {
   appVersion: string
   coreVersion: string
-  appId: string
-  appIdConfigured: boolean
   authenticated: boolean
+  activeAccountId: string | null
   downloadConcurrency: number
   downloadRateLimitKib: number
   closeToTray: boolean
@@ -13,10 +12,6 @@ export interface Bootstrap {
 
 export function appBootstrap(): Promise<Bootstrap> {
   return invoke<Bootstrap>('app_bootstrap')
-}
-
-export function saveAppId(appId: string): Promise<Bootstrap> {
-  return invoke<Bootstrap>('save_app_id', { appId })
 }
 
 export function saveDownloadSettings(

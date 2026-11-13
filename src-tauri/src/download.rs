@@ -70,6 +70,8 @@ pub struct DownloadLimits {
 struct DownloadLimitsInner {
     state: std::sync::RwLock<LimitsState>,
     changed: Notify,
+    active: Mutex<usize>,
+    next_slot: AsyncMutex<tokio::time::Instant>,
 }
 
 #[derive(Clone, Copy)]
@@ -87,6 +89,8 @@ impl DownloadLimits {
                     rate_limit_bps: u64::from(rate_limit_kib) * 1024,
                 }),
                 changed: Notify::new(),
+                active: Mutex::new(0),
+                next_slot: AsyncMutex::new(tokio::time::Instant::now()),
             }),
         }
     }
@@ -122,7 +126,6 @@ impl DownloadLimits {
 }
 
 struct SlotGate {
-    active: Mutex<usize>,
     limits: DownloadLimits,
 }
 
@@ -132,10 +135,7 @@ struct SlotGuard {
 
 impl SlotGate {
     fn new(limits: DownloadLimits) -> Arc<Self> {
-        Arc::new(Self {
-            active: Mutex::new(0),
-            limits,
-        })
+        Arc::new(Self { limits })
     }
 
     fn wake_one(&self) {
@@ -147,6 +147,8 @@ impl SlotGate {
             let notified = self.limits.inner.changed.notified();
             {
                 let mut active = self
+                    .limits
+                    .inner
                     .active
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner());
@@ -164,6 +166,8 @@ impl Drop for SlotGuard {
     fn drop(&mut self) {
         let mut active = self
             .gate
+            .limits
+            .inner
             .active
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
@@ -175,16 +179,12 @@ impl Drop for SlotGuard {
 }
 
 struct RateGate {
-    next_slot: AsyncMutex<tokio::time::Instant>,
     limits: DownloadLimits,
 }
 
 impl RateGate {
     fn new(limits: DownloadLimits) -> Self {
-        Self {
-            next_slot: AsyncMutex::new(tokio::time::Instant::now()),
-            limits,
-        }
+        Self { limits }
     }
 
     /// 预留全局限速时间片；0 表示不限速。
@@ -194,7 +194,7 @@ impl RateGate {
             return;
         }
         let delay = {
-            let mut next_slot = self.next_slot.lock().await;
+            let mut next_slot = self.limits.inner.next_slot.lock().await;
             let now = tokio::time::Instant::now();
             let start = (*next_slot).max(now);
             *next_slot = start + Duration::from_secs_f64(bytes as f64 / rate as f64);
@@ -521,11 +521,11 @@ struct TaskFile {
     tasks: Vec<TaskRecord>,
 }
 
-fn restore_task(record: TaskRecord) -> Option<Arc<DownloadTask>> {
+fn restore_task(record: TaskRecord, scope: Option<&str>) -> Option<Arc<DownloadTask>> {
     if !valid_file_id(&record.file_id) {
         return None;
     }
-    let (destination_name, temp_dir, temp_path) = task_layout(&record.destination).ok()?;
+    let (destination_name, temp_dir, temp_path) = task_layout(&record.destination, scope).ok()?;
     let status = match record.status {
         DownloadStatus::Queued | DownloadStatus::Downloading => DownloadStatus::Queued,
         DownloadStatus::Paused => DownloadStatus::Paused,
@@ -663,7 +663,7 @@ impl DownloadManager {
             if tasks.contains_key(&record.id) {
                 continue;
             }
-            let Some(task) = restore_task(record) else {
+            let Some(task) = restore_task(record, auth.task_scope()) else {
                 continue;
             };
             let conflicts = !task.status().is_terminal()
@@ -695,7 +695,7 @@ impl DownloadManager {
         file_id: &str,
         destination: &str,
     ) -> Result<DownloadTaskView, CoreError> {
-        let task = validate_inputs(file_id, destination)?;
+        let task = validate_inputs(file_id, destination, self.inner.auth.task_scope())?;
         {
             let mut tasks = self.inner.tasks.write().await;
             let conflict = tasks.values().any(|existing| {
@@ -733,7 +733,7 @@ impl DownloadManager {
         let mut prepared = Vec::with_capacity(items.len());
         for item in items {
             let relative_path = item.relative_path.clone();
-            match prepare_batch_item(&root, item).await {
+            match prepare_batch_item(&root, item, self.inner.auth.task_scope()).await {
                 Ok(task) => prepared.push((relative_path, Ok(task))),
                 Err(error) => prepared.push((relative_path, Err(error))),
             }
@@ -887,7 +887,10 @@ fn valid_file_id(file_id: &str) -> bool {
     !file_id.is_empty() && file_id.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn task_layout(destination: &str) -> Result<(String, PathBuf, PathBuf), CoreError> {
+fn task_layout(
+    destination: &str,
+    scope: Option<&str>,
+) -> Result<(String, PathBuf, PathBuf), CoreError> {
     let destination_path = Path::new(destination);
     let Some(file_name) = destination_path.file_name().and_then(|name| name.to_str()) else {
         return Err(CoreError::SAVE_PATH_INVALID);
@@ -903,16 +906,23 @@ fn task_layout(destination: &str) -> Result<(String, PathBuf, PathBuf), CoreErro
     let parent = destination_path
         .parent()
         .ok_or(CoreError::SAVE_PATH_INVALID)?;
-    let temp_dir = parent.join(TEMP_DIR_NAME);
+    let mut temp_dir = parent.join(TEMP_DIR_NAME);
+    if let Some(scope) = scope {
+        temp_dir.push(scope);
+    }
     let temp_path = temp_dir.join(format!("{file_name}{PART_SUFFIX}"));
     Ok((file_name.to_owned(), temp_dir, temp_path))
 }
 
-fn validate_inputs(file_id: &str, destination: &str) -> Result<Arc<DownloadTask>, CoreError> {
+fn validate_inputs(
+    file_id: &str,
+    destination: &str,
+    scope: Option<&str>,
+) -> Result<Arc<DownloadTask>, CoreError> {
     if !valid_file_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
-    let (file_name, temp_dir, temp_path) = task_layout(destination)?;
+    let (file_name, temp_dir, temp_path) = task_layout(destination, scope)?;
     Ok(Arc::new(DownloadTask::queued(
         file_id.to_owned(),
         destination.to_owned(),
@@ -991,6 +1001,7 @@ async fn ensure_parent_chain(root: &Path, names: &[&str]) -> Result<(), CoreErro
 async fn prepare_batch_item(
     root: &Path,
     item: BatchDownloadItem,
+    scope: Option<&str>,
 ) -> Result<Arc<DownloadTask>, CoreError> {
     let names = relative_components(&item.relative_path)?;
     ensure_parent_chain(root, &names).await?;
@@ -1002,7 +1013,7 @@ async fn prepare_batch_item(
         .to_str()
         .ok_or(CoreError::SAVE_PATH_INVALID)?
         .to_owned();
-    validate_inputs(&item.file_id, &destination)
+    validate_inputs(&item.file_id, &destination, scope)
 }
 
 async fn run_download_job(inner: Arc<ManagerInner>, task: Arc<DownloadTask>) {
@@ -1367,7 +1378,12 @@ mod tests {
     use super::*;
 
     fn sample_task() -> Arc<DownloadTask> {
-        validate_inputs("12345678901234567890", "/tmp/115-free-next-test/记录.txt").unwrap()
+        validate_inputs(
+            "12345678901234567890",
+            "/tmp/115-free-next-test/记录.txt",
+            None,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -1382,27 +1398,27 @@ mod tests {
     #[test]
     fn rejects_invalid_inputs() {
         assert_eq!(
-            validate_inputs("12a45", "/tmp/x/file.bin").unwrap_err(),
+            validate_inputs("12a45", "/tmp/x/file.bin", None).unwrap_err(),
             CoreError::INVALID_QUERY
         );
         assert_eq!(
-            validate_inputs("", "/tmp/x/file.bin").unwrap_err(),
+            validate_inputs("", "/tmp/x/file.bin", None).unwrap_err(),
             CoreError::INVALID_QUERY
         );
         assert_eq!(
-            validate_inputs("1", "relative/file.bin").unwrap_err(),
+            validate_inputs("1", "relative/file.bin", None).unwrap_err(),
             CoreError::SAVE_PATH_INVALID
         );
         assert_eq!(
-            validate_inputs("1", "/tmp/x/").unwrap_err(),
+            validate_inputs("1", "/tmp/x/", None).unwrap_err(),
             CoreError::SAVE_PATH_INVALID
         );
         assert_eq!(
-            validate_inputs("1", "/").unwrap_err(),
+            validate_inputs("1", "/", None).unwrap_err(),
             CoreError::SAVE_PATH_INVALID
         );
         assert_eq!(
-            validate_inputs("1", "/tmp/x/fallback.part").unwrap_err(),
+            validate_inputs("1", "/tmp/x/fallback.part", None).unwrap_err(),
             CoreError::SAVE_PATH_INVALID
         );
     }
@@ -1481,7 +1497,7 @@ mod tests {
 
     fn sample_manager(data_directory: PathBuf) -> DownloadManager {
         let http = HttpClient::new().unwrap();
-        let auth = Arc::new(AuthManager::new(http.clone(), "123456".to_owned()));
+        let auth = Arc::new(AuthManager::new_test(http.clone(), "123456".to_owned()));
         DownloadManager::new(
             auth,
             http,
@@ -1559,14 +1575,16 @@ mod tests {
 
     #[test]
     fn restores_non_terminal_tasks_as_queued_and_paused() {
-        let queued = restore_task(sample_record("queued", DownloadStatus::Downloading)).unwrap();
+        let queued =
+            restore_task(sample_record("queued", DownloadStatus::Downloading), None).unwrap();
         assert_eq!(queued.view().status, DownloadStatus::Queued);
 
-        let paused = restore_task(sample_record("paused", DownloadStatus::Paused)).unwrap();
+        let paused = restore_task(sample_record("paused", DownloadStatus::Paused), None).unwrap();
         assert_eq!(paused.view().status, DownloadStatus::Paused);
         assert_eq!(paused.control(), TaskControl::Pause);
 
-        let completed = restore_task(sample_record("done", DownloadStatus::Completed)).unwrap();
+        let completed =
+            restore_task(sample_record("done", DownloadStatus::Completed), None).unwrap();
         assert_eq!(completed.view().status, DownloadStatus::Completed);
         assert_eq!(completed.view().bytes_done, 10);
     }
@@ -1583,7 +1601,7 @@ mod tests {
             destination: destination.to_str().unwrap().to_owned(),
             ..sample_record("partial", DownloadStatus::Downloading)
         };
-        let task = restore_task(record).unwrap();
+        let task = restore_task(record, None).unwrap();
         let view = task.view();
         assert_eq!(view.status, DownloadStatus::Queued);
         assert_eq!(view.bytes_done, 7);
@@ -1615,7 +1633,8 @@ mod tests {
     #[tokio::test]
     async fn rehashes_existing_part_before_resuming() {
         let directory = temporary_directory();
-        let task = validate_inputs("1", directory.join("file.bin").to_str().unwrap()).unwrap();
+        let task =
+            validate_inputs("1", directory.join("file.bin").to_str().unwrap(), None).unwrap();
         fs::create_dir_all(&task.temp_dir).await.unwrap();
         fs::write(&task.temp_path, b"partial-data").await.unwrap();
 
@@ -1639,7 +1658,7 @@ mod tests {
     async fn rejects_duplicate_active_destination() {
         let directory = temporary_directory();
         let manager = sample_manager(directory.clone());
-        let existing = validate_inputs("1", "/tmp/115-free-next-test/same.bin").unwrap();
+        let existing = validate_inputs("1", "/tmp/115-free-next-test/same.bin", None).unwrap();
         manager
             .inner
             .tasks
@@ -1681,7 +1700,7 @@ mod tests {
     async fn persists_terminal_state_for_next_start() {
         let directory = temporary_directory();
         let manager = sample_manager(directory.clone());
-        let task = validate_inputs("1", "/tmp/115-free-next-test/persisted.bin").unwrap();
+        let task = validate_inputs("1", "/tmp/115-free-next-test/persisted.bin", None).unwrap();
         task.with_state(|state| {
             state.status = DownloadStatus::Completed;
             state.bytes_done = 100;
@@ -1707,7 +1726,8 @@ mod tests {
     async fn restores_partial_progress_after_restart() {
         let directory = temporary_directory();
         let manager = sample_manager(directory.clone());
-        let task = validate_inputs("1", directory.join("file.bin").to_str().unwrap()).unwrap();
+        let task =
+            validate_inputs("1", directory.join("file.bin").to_str().unwrap(), None).unwrap();
         fs::create_dir_all(&task.temp_dir).await.unwrap();
         fs::write(&task.temp_path, b"partial").await.unwrap();
         task.set_bytes(7);
@@ -1826,6 +1846,7 @@ mod tests {
                 file_id: "123".to_owned(),
                 relative_path: "link/file.txt".to_owned(),
             },
+            None,
         )
         .await
         .unwrap_err();
@@ -1870,5 +1891,54 @@ mod tests {
         limits.update(5, 128);
         assert_eq!(limits.concurrency(), 5);
         assert_eq!(limits.rate_limit_bps(), 128 * 1024);
+    }
+    #[test]
+    fn account_partial_files_cannot_be_reused_by_another_account() {
+        let directory = temporary_directory();
+        let destination = directory.join("same.bin").to_str().unwrap().to_owned();
+        let first = validate_inputs("1", &destination, Some("first")).unwrap();
+        let second = validate_inputs("1", &destination, Some("second")).unwrap();
+        let legacy = validate_inputs("1", &destination, None).unwrap();
+        assert_ne!(first.temp_path, second.temp_path);
+        assert_ne!(first.temp_path, legacy.temp_path);
+        std::fs::create_dir_all(&first.temp_dir).unwrap();
+        std::fs::write(&first.temp_path, b"first-account-partial").unwrap();
+        let record = TaskRecord {
+            destination,
+            bytes_done: 0,
+            ..sample_record("second", DownloadStatus::Paused)
+        };
+        let restored = restore_task(record, Some("second")).unwrap();
+        assert_eq!(restored.view().bytes_done, 0);
+        assert_eq!(
+            std::fs::read(&first.temp_path).unwrap(),
+            b"first-account-partial"
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn different_account_gates_share_global_concurrency_and_rate_budget() {
+        let limits = DownloadLimits::new(1, 128);
+        let first = SlotGate::new(limits.clone());
+        let second = SlotGate::new(limits.clone());
+        let slot = first.acquire().await;
+        assert!(
+            timeout(Duration::from_millis(20), second.acquire())
+                .await
+                .is_err()
+        );
+        drop(slot);
+        let _second_slot = timeout(Duration::from_secs(1), second.acquire())
+            .await
+            .unwrap();
+        let first_rate = RateGate::new(limits.clone());
+        let second_rate = RateGate::new(limits);
+        first_rate.wait(128 * 1024).await;
+        assert!(
+            timeout(Duration::from_millis(20), second_rate.wait(1))
+                .await
+                .is_err()
+        );
     }
 }

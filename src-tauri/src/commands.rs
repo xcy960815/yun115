@@ -1,14 +1,15 @@
+use crate::account_transfers::AccountTransfers;
 use crate::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
     AddOfflineTorrentLocalRequest, AddOfflineUrlsRequest, AddOfflineUrlsResult, AppCore,
     BatchDownloadItem, BatchDownloadOutcome, BatchMutationResult, CloudPage,
     ConfirmOfflineTorrentLocalRequest, CoreError, CreatedFolder, DeleteOfflineTaskRequest,
-    DownloadManager, DownloadSpeedInfo, DownloadTaskView, ExpandLocalPathsResult, FileDetail,
-    FilesQuery, FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag,
-    OfflineListQuery, OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest,
-    PreviewOfflineTorrentLocalRequest, PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery,
-    RestoreAllRecycleResult, SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome,
-    UploadItem, UploadManager, UploadTaskView, UserInfo, expand_local_paths,
+    DownloadSpeedInfo, DownloadTaskView, ExpandLocalPathsResult, FileDetail, FilesQuery,
+    FolderDownloadPlan, LoginChallenge, LoginStatus, OfflineClearFlag, OfflineListQuery,
+    OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
+    PreviewOfflineTorrentLocalResult, RecyclePage, RecycleQuery, RestoreAllRecycleResult,
+    SearchQuery, TorrentPreview, UpdatedFile, UploadEnqueueOutcome, UploadItem, UploadTaskView,
+    UserInfo, expand_local_paths,
 };
 use serde::Serialize;
 use tauri::State;
@@ -18,9 +19,8 @@ use tauri::State;
 pub struct Bootstrap {
     app_version: &'static str,
     core_version: &'static str,
-    app_id: String,
-    app_id_configured: bool,
     authenticated: bool,
+    active_account_id: Option<String>,
     download_concurrency: u8,
     download_rate_limit_kib: u32,
     close_to_tray: bool,
@@ -31,9 +31,8 @@ impl Bootstrap {
         Self {
             app_version: env!("CARGO_PKG_VERSION"),
             core_version: crate::VERSION,
-            app_id: snapshot.app_id,
-            app_id_configured: snapshot.app_id_configured,
             authenticated: snapshot.authenticated,
+            active_account_id: snapshot.active_account_id,
             download_concurrency: snapshot.download_concurrency,
             download_rate_limit_kib: snapshot.download_rate_limit_kib,
             close_to_tray: snapshot.close_to_tray,
@@ -59,11 +58,6 @@ impl From<CoreError> for CommandError {
 #[tauri::command]
 pub fn app_bootstrap(core: State<'_, AppCore>) -> Result<Bootstrap, CommandError> {
     Ok(Bootstrap::from_snapshot(core.snapshot()?))
-}
-
-#[tauri::command]
-pub fn save_app_id(core: State<'_, AppCore>, app_id: String) -> Result<Bootstrap, CommandError> {
-    Ok(Bootstrap::from_snapshot(core.save_app_id(&app_id)?))
 }
 
 #[tauri::command]
@@ -98,8 +92,52 @@ pub fn cancel_login(core: State<'_, AppCore>, login_id: u64) {
 }
 
 #[tauri::command]
-pub fn logout(core: State<'_, AppCore>) -> Result<Bootstrap, CommandError> {
-    Ok(Bootstrap::from_snapshot(core.logout()?))
+pub async fn logout(
+    core: State<'_, AppCore>,
+    transfers: State<'_, AccountTransfers>,
+) -> Result<Bootstrap, CommandError> {
+    let managers = match transfers.current() {
+        Ok(managers) => Some(managers),
+        Err(error) if error == CoreError::AUTH_REQUIRED => None,
+        Err(error) => return Err(error.into()),
+    };
+    let snapshot = core.logout().await?;
+    if let Some(managers) = managers {
+        for task in managers.downloads.snapshot().await {
+            if matches!(
+                task.status,
+                crate::DownloadStatus::Queued | crate::DownloadStatus::Downloading
+            ) {
+                managers.downloads.pause(&task.id).await?;
+            }
+        }
+        for task in managers.uploads.snapshot().await {
+            if matches!(
+                task.status,
+                crate::UploadStatus::Queued
+                    | crate::UploadStatus::Hashing
+                    | crate::UploadStatus::Uploading
+            ) {
+                managers.uploads.pause(&task.id).await?;
+            }
+        }
+    }
+    Ok(Bootstrap::from_snapshot(snapshot))
+}
+
+#[tauri::command]
+pub fn saved_accounts(core: State<'_, AppCore>) -> Result<Vec<crate::AccountView>, CommandError> {
+    Ok(core.accounts()?)
+}
+
+#[tauri::command]
+pub async fn switch_account(
+    core: State<'_, AppCore>,
+    account_id: String,
+) -> Result<Bootstrap, CommandError> {
+    Ok(Bootstrap::from_snapshot(
+        core.switch_account(&account_id).await?,
+    ))
 }
 
 #[tauri::command]
@@ -144,59 +182,76 @@ pub async fn plan_folder_download(
 
 #[tauri::command]
 pub async fn download_file(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     file_id: String,
     destination: String,
 ) -> Result<DownloadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
     Ok(manager.enqueue(&file_id, &destination).await?)
 }
 
 #[tauri::command]
 pub async fn download_batch(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     destination_directory: String,
     items: Vec<BatchDownloadItem>,
 ) -> Result<Vec<BatchDownloadOutcome>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
     Ok(manager.enqueue_batch(&destination_directory, items).await?)
 }
 
 #[tauri::command]
 pub async fn download_pause(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     task_id: String,
 ) -> Result<DownloadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
     Ok(manager.pause(&task_id).await?)
 }
 
 #[tauri::command]
 pub async fn download_resume(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     task_id: String,
 ) -> Result<DownloadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
     Ok(manager.resume(&task_id).await?)
 }
 
 #[tauri::command]
 pub async fn download_cancel(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     task_id: String,
 ) -> Result<DownloadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
     Ok(manager.cancel(&task_id).await?)
 }
 
 #[tauri::command]
 pub async fn download_retry(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     task_id: String,
 ) -> Result<DownloadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
     Ok(manager.retry(&task_id).await?)
 }
 
 #[tauri::command]
 pub async fn download_snapshot(
-    manager: State<'_, DownloadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
 ) -> Result<Vec<DownloadTaskView>, CommandError> {
-    Ok(manager.snapshot().await)
+    match transfers.current_for(&account_id) {
+        Ok(manager) => Ok(manager.downloads.snapshot().await),
+        Err(error) if error == CoreError::AUTH_REQUIRED => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[tauri::command]
@@ -300,20 +355,22 @@ pub async fn user_info(core: State<'_, AppCore>) -> Result<UserInfo, CommandErro
 #[tauri::command]
 pub async fn video_open(
     core: State<'_, AppCore>,
+    account_id: String,
     request: crate::video_proxy::VideoOpenRequest,
 ) -> Result<crate::video_proxy::VideoOpenResult, CommandError> {
-    Ok(core.video_open(&request).await?)
+    Ok(core.video_open(&account_id, &request).await?)
 }
 
 #[tauri::command]
 pub async fn video_save_progress(
     core: State<'_, AppCore>,
+    account_id: String,
     file_id: String,
     position_seconds: u64,
     watch_end: bool,
 ) -> Result<(), CommandError> {
     Ok(core
-        .video_save_progress(&file_id, position_seconds, watch_end)
+        .video_save_progress(&account_id, &file_id, position_seconds, watch_end)
         .await?)
 }
 
@@ -427,35 +484,67 @@ pub fn upload_expand_paths(paths: Vec<String>) -> Result<ExpandLocalPathsResult,
 #[tauri::command]
 pub async fn upload_enqueue(
     core: State<'_, AppCore>,
-    manager: State<'_, UploadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     target_folder_id: String,
     items: Vec<UploadItem>,
 ) -> Result<Vec<UploadEnqueueOutcome>, CommandError> {
-    let access_token = core.upload_access_token().await?;
-    Ok(manager
+    let managers = transfers.current_for(&account_id)?;
+    let access_token = managers.auth.access_token().await?;
+    Ok(managers
+        .uploads
         .enqueue_paths(&core.http_client(), &access_token, &target_folder_id, items)
         .await?)
 }
 
 #[tauri::command]
 pub async fn upload_snapshot(
-    manager: State<'_, UploadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
 ) -> Result<Vec<UploadTaskView>, CommandError> {
-    Ok(manager.snapshot().await)
+    match transfers.current_for(&account_id) {
+        Ok(manager) => Ok(manager.uploads.snapshot().await),
+        Err(error) if error == CoreError::AUTH_REQUIRED => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[tauri::command]
+pub async fn upload_pause(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+    task_id: String,
+) -> Result<UploadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
+    Ok(manager.pause(&task_id).await?)
+}
+
+#[tauri::command]
+pub async fn upload_resume(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+    task_id: String,
+) -> Result<UploadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
+    Ok(manager.resume(&task_id).await?)
 }
 
 #[tauri::command]
 pub async fn upload_cancel(
-    manager: State<'_, UploadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     task_id: String,
 ) -> Result<UploadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
     Ok(manager.cancel(&task_id).await?)
 }
 
 #[tauri::command]
 pub async fn upload_retry(
-    manager: State<'_, UploadManager>,
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
     task_id: String,
 ) -> Result<UploadTaskView, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
     Ok(manager.retry(&task_id).await?)
 }

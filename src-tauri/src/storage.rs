@@ -9,9 +9,8 @@ use crate::error::CoreError;
 const SETTINGS_VERSION: u32 = 1;
 const SETTINGS_FILE: &str = "settings.json";
 const SETTINGS_TEMP_FILE: &str = ".settings.json.tmp";
-/// 临时默认开放平台 app_id（借用 115-Desktop 公开 client_id，仅供本机真机验证）。
-/// 待用户自己的开放平台 app_id 下来后应改回空字符串，并由设置页配置。
-pub const DEFAULT_OPEN_API_APP_ID: &str = "100195471";
+/// 用户于 2026-11-13 明确指定的固定开放平台 app_id，不接受本机配置覆盖。
+pub const OPEN_API_APP_ID: &str = "100195471";
 pub const DEFAULT_DOWNLOAD_CONCURRENCY: u8 = 3;
 pub const MIN_DOWNLOAD_CONCURRENCY: u8 = 1;
 pub const MAX_DOWNLOAD_CONCURRENCY: u8 = 5;
@@ -26,11 +25,17 @@ fn default_close_to_tray() -> bool {
     true
 }
 
+fn fixed_app_id() -> String {
+    OPEN_API_APP_ID.to_owned()
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub version: u32,
-    pub app_id: String,
+    // 仅保留旧配置文件的序列化兼容；读取时忽略旧值，认证直接使用程序常量。
+    #[serde(skip_deserializing, default = "fixed_app_id")]
+    app_id: String,
     #[serde(default = "default_download_concurrency")]
     pub download_concurrency: u8,
     /// 0 表示不限速；其余为 KiB/s。
@@ -45,8 +50,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: SETTINGS_VERSION,
-            // 临时默认：见 DEFAULT_OPEN_API_APP_ID 注释；用户自有 app_id 到位后改回 String::new()
-            app_id: DEFAULT_OPEN_API_APP_ID.to_owned(),
+            app_id: fixed_app_id(),
             download_concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
             download_rate_limit_kib: 0,
             close_to_tray: true,
@@ -91,9 +95,6 @@ impl SettingsStore {
         if settings.version != SETTINGS_VERSION {
             return Err(CoreError::STORAGE);
         }
-        if !settings.app_id.is_empty() && normalize_app_id(&settings.app_id)? != settings.app_id {
-            return Err(CoreError::STORAGE);
-        }
         if validate_download_limits(
             settings.download_concurrency,
             settings.download_rate_limit_kib,
@@ -106,10 +107,9 @@ impl SettingsStore {
     }
 
     pub fn save(&self, settings: &Settings) -> Result<(), CoreError> {
-        if settings.version != SETTINGS_VERSION {
+        if settings.version != SETTINGS_VERSION || settings.app_id != OPEN_API_APP_ID {
             return Err(CoreError::STORAGE);
         }
-        normalize_app_id(&settings.app_id)?;
         validate_download_limits(
             settings.download_concurrency,
             settings.download_rate_limit_kib,
@@ -179,19 +179,6 @@ pub(crate) fn write_json_atomic<T: Serialize>(
     result
 }
 
-pub fn normalize_app_id(value: &str) -> Result<String, CoreError> {
-    let normalized = value.trim();
-    if normalized.is_empty()
-        || normalized.len() > 128
-        || normalized
-            .chars()
-            .any(|character| character.is_control() || character.is_whitespace())
-    {
-        return Err(CoreError::INVALID_APP_ID);
-    }
-    Ok(normalized.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -210,7 +197,7 @@ mod tests {
         let store = SettingsStore::new(directory.clone());
         let settings = store.load().unwrap();
         assert_eq!(settings, Settings::default());
-        assert_eq!(settings.app_id, DEFAULT_OPEN_API_APP_ID);
+        assert_eq!(settings.app_id, OPEN_API_APP_ID);
         let _ = fs::remove_dir_all(directory);
     }
 
@@ -220,7 +207,7 @@ mod tests {
         let store = SettingsStore::new(directory.clone());
         let settings = Settings {
             version: SETTINGS_VERSION,
-            app_id: "123456".to_owned(),
+            app_id: fixed_app_id(),
             download_concurrency: 4,
             download_rate_limit_kib: 512,
             close_to_tray: true,
@@ -244,11 +231,40 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_app_id() {
-        assert_eq!(normalize_app_id("  "), Err(CoreError::INVALID_APP_ID));
-        assert_eq!(normalize_app_id("123 456"), Err(CoreError::INVALID_APP_ID));
-        assert_eq!(normalize_app_id("123\n456"), Err(CoreError::INVALID_APP_ID));
-        assert_eq!(normalize_app_id(" 123456 ").unwrap(), "123456");
+    fn legacy_settings_cannot_override_app_id_and_keep_local_preferences() {
+        let directory = temporary_directory();
+        fs::create_dir_all(&directory).unwrap();
+        let store = SettingsStore::new(directory.clone());
+        for legacy_id in [
+            serde_json::json!("123456"),
+            serde_json::json!(""),
+            serde_json::Value::Null,
+        ] {
+            let raw = serde_json::to_vec(&serde_json::json!({
+                "version": 1, "appId": legacy_id, "downloadConcurrency": 4,
+                "downloadRateLimitKib": 512, "closeToTray": false
+            }))
+            .unwrap();
+            fs::write(directory.join(SETTINGS_FILE), &raw).unwrap();
+            let settings = store.load().unwrap();
+            assert_eq!(settings.app_id, OPEN_API_APP_ID);
+            assert_eq!(settings.download_concurrency, 4);
+            assert_eq!(settings.download_rate_limit_kib, 512);
+            assert!(!settings.close_to_tray);
+            assert_eq!(fs::read(directory.join(SETTINGS_FILE)).unwrap(), raw);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rejects_saving_a_different_application_identity() {
+        let directory = temporary_directory();
+        let store = SettingsStore::new(directory);
+        let settings = Settings {
+            app_id: "123456".into(),
+            ..Settings::default()
+        };
+        assert_eq!(store.save(&settings), Err(CoreError::STORAGE));
     }
 
     #[test]
@@ -288,7 +304,7 @@ mod tests {
         let store = SettingsStore::new(directory.clone());
         let settings = Settings {
             version: SETTINGS_VERSION,
-            app_id: "123456".to_owned(),
+            app_id: fixed_app_id(),
             download_concurrency: 3,
             download_rate_limit_kib: 0,
             close_to_tray: false,

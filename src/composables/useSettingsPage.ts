@@ -8,21 +8,19 @@ import { useUpdaterCheck } from './useUpdaterCheck'
 import { formatBytes } from '../utils/format'
 
 export function useSettingsPage() {
-  type SettingsTab = 'account' | 'transfer' | 'app'
+  type SettingsTab = 'account' | 'transfer'
 
   const {
     bootstrap,
-    appIdInput,
-    editingAppId,
-    savingAppId,
-    settingsError,
-    configured,
+    savedAccounts,
+    accountsLoading,
+    accountsError,
+    switchingAccountId,
+    loadSavedAccounts,
+    switchSavedAccount,
     authenticated,
     liveAccessError,
-    handleAuthError,
-    beginAppIdEdit,
-    cancelAppIdEdit,
-    saveAppIdHandler
+    handleAuthError
   } = useSession()
   const router = useRouter()
 
@@ -36,17 +34,14 @@ export function useSettingsPage() {
     saveDownloadSettingsFlow
   } = useDownloads()
 
-  const activeTab = ref<SettingsTab>(!configured.value || editingAppId.value ? 'app' : 'account')
+  const activeTab = ref<SettingsTab>('account')
   const { settingsSearchQuery, clearSettingsSearch } = useSettingsSearch()
   const searching = computed(() => settingsSearchQuery.value.trim().length > 0)
   const tabTitle = computed(() => {
     if (searching.value) return '搜索结果'
     if (activeTab.value === 'transfer') return '传输设置'
-    if (activeTab.value === 'app') return '开放平台'
     return '账号'
   })
-
-  const showAppIdForm = computed(() => !configured.value || editingAppId.value)
 
   const userInfo = ref<UserInfo | null>(null)
   const userInfoLoading = ref(false)
@@ -82,8 +77,7 @@ export function useSettingsPage() {
 
   const categoryLabels: Record<SettingsTab, string> = {
     account: '账号',
-    transfer: '传输设置',
-    app: '开放平台'
+    transfer: '传输设置'
   }
 
   const accountStatusEntry = computed<SettingsSearchEntry | null>(() => {
@@ -185,7 +179,17 @@ export function useSettingsPage() {
   const accountSearchEntries = computed<SettingsSearchEntry[]>(() => {
     const status = accountStatusEntry.value
     const base = status ? [status, ...userSearchEntries.value] : [...userSearchEntries.value]
-    return [...base, updateSearchEntry]
+    return [
+      ...base,
+      {
+        id: 'saved-accounts',
+        tab: 'account',
+        title: '已保存账号',
+        description: '添加账号、查看登录状态和切换账号。',
+        keywords: ['多账号', '列表', '切换', '添加', '保存', '登录']
+      },
+      updateSearchEntry
+    ]
   })
 
   const transferSearchEntries: SettingsSearchEntry[] = [
@@ -219,43 +223,9 @@ export function useSettingsPage() {
     }
   ]
 
-  const appSearchEntries = computed<SettingsSearchEntry[]>(() => {
-    const appIdEntry: SettingsSearchEntry = {
-      id: 'app-id',
-      tab: 'app',
-      title: 'app_id',
-      description: '仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。',
-      keywords: [
-        'app_id',
-        'appid',
-        '应用ID',
-        '开放平台',
-        '应用',
-        '扫码',
-        '授权',
-        '登录',
-        '更换',
-        '配置'
-      ]
-    }
-    if (showAppIdForm.value) return [appIdEntry]
-    return [
-      appIdEntry,
-      {
-        id: 'app-auth',
-        tab: 'app',
-        title: '扫码授权',
-        description:
-          '授权后的 token 与刷新凭证只保存在 Rust 与系统钥匙串，页面只接收二维码图片和展示字段。',
-        keywords: ['扫码', '授权', '二维码', 'token', '钥匙串', '登录', '开放平台']
-      }
-    ]
-  })
-
   const allSearchEntries = computed<SettingsSearchEntry[]>(() => [
     ...accountSearchEntries.value,
-    ...transferSearchEntries,
-    ...appSearchEntries.value
+    ...transferSearchEntries
   ])
 
   const searchResults = computed<SettingsSearchEntry[]>(() => {
@@ -272,10 +242,14 @@ export function useSettingsPage() {
     clearSettingsSearch()
   }
 
-  onBeforeUnmount(clearSettingsSearch)
+  onBeforeUnmount(() => {
+    userInfoRequest += 1
+    clearSettingsSearch()
+  })
 
   onMounted(() => {
     void loadDownloadSettings()
+    void loadSavedAccounts()
     if (authenticated.value) void loadUserInfo()
   })
 
@@ -288,14 +262,6 @@ export function useSettingsPage() {
       userInfoError.value = null
       userInfoLoading.value = false
     }
-  })
-
-  watch(editingAppId, (value) => {
-    if (value) activeTab.value = 'app'
-  })
-
-  watch(configured, (value) => {
-    if (!value) activeTab.value = 'app'
   })
 
   async function loadUserInfo() {
@@ -313,6 +279,7 @@ export function useSettingsPage() {
       const next = await fetchUserInfo()
       if (request !== userInfoRequest) return
       userInfo.value = next
+      void loadSavedAccounts()
     } catch (error) {
       if (request !== userInfoRequest) return
       const normalized = toDesktopError(error)
@@ -325,16 +292,14 @@ export function useSettingsPage() {
   }
   return {
     openSearchResult,
+    savedAccounts,
+    accountsLoading,
+    accountsError,
+    switchingAccountId,
+    loadSavedAccounts,
+    switchSavedAccount,
     loadUserInfo,
-    bootstrap,
-    appIdInput,
-    savingAppId,
-    settingsError,
-    configured,
     authenticated,
-    beginAppIdEdit,
-    cancelAppIdEdit,
-    saveAppIdHandler,
     downloadConcurrencyInput,
     downloadRateLimitInput,
     closeToTrayInput,
@@ -349,7 +314,6 @@ export function useSettingsPage() {
     activeTab,
     searching,
     tabTitle,
-    showAppIdForm,
     userInfo,
     userInfoLoading,
     userInfoError,

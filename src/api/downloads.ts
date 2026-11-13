@@ -40,42 +40,50 @@ export function pickDownloadDirectory(): Promise<string | null> {
   })
 }
 
-export function startDownload(fileId: string, destination: string): Promise<DownloadTaskView> {
-  return invoke<DownloadTaskView>('download_file', { fileId, destination })
+export function startDownload(
+  fileId: string,
+  destination: string,
+  accountId: string
+): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_file', { fileId, destination, accountId })
 }
 
 export function startBatchDownload(
   destinationDirectory: string,
-  items: BatchDownloadItem[]
+  items: BatchDownloadItem[],
+  accountId: string
 ): Promise<BatchDownloadOutcome[]> {
   return invoke<BatchDownloadOutcome[]>('download_batch', {
     destinationDirectory,
+    accountId,
     items
   })
 }
 
-export function pauseDownload(taskId: string): Promise<DownloadTaskView> {
-  return invoke<DownloadTaskView>('download_pause', { taskId })
+export function pauseDownload(taskId: string, accountId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_pause', { taskId, accountId })
 }
 
-export function resumeDownload(taskId: string): Promise<DownloadTaskView> {
-  return invoke<DownloadTaskView>('download_resume', { taskId })
+export function resumeDownload(taskId: string, accountId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_resume', { taskId, accountId })
 }
 
-export function cancelDownload(taskId: string): Promise<DownloadTaskView> {
-  return invoke<DownloadTaskView>('download_cancel', { taskId })
+export function cancelDownload(taskId: string, accountId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_cancel', { taskId, accountId })
 }
 
-export function retryDownload(taskId: string): Promise<DownloadTaskView> {
-  return invoke<DownloadTaskView>('download_retry', { taskId })
+export function retryDownload(taskId: string, accountId: string): Promise<DownloadTaskView> {
+  return invoke<DownloadTaskView>('download_retry', { taskId, accountId })
 }
 
-export function fetchDownloadSnapshot(): Promise<DownloadTaskView[]> {
-  return invoke<DownloadTaskView[]>('download_snapshot')
+export function fetchDownloadSnapshot(accountId: string): Promise<DownloadTaskView[]> {
+  return invoke<DownloadTaskView[]>('download_snapshot', { accountId })
 }
 
 export function listenDownloadProgress(
-  onEvent: (task: DownloadTaskView) => void
+  onEvent: (task: DownloadTaskView, accountId: string) => void
 ): Promise<UnlistenFn> {
-  return listen<DownloadTaskView>('download:progress', (event) => onEvent(event.payload))
+  return listen<{ accountId: string; task: DownloadTaskView }>('download:progress', (event) =>
+    onEvent(event.payload.task, event.payload.accountId)
+  )
 }

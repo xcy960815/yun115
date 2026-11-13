@@ -1,5 +1,5 @@
 import type { DropdownDividerOption, DropdownOption } from 'naive-ui'
-import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onBeforeUnmount, computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
@@ -60,7 +60,17 @@ type PendingTransfer = {
 
 export function useFilesPage() {
   const route = useRoute()
-  const { authenticated, liveAccessError, handleAuthError } = useSession()
+  const { authenticated, currentAccountId, liveAccessError, handleAuthError } = useSession()
+  const pageAccountId = currentAccountId.value
+  let disposed = false
+  function accountIsCurrent() {
+    return (
+      !disposed && !!pageAccountId && pageAccountId === currentAccountId.value && !liveAccessError()
+    )
+  }
+  onBeforeUnmount(() => {
+    disposed = true
+  })
   const { downloadStartError, savingPath, mergeDownloadView } = useDownloads()
   const { uploadStartError, mergeUploadView } = useUploads()
   const { askConfirm } = useConfirm()
@@ -254,7 +264,7 @@ export function useFilesPage() {
     const failures: BatchFailure[] = []
     for (const outcome of outcomes) {
       if (outcome.task) {
-        mergeDownloadView(outcome.task)
+        mergeDownloadView(outcome.task, pageAccountId)
         added += 1
       }
       if (outcome.error) {
@@ -268,6 +278,7 @@ export function useFilesPage() {
   }
 
   async function startBatchDownloadFlow() {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (batchRunning.value || planningFolderId.value || downloadableSelected.value.length === 0) {
       return
     }
@@ -277,13 +288,14 @@ export function useFilesPage() {
     batchNotice.value = null
     try {
       const directory = await pickDownloadDirectory()
-      if (!directory) return
+      if (!directory || !accountIsCurrent()) return
       const outcomes = await startBatchDownload(
         directory,
         filesToDownload.map((file) => ({
           fileId: file.id,
           relativePath: file.name
-        }))
+        })),
+        pageAccountId
       )
       const result = applyBatchOutcomes(outcomes)
       batchNotice.value = {
@@ -303,6 +315,7 @@ export function useFilesPage() {
   }
 
   async function startFolderDownloadFlow(folder: CloudFile) {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (!folder.isDirectory || planningFolderId.value || batchRunning.value) return
     planningFolderId.value = folder.id
     batchError.value = null
@@ -319,13 +332,14 @@ export function useFilesPage() {
         return
       }
       const directory = await pickDownloadDirectory()
-      if (!directory) return
+      if (!directory || !accountIsCurrent()) return
       const outcomes = await startBatchDownload(
         directory,
         plan.files.map((file) => ({
           fileId: file.fileId,
           relativePath: file.relativePath
-        }))
+        })),
+        pageAccountId
       )
       const result = applyBatchOutcomes(outcomes)
       batchNotice.value = {
@@ -344,21 +358,23 @@ export function useFilesPage() {
   }
 
   async function startDownloadFlow(file: CloudFile) {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (savingPath.value) return
     savingPath.value = true
     downloadStartError.value = null
     try {
       const destination = await pickSaveDestination(file.name)
-      if (!destination) return
-      mergeDownloadView(await startDownload(file.id, destination))
+      if (!destination || !accountIsCurrent()) return
+      mergeDownloadView(await startDownload(file.id, destination, pageAccountId), pageAccountId)
     } catch (error) {
-      downloadStartError.value = toDesktopError(error)
+      if (accountIsCurrent()) downloadStartError.value = toDesktopError(error)
     } finally {
-      savingPath.value = false
+      if (accountIsCurrent()) savingPath.value = false
     }
   }
 
   async function loadFiles(nextOffset: number) {
+    if (!pageAccountId || !accountIsCurrent()) return
     const gate = liveAccessError()
     if (gate) {
       filesError.value = gate
@@ -563,6 +579,7 @@ export function useFilesPage() {
   }
 
   async function submitNewFolder() {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (writing.value) return
     const name = newFolderName.value.trim()
     if (!name) {
@@ -586,6 +603,7 @@ export function useFilesPage() {
   }
 
   async function submitRename() {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (!selected.value || writing.value) return
     const name = renameDraft.value.trim()
     if (!name || name === selected.value.name) return
@@ -611,6 +629,7 @@ export function useFilesPage() {
   }
 
   async function toggleStarFlow() {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (!selected.value || writing.value) return
     writing.value = true
     writeError.value = null
@@ -647,6 +666,7 @@ export function useFilesPage() {
   }
 
   async function commitTransferHere() {
+    if (!pageAccountId || !accountIsCurrent()) return
     const pending = pendingTransfer.value
     if (!pending || writing.value) return
     writing.value = true
@@ -704,6 +724,7 @@ export function useFilesPage() {
   }
 
   async function enqueueLocalPaths(paths: string[]) {
+    if (!pageAccountId || !accountIsCurrent()) return
     if (paths.length === 0) return
     const gate = liveAccessError()
     if (gate) {
@@ -733,19 +754,21 @@ export function useFilesPage() {
         }
         return
       }
+      if (!pageAccountId || !accountIsCurrent()) return
       const outcomes = await enqueueUploads(
         folderId.value,
         expanded.files.map((file) => ({
           localPath: file.path,
           relativeDir: file.relativeDir,
           relativePath: file.relativePath
-        }))
+        })),
+        pageAccountId
       )
       let added = 0
       const failures: BatchFailure[] = []
       for (const outcome of outcomes) {
         if (outcome.task) {
-          mergeUploadView(outcome.task)
+          mergeUploadView(outcome.task, pageAccountId)
           added += 1
         } else {
           const name = outcome.path.split(/[/\\]/).pop() || outcome.path
@@ -784,7 +807,7 @@ export function useFilesPage() {
       }
     } catch (error) {
       const normalized = toDesktopError(error)
-      uploadStartError.value = normalized
+      if (accountIsCurrent()) uploadStartError.value = normalized
       await handleAuthError(normalized)
     } finally {
       uploadRunning.value = false
@@ -800,7 +823,7 @@ export function useFilesPage() {
   async function setupDragDropUpload() {
     dropUnlisten?.()
     dropUnlisten = null
-    dropUnlisten = await getCurrentWebview().onDragDropEvent((event) => {
+    const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
       const kind = event.payload.type
       if (kind === 'enter' || kind === 'over') {
         if (authenticated.value && !searchActive.value) {
@@ -821,6 +844,8 @@ export function useFilesPage() {
         void enqueueLocalPaths(paths)
       }
     })
+    if (disposed) unlisten()
+    else dropUnlisten = unlisten
   }
 
   const detailOpen = computed({

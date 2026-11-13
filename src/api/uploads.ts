@@ -17,7 +17,8 @@ export interface ExpandLocalPathsResult {
   skipped: number
 }
 
-export type UploadStatus = 'queued' | 'hashing' | 'uploading' | 'completed' | 'cancelled' | 'failed'
+export type UploadStatus =
+  'queued' | 'hashing' | 'uploading' | 'paused' | 'completed' | 'cancelled' | 'failed'
 
 export interface UploadTaskView {
   id: string
@@ -61,26 +62,40 @@ export function pickUploadFiles(): Promise<string[] | null> {
 
 export function enqueueUploads(
   targetFolderId: string,
-  items: UploadItem[]
+  items: UploadItem[],
+  accountId: string
 ): Promise<UploadEnqueueOutcome[]> {
   return invoke<UploadEnqueueOutcome[]>('upload_enqueue', {
     targetFolderId,
+    accountId,
     items
   })
 }
 
-export function fetchUploadSnapshot(): Promise<UploadTaskView[]> {
-  return invoke<UploadTaskView[]>('upload_snapshot')
+export function fetchUploadSnapshot(accountId: string): Promise<UploadTaskView[]> {
+  return invoke<UploadTaskView[]>('upload_snapshot', { accountId })
 }
 
-export function cancelUpload(taskId: string): Promise<UploadTaskView> {
-  return invoke<UploadTaskView>('upload_cancel', { taskId })
+export function cancelUpload(taskId: string, accountId: string): Promise<UploadTaskView> {
+  return invoke<UploadTaskView>('upload_cancel', { taskId, accountId })
 }
 
-export function retryUpload(taskId: string): Promise<UploadTaskView> {
-  return invoke<UploadTaskView>('upload_retry', { taskId })
+export function pauseUpload(taskId: string, accountId: string): Promise<UploadTaskView> {
+  return invoke<UploadTaskView>('upload_pause', { taskId, accountId })
 }
 
-export function listenUploadProgress(onEvent: (task: UploadTaskView) => void): Promise<UnlistenFn> {
-  return listen<UploadTaskView>('upload:progress', (event) => onEvent(event.payload))
+export function resumeUpload(taskId: string, accountId: string): Promise<UploadTaskView> {
+  return invoke<UploadTaskView>('upload_resume', { taskId, accountId })
+}
+
+export function retryUpload(taskId: string, accountId: string): Promise<UploadTaskView> {
+  return invoke<UploadTaskView>('upload_retry', { taskId, accountId })
+}
+
+export function listenUploadProgress(
+  onEvent: (task: UploadTaskView, accountId: string) => void
+): Promise<UnlistenFn> {
+  return listen<{ accountId: string; task: UploadTaskView }>('upload:progress', (event) =>
+    onEvent(event.payload.task, event.payload.accountId)
+  )
 }

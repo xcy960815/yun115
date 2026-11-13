@@ -1,5 +1,4 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { useSession } from '../composables/useSession'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -21,7 +20,7 @@ const router = createRouter({
           path: 'login',
           name: 'login',
           component: () => import('../pages/LoginPage/index.vue'),
-          meta: { title: '登录', public: true }
+          meta: { title: '登录' }
         },
         {
           path: 'files',
@@ -66,21 +65,6 @@ const router = createRouter({
       ]
     }
   ]
-})
-
-router.beforeEach(async (to) => {
-  const { bootstrapping, bootstrap, bootError, configured, authenticated } = useSession()
-
-  if (bootstrapping.value || bootError.value || !bootstrap.value) {
-    return true
-  }
-
-  if (to.name === 'login') {
-    if (authenticated.value) return { name: 'files' }
-    if (!configured.value) return { name: 'settings' }
-  }
-
-  return true
 })
 
 export default router

@@ -1,3 +1,4 @@
+mod account_transfers;
 mod app;
 mod auth;
 mod clock;
@@ -20,7 +21,7 @@ pub mod video;
 pub mod video_proxy;
 
 pub use app::{AppCore, AppSnapshot};
-pub use auth::{AuthStatus, LoginChallenge, LoginStatus};
+pub use auth::{AccountView, AuthStatus, LoginChallenge, LoginStatus};
 pub use download::{
     BatchDownloadItem, BatchDownloadOutcome, DownloadLimits, DownloadManager, DownloadSink,
     DownloadStatus, DownloadTaskView,
@@ -33,11 +34,11 @@ pub use files::{
 };
 pub use offline::{
     AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
-    AddOfflineTorrentLocalRequest, AddOfflineUrlOutcome, AddOfflineUrlsRequest,
-    AddOfflineUrlsResult, ConfirmOfflineTorrentLocalRequest, DeleteOfflineTaskRequest,
-    OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask, OfflineTaskPage,
-    PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest, PreviewOfflineTorrentLocalResult,
-    TorrentFileEntry, TorrentPreview,
+    AddOfflineTorrentLocalRequest, AddOfflineUrlOutcome, AddOfflineUrlStatus,
+    AddOfflineUrlsRequest, AddOfflineUrlsResult, ConfirmOfflineTorrentLocalRequest,
+    DeleteOfflineTaskRequest, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask,
+    OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
+    PreviewOfflineTorrentLocalResult, TorrentFileEntry, TorrentPreview,
 };
 pub use plan::{FolderDownloadPlan, FolderPlanFile};
 pub use upload::{
@@ -48,9 +49,7 @@ pub use user::UserInfo;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-use std::sync::Arc;
-
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
@@ -77,33 +76,19 @@ pub fn run() {
             }
             let data_directory = app.path().app_data_dir()?;
             let core = AppCore::new(data_directory.clone())?;
-            let handle = app.handle().clone();
-            let manager = DownloadManager::new(
+            let transfers = account_transfers::AccountTransfers::new(
                 core.auth().clone(),
                 core.http_client(),
-                Arc::new(move |view| {
-                    // 事件只包含任务 ID、展示字段与进度数字；不含下载地址等敏感数据。
-                    let _ = handle.emit("download:progress", view);
-                }),
-                data_directory.clone(),
                 core.download_limits(),
-            );
-            let resume_manager = manager.clone();
-            tauri::async_runtime::spawn(async move {
-                resume_manager.resume_pending().await;
-            });
-            let upload_handle = app.handle().clone();
-            let uploads = UploadManager::new(
-                core.auth().clone(),
-                core.http_client(),
-                Arc::new(move |view| {
-                    let _ = upload_handle.emit("upload:progress", view);
-                }),
                 data_directory,
+                app.handle().clone(),
             );
+            // 仅在已恢复账号存在时恢复它的任务；无账号不读取旧任务或请求云端。
+            if core.auth().ensure_restored().unwrap_or(false) {
+                let _ = transfers.current();
+            }
             app.manage(core);
-            app.manage(manager);
-            app.manage(uploads);
+            app.manage(transfers);
 
             if let Some(main_window) = app.get_webview_window("main") {
                 let app_handle = app.handle().clone();
@@ -130,12 +115,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_bootstrap,
-            commands::save_app_id,
             commands::save_download_settings,
             commands::start_login,
             commands::poll_login,
             commands::cancel_login,
             commands::logout,
+            commands::saved_accounts,
+            commands::switch_account,
             commands::list_files,
             commands::search_files,
             commands::file_detail,
@@ -167,6 +153,8 @@ pub fn run() {
             commands::upload_expand_paths,
             commands::upload_enqueue,
             commands::upload_snapshot,
+            commands::upload_pause,
+            commands::upload_resume,
             commands::upload_cancel,
             commands::upload_retry,
             commands::plan_folder_download,

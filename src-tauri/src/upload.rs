@@ -10,19 +10,15 @@
 //! 必须显式校验。OSS 落地使用 STS 临时凭证 + 经典 OSS HMAC-SHA1 签名（含回调头），
 //! 不引入 Cookie / 非开放接口。
 //!
-//! 已知差距（MVP）：拖放文件夹会在入队前展开为文件路径（扁平上传到目标目录，
-//! 不保留子目录结构；原应用 FolderUploadPlanner 保留结构并按映射建目录）；任务
-//! 仅内存队列，进程退出后不恢复未完成分片（原应用以 SQLite 持久化 upload_id、
-//! 已传分片与 saved_part_size 并 merge 远端分片续传）；无 STS 过期/NoSuchUpload
-//! 重试机（原应用按错误类别刷新 token 或重新 init）；每次上传重新取 token
-//! （原应用按 expiration 缓存）。
+//! 文件夹保留相对目录；任务与已确认分片持久化。暂停中断当前 worker，继续时
+//! 重新鉴权、初始化并核对远端分片；旧 worker 退出前不重新领取同一任务。
+//! 尚无按错误类别自动刷新 STS 的重试机；每次运行重新取 token。
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -31,7 +27,7 @@ use serde_json::Value;
 use sha1::{Digest, Sha1};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
+use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock, watch};
 use uuid::Uuid;
 
 use crate::auth::AuthManager;
@@ -48,7 +44,6 @@ type HmacSha1 = Hmac<Sha1>;
 
 const PRE_HASH_BYTES: u64 = 128 * 1024;
 const DEFAULT_PART_SIZE: u64 = 20 * 1024 * 1024;
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_UPLOAD_BATCH: usize = 100;
 /// 展开本地目录时额外扫描上限，避免在超大目录树上卡住。
 const MAX_UPLOAD_EXPAND_DIRS: usize = 500;
@@ -64,12 +59,17 @@ pub enum UploadStatus {
     Queued,
     Hashing,
     Uploading,
+    Paused,
     Completed,
     Cancelled,
     Failed,
 }
 
 impl UploadStatus {
+    fn is_running(self) -> bool {
+        matches!(self, Self::Hashing | Self::Uploading)
+    }
+
     fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Cancelled | Self::Failed)
     }
@@ -181,14 +181,14 @@ struct UploadTask {
     target_folder_id: String,
     bytes_total: u64,
     state: AsyncMutex<UploadTaskState>,
-    cancel: AtomicBool,
+    /// 停止信号在旧 worker 退出前保持置位；继续只入队，由新 worker 重置。
+    stop: watch::Sender<bool>,
     created_at: i64,
-    /// 入队时的文件 mtime（纳秒），用于续传失效判断。
-    source_mtime_ns: i64,
 }
 
 struct UploadTaskState {
     status: UploadStatus,
+    worker_running: bool,
     bytes_done: u64,
     instant: bool,
     error: Option<CoreError>,
@@ -201,7 +201,7 @@ struct UploadTaskState {
     upload_id: Option<String>,
     uploaded_parts: Vec<UploadPart>,
     part_size: Option<u64>,
-    /// 入队时的文件 mtime；变化说明内容已变，续传态作废。
+    /// 已确认分片对应文件的完整 mtime；变化说明续传态作废。
     source_mtime_ns: Option<i64>,
 }
 
@@ -213,6 +213,38 @@ pub struct UploadPart {
 }
 
 impl UploadTask {
+    async fn prepare_source(&self) -> Result<(), CoreError> {
+        let metadata =
+            std::fs::metadata(&self.local_path).map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
+        if !metadata.is_file() || metadata.len() != self.bytes_total {
+            return Err(CoreError::UPLOAD_PATH_INVALID);
+        }
+        let mut state = self.state.lock().await;
+        let modified = mtime_of(&metadata);
+        if state.source_mtime_ns != Some(modified) {
+            // 文件已改动或记录仍用旧版的亚秒时间：不能混用旧文件的分片。
+            state.upload_id = None;
+            state.uploaded_parts.clear();
+            state.part_size = None;
+            state.pick_code = None;
+            state.bytes_done = 0;
+        }
+        state.source_mtime_ns = Some(modified);
+        Ok(())
+    }
+
+    async fn run_until_stopped(
+        &self,
+        upload: impl std::future::Future<Output = Result<(), CoreError>>,
+    ) -> Result<(), CoreError> {
+        tokio::select! {
+            biased;
+            // 覆盖鉴权、哈希和在途 HTTP；丢弃请求后才释放 worker 所有权。
+            _ = wait_for_upload_stop(self.stop.subscribe()) => Ok(()),
+            result = upload => result,
+        }
+    }
+
     fn view(&self) -> UploadTaskView {
         // 同步读取需阻塞；任务状态锁持有时间极短。
         let state = self.state.try_lock().ok();
@@ -267,6 +299,9 @@ impl UploadTask {
     async fn set_status(&self, sink: &UploadSink, status: UploadStatus) {
         {
             let mut state = self.state.lock().await;
+            if !state.status.is_running() {
+                return;
+            }
             state.status = status;
             if !matches!(status, UploadStatus::Failed) {
                 state.error = None;
@@ -278,6 +313,9 @@ impl UploadTask {
     async fn set_progress(&self, sink: &UploadSink, bytes_done: u64, status: UploadStatus) {
         {
             let mut state = self.state.lock().await;
+            if !state.status.is_running() {
+                return;
+            }
             state.bytes_done = bytes_done.min(self.bytes_total);
             state.status = status;
         }
@@ -287,6 +325,9 @@ impl UploadTask {
     async fn set_failed(&self, sink: &UploadSink, error: CoreError) {
         {
             let mut state = self.state.lock().await;
+            if !state.status.is_running() {
+                return;
+            }
             state.status = UploadStatus::Failed;
             state.error = Some(error);
         }
@@ -296,6 +337,9 @@ impl UploadTask {
     async fn set_completed(&self, sink: &UploadSink, instant: bool) {
         {
             let mut state = self.state.lock().await;
+            if !state.status.is_running() {
+                return;
+            }
             state.status = UploadStatus::Completed;
             state.bytes_done = self.bytes_total;
             state.instant = instant;
@@ -308,8 +352,8 @@ impl UploadTask {
         self.emit(sink, self.view_async().await);
     }
 
-    fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
+    fn is_stopped(&self) -> bool {
+        *self.stop.borrow()
     }
 
     /// 同步读取任务是否终态；状态锁持有时间极短，取不到按进行中处理。
@@ -352,8 +396,7 @@ impl UploadManager {
     ) -> Self {
         let task_directory = data_directory.join(TASKS_DIRECTORY);
         let mut tasks: HashMap<String, Arc<UploadTask>> = HashMap::new();
-        // 重启恢复：终态保留展示；进行中的任务标记为中断（重试会重新 init，
-        // 已落库文件会走秒传路径秒回）。
+        // 暂停保持暂停；活动任务标记中断，重试时核对并复用已确认分片。
         for record in load_task_records(&task_directory) {
             if tasks.contains_key(&record.id) {
                 continue;
@@ -400,41 +443,11 @@ impl UploadManager {
         tauri::async_runtime::spawn(async move {
             loop {
                 inner.wake.notified().await;
-                loop {
-                    let next = {
-                        let tasks = inner.tasks.read().await;
-                        let mut claimed = None;
-                        for task in tasks.values() {
-                            let Ok(mut state) = task.state.try_lock() else {
-                                continue;
-                            };
-                            if state.status == UploadStatus::Queued {
-                                state.status = UploadStatus::Hashing;
-                                claimed = Some(task.clone());
-                                break;
-                            }
-                        }
-                        claimed
-                    };
-                    let Some(task) = next else {
-                        break;
-                    };
+                while let Some(task) = inner.claim_next_task().await {
                     task.emit(&inner.sink, task.view_async().await);
-                    {
-                        let mut active = inner.active.lock().await;
-                        if *active >= MAX_CONCURRENT_UPLOADS {
-                            break;
-                        }
-                        *active += 1;
-                    }
                     let worker_inner = inner.clone();
                     tauri::async_runtime::spawn(async move {
                         run_upload_task(&worker_inner, task).await;
-                        {
-                            let mut active = worker_inner.active.lock().await;
-                            *active = active.saturating_sub(1);
-                        }
-                        worker_inner.wake.notify_one();
                     });
                 }
             }
@@ -541,13 +554,49 @@ impl UploadManager {
 
     pub async fn cancel(&self, task_id: &str) -> Result<UploadTaskView, CoreError> {
         let task = self.get_task(task_id).await?;
-        task.cancel.store(true, Ordering::SeqCst);
         {
             let mut state = task.state.lock().await;
             if !state.status.is_terminal() {
                 state.status = UploadStatus::Cancelled;
                 state.error = Some(CoreError::UPLOAD_CANCELLED);
+                task.stop.send_replace(true);
             }
+        }
+        let view = task.view_async().await;
+        task.emit(&self.inner.sink, view.clone());
+        self.inner.wake.notify_one();
+        self.schedule_persist();
+        Ok(view)
+    }
+
+    pub async fn pause(&self, task_id: &str) -> Result<UploadTaskView, CoreError> {
+        let task = self.get_task(task_id).await?;
+        {
+            let mut state = task.state.lock().await;
+            if state.status == UploadStatus::Queued || state.status.is_running() {
+                state.status = UploadStatus::Paused;
+                state.error = None;
+                task.stop.send_replace(true);
+            } else if state.status != UploadStatus::Paused {
+                return Err(CoreError::UPLOAD_STATE_INVALID);
+            }
+        }
+        let view = task.view_async().await;
+        task.emit(&self.inner.sink, view.clone());
+        self.inner.persist().await?;
+        Ok(view)
+    }
+
+    pub async fn resume(&self, task_id: &str) -> Result<UploadTaskView, CoreError> {
+        let task = self.get_task(task_id).await?;
+        {
+            let mut state = task.state.lock().await;
+            if state.status != UploadStatus::Paused {
+                return Err(CoreError::UPLOAD_STATE_INVALID);
+            }
+            // 不清除 stop：旧 worker 可能尚在退出，调度器会等待它释放所有权。
+            state.status = UploadStatus::Queued;
+            state.error = None;
         }
         let view = task.view_async().await;
         task.emit(&self.inner.sink, view.clone());
@@ -568,7 +617,6 @@ impl UploadManager {
             state.instant = false;
             state.error = None;
         }
-        task.cancel.store(false, Ordering::SeqCst);
         let view = task.view_async().await;
         task.emit(&self.inner.sink, view.clone());
         self.inner.wake.notify_one();
@@ -825,27 +873,9 @@ async fn ensure_subfolder(
 const MAX_FOLDER_LOOKUP_PAGES: u32 = 3;
 
 impl UploadTask {
-    fn record(&self) -> TaskRecord {
-        let state = self.state.try_lock().ok();
-        let (status, error_code, upload_id, uploaded_parts, part_size, source_mtime_ns) =
-            match state {
-                Some(state) => (
-                    state.status,
-                    state.error.map(|error| error.code.to_owned()),
-                    state.upload_id.clone(),
-                    state.uploaded_parts.clone(),
-                    state.part_size,
-                    state.source_mtime_ns,
-                ),
-                None => (
-                    UploadStatus::Uploading,
-                    None,
-                    None,
-                    Vec::new(),
-                    None,
-                    Some(self.source_mtime_ns),
-                ),
-            };
+    async fn record(&self) -> TaskRecord {
+        // 暂停与分片完成可能同时触发落盘，不能因短暂锁竞争写入空的续传态。
+        let state = self.state.lock().await;
         TaskRecord {
             id: self.id.clone(),
             file_name: self.file_name.clone(),
@@ -853,21 +883,20 @@ impl UploadTask {
             local_path: self.local_path.to_string_lossy().into_owned(),
             target_folder_id: self.target_folder_id.clone(),
             bytes_total: self.bytes_total,
-            status,
-            error_code,
+            status: state.status,
+            error_code: state.error.map(|error| error.code.to_owned()),
             created_at: self.created_at,
-            upload_id,
-            uploaded_parts,
-            part_size,
-            source_mtime_ns,
+            upload_id: state.upload_id.clone(),
+            uploaded_parts: state.uploaded_parts.clone(),
+            part_size: state.part_size,
+            source_mtime_ns: state.source_mtime_ns,
         }
     }
 }
 
 fn restore_task(record: TaskRecord) -> Arc<UploadTask> {
-    // 进行中的记录无法续传分片：标记为中断，重试会重新 init（已落库文件走秒传）。
-    // 终态记录保留状态；错误消息为静态码，跨重启不重建原文。
-    let interrupted = !record.status.is_terminal();
+    // 暂停不自动开工；中断任务重试时仍保留分片，重新获取上传上下文。
+    let interrupted = !record.status.is_terminal() && record.status != UploadStatus::Paused;
     let status = if interrupted {
         UploadStatus::Failed
     } else {
@@ -882,7 +911,22 @@ fn restore_task(record: TaskRecord) -> Arc<UploadTask> {
         bytes_total: record.bytes_total,
         state: AsyncMutex::new(UploadTaskState {
             status,
-            bytes_done: 0,
+            worker_running: false,
+            bytes_done: if status == UploadStatus::Completed {
+                record.bytes_total
+            } else {
+                record.part_size.map_or(0, |part_size| {
+                    uploaded_bytes_from_parts(
+                        &record
+                            .uploaded_parts
+                            .iter()
+                            .map(|part| part.number)
+                            .collect::<Vec<_>>(),
+                        part_size,
+                        record.bytes_total,
+                    )
+                })
+            },
             instant: false,
             error: interrupted.then_some(CoreError::UPLOAD_INTERRUPTED),
             pick_code: None,
@@ -892,9 +936,8 @@ fn restore_task(record: TaskRecord) -> Arc<UploadTask> {
             part_size: record.part_size,
             source_mtime_ns: record.source_mtime_ns,
         }),
-        cancel: AtomicBool::new(false),
+        stop: watch::channel(status == UploadStatus::Paused).0,
         created_at: record.created_at,
-        source_mtime_ns: record.source_mtime_ns.unwrap_or(0),
     })
 }
 
@@ -937,12 +980,46 @@ fn prune_task_records(records: &mut Vec<TaskRecord>) {
 }
 
 impl ManagerInner {
+    async fn claim_next_task(&self) -> Option<Arc<UploadTask>> {
+        // 先检查并占用容量，再改变任务状态，避免满载时遗留无 worker 的 Hashing。
+        let mut active = self.active.lock().await;
+        if *active >= MAX_CONCURRENT_UPLOADS {
+            return None;
+        }
+        let tasks = self.tasks.read().await;
+        for task in tasks.values() {
+            let mut state = task.state.lock().await;
+            if state.status == UploadStatus::Queued && !state.worker_running {
+                state.status = UploadStatus::Hashing;
+                state.worker_running = true;
+                task.stop.send_replace(false);
+                *active += 1;
+                return Some(task.clone());
+            }
+        }
+        None
+    }
+
+    async fn finish_worker(&self, task: &UploadTask) {
+        task.state.lock().await.worker_running = false;
+        {
+            let mut active = self.active.lock().await;
+            *active = active.saturating_sub(1);
+        }
+        self.persist_wake.notify_one();
+        self.wake.notify_one();
+    }
+
     /// 记录文件只含恢复所需的本地元数据；串行写入避免并发改同一临时文件。
     async fn persist(&self) -> Result<(), CoreError> {
         let _guard = self.persist_lock.lock().await;
         let mut records: Vec<TaskRecord> = {
             let tasks = self.tasks.read().await;
-            tasks.values().map(|task| task.record()).collect()
+            let mut records = Vec::with_capacity(tasks.len());
+            for task in tasks.values() {
+                records.push(task.record().await);
+            }
+            records
         };
         records.sort_by_key(|record| record.created_at);
         prune_task_records(&mut records);
@@ -961,7 +1038,10 @@ impl ManagerInner {
 #[cfg(unix)]
 fn mtime_of(metadata: &std::fs::Metadata) -> i64 {
     use std::os::unix::fs::MetadataExt;
-    metadata.mtime_nsec()
+    metadata
+        .mtime()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(metadata.mtime_nsec())
 }
 
 #[cfg(not(unix))]
@@ -1000,6 +1080,7 @@ fn prepare_local_file(
         bytes_total: meta.len(),
         state: AsyncMutex::new(UploadTaskState {
             status: UploadStatus::Queued,
+            worker_running: false,
             bytes_done: 0,
             instant: false,
             error: None,
@@ -1010,9 +1091,8 @@ fn prepare_local_file(
             part_size: None,
             source_mtime_ns: Some(mtime_of(&meta)),
         }),
-        cancel: AtomicBool::new(false),
+        stop: watch::channel(false).0,
         created_at: now_ms(),
-        source_mtime_ns: mtime_of(&meta),
     }))
 }
 
@@ -1033,31 +1113,30 @@ fn target_param(folder_id: &str) -> String {
 
 async fn run_upload_task(inner: &ManagerInner, task: Arc<UploadTask>) {
     inner.persist_wake.notify_one();
-    if task.is_cancelled() {
-        let _ = task.set_status(&inner.sink, UploadStatus::Cancelled).await;
-        inner.persist_wake.notify_one();
-        return;
+    let result = task
+        .run_until_stopped(async {
+            let access_token = inner.auth.access_token().await?;
+            let result = upload_one(inner, &access_token, &task).await;
+            if result == Err(CoreError::AUTH_EXPIRED) {
+                inner.auth.invalidate_token(&access_token)?;
+            }
+            result
+        })
+        .await;
+    if let Err(error) = result
+        && !task.is_stopped()
+    {
+        task.set_failed(&inner.sink, error).await;
     }
+    inner.finish_worker(&task).await;
+}
 
-    let access_token = match inner.auth.access_token().await {
-        Ok(token) => token,
-        Err(error) => {
-            task.set_failed(&inner.sink, error).await;
-            return;
-        }
-    };
-
-    if let Err(error) = upload_one(inner, &access_token, &task).await {
-        if task.is_cancelled() || error == CoreError::UPLOAD_CANCELLED {
-            let _ = task.set_status(&inner.sink, UploadStatus::Cancelled).await;
-        } else if error == CoreError::AUTH_EXPIRED {
-            let _ = inner.auth.invalidate();
-            task.set_failed(&inner.sink, error).await;
-        } else {
-            task.set_failed(&inner.sink, error).await;
+async fn wait_for_upload_stop(mut stop: watch::Receiver<bool>) {
+    while !*stop.borrow_and_update() {
+        if stop.changed().await.is_err() {
+            break;
         }
     }
-    inner.persist_wake.notify_one();
 }
 
 async fn upload_one(
@@ -1066,7 +1145,8 @@ async fn upload_one(
     task: &Arc<UploadTask>,
 ) -> Result<(), CoreError> {
     task.set_status(&inner.sink, UploadStatus::Hashing).await;
-    ensure_not_cancelled(task)?;
+    ensure_running(task)?;
+    task.prepare_source().await?;
 
     let (file_sha1, pre_sha1) = hash_local_file(&task.local_path, task.bytes_total, task).await?;
     {
@@ -1148,7 +1228,7 @@ async fn upload_one(
     }
 
     task.set_status(&inner.sink, UploadStatus::Uploading).await;
-    ensure_not_cancelled(task)?;
+    ensure_running(task)?;
 
     let token = upload_get_token(&inner.http, access_token).await?;
 
@@ -1156,9 +1236,7 @@ async fn upload_one(
     let resume_state = {
         let state = task.state.lock().await;
         match (&state.upload_id, state.part_size) {
-            (Some(upload_id), Some(part_size))
-                if state.source_mtime_ns == Some(task.source_mtime_ns) =>
-            {
+            (Some(upload_id), Some(part_size)) if part_size > 0 => {
                 Some((upload_id.clone(), part_size, state.uploaded_parts.clone()))
             }
             _ => None,
@@ -1196,8 +1274,8 @@ async fn upload_one(
     Ok(())
 }
 
-fn ensure_not_cancelled(task: &UploadTask) -> Result<(), CoreError> {
-    if task.is_cancelled() {
+fn ensure_running(task: &UploadTask) -> Result<(), CoreError> {
+    if task.is_stopped() {
         Err(CoreError::UPLOAD_CANCELLED)
     } else {
         Ok(())
@@ -1216,10 +1294,9 @@ async fn hash_local_file(
     let mut pre = Sha1::new();
     let mut buf = vec![0u8; 256 * 1024];
     let mut read_total = 0u64;
-    let mut last_emit = Instant::now() - PROGRESS_INTERVAL;
 
     loop {
-        ensure_not_cancelled(task)?;
+        ensure_running(task)?;
         let n = file
             .read(&mut buf)
             .await
@@ -1234,13 +1311,6 @@ async fn hash_local_file(
             pre.update(&buf[..take]);
         }
         read_total += n as u64;
-        if last_emit.elapsed() >= PROGRESS_INTERVAL {
-            last_emit = Instant::now();
-            // 哈希阶段按已读字节展示准备进度（不冒充上传字节）。
-            let mut state = task.state.lock().await;
-            state.bytes_done = read_total.min(total);
-            state.status = UploadStatus::Hashing;
-        }
     }
     if read_total != total {
         return Err(CoreError::UPLOAD_PATH_INVALID);
@@ -1822,10 +1892,12 @@ fn uploaded_bytes_from_parts(numbers: &[i32], part_size: u64, total: u64) -> u64
         .iter()
         .filter(|number| **number >= 1)
         .map(|number| {
-            let offset = (u64::try_from(*number).unwrap_or(0).saturating_sub(1)) * part_size;
+            let offset =
+                (u64::try_from(*number).unwrap_or(0).saturating_sub(1)).saturating_mul(part_size);
             total.saturating_sub(offset).min(part_size)
         })
-        .sum()
+        .fold(0u64, u64::saturating_add)
+        .min(total)
 }
 
 /// 从 OSS ListParts XML 提取分片列表；ETag 去掉包裹引号以与响应头形态一致。
@@ -1913,7 +1985,7 @@ async fn oss_put_object(
     task: &Arc<UploadTask>,
     sink: &UploadSink,
 ) -> Result<(), CoreError> {
-    ensure_not_cancelled(task)?;
+    ensure_running(task)?;
     let host = oss_host(token, &session.bucket)?;
     let url = format!("https://{host}/{}", session.object);
     let date = gmt_now();
@@ -1942,7 +2014,7 @@ async fn oss_put_object(
     file.read_to_end(&mut body)
         .await
         .map_err(|_| CoreError::LOCAL_FILE)?;
-    ensure_not_cancelled(task)?;
+    ensure_running(task)?;
 
     let response = http
         .raw_client()
@@ -1984,7 +2056,7 @@ async fn upload_selected_parts(
 ) -> Result<Vec<UploadPart>, CoreError> {
     let mut uploaded = Vec::with_capacity(numbers.len());
     for &number in numbers {
-        ensure_not_cancelled(ctx.task)?;
+        ensure_running(ctx.task)?;
         let offset = (u64::try_from(number).unwrap_or(1).saturating_sub(1)) * ctx.part_size;
         let this_size = (ctx.task.bytes_total - offset).min(ctx.part_size);
         file.seek(SeekFrom::Start(offset))
@@ -2077,7 +2149,7 @@ async fn oss_multipart_upload(
         &mut file,
     )
     .await?;
-    ensure_not_cancelled(task)?;
+    ensure_running(task)?;
     let etags: Vec<(i32, String)> = uploaded
         .into_iter()
         .map(|part| (part.number, part.etag))
@@ -2148,7 +2220,7 @@ async fn try_resume_multipart(
         }
         all_parts.sort_by_key(|part| part.number);
     }
-    ensure_not_cancelled(task)?;
+    ensure_running(task)?;
     let etags: Vec<(i32, String)> = all_parts
         .into_iter()
         .map(|part| (part.number, part.etag))
@@ -2584,8 +2656,305 @@ mod tests {
 
     fn sample_upload_manager(data_directory: PathBuf) -> UploadManager {
         let http = HttpClient::new().unwrap();
-        let auth = Arc::new(AuthManager::new(http.clone(), "123456".to_owned()));
-        UploadManager::new(auth, http.clone(), Arc::new(|_| {}), data_directory)
+        let auth = Arc::new(AuthManager::new_test(http.clone(), "123456".to_owned()));
+        let task_directory = data_directory.join(TASKS_DIRECTORY);
+        // 测试显式领取/释放 worker，避免后台调度访问真实账号或让队列断言竞态。
+        let tasks = load_task_records(&task_directory)
+            .into_iter()
+            .map(|record| (record.id.clone(), restore_task(record)))
+            .collect();
+        UploadManager {
+            inner: Arc::new(ManagerInner {
+                auth,
+                http,
+                tasks: RwLock::new(tasks),
+                sink: Arc::new(|_| {}),
+                wake: Notify::new(),
+                active: AsyncMutex::new(0),
+                task_directory,
+                persist_lock: AsyncMutex::new(()),
+                persist_wake: Notify::new(),
+            }),
+        }
+    }
+
+    async fn add_test_upload(manager: &UploadManager, name: &str) -> Arc<UploadTask> {
+        let local = manager.inner.task_directory.parent().unwrap().join(name);
+        std::fs::write(&local, b"synthetic upload").unwrap();
+        let task = prepare_local_file(local.to_str().unwrap(), "0", "").unwrap();
+        manager
+            .inner
+            .tasks
+            .write()
+            .await
+            .insert(task.id.clone(), task.clone());
+        task
+    }
+
+    #[tokio::test]
+    async fn saturated_queue_keeps_waiting_tasks_queued_and_advances_after_completion() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-upqueue-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        for name in ["one.txt", "two.txt", "three.txt"] {
+            add_test_upload(&manager, name).await;
+        }
+        for remaining in (1..=3).rev() {
+            let task = manager.inner.claim_next_task().await.unwrap();
+            assert_eq!(task.view_async().await.status, UploadStatus::Hashing);
+            assert!(manager.inner.claim_next_task().await.is_none());
+            let snapshot = manager.snapshot().await;
+            assert_eq!(
+                snapshot
+                    .iter()
+                    .filter(|t| t.status == UploadStatus::Hashing)
+                    .count(),
+                1
+            );
+            assert_eq!(
+                snapshot
+                    .iter()
+                    .filter(|t| t.status == UploadStatus::Queued)
+                    .count(),
+                remaining - 1
+            );
+            task.set_completed(&manager.inner.sink, false).await;
+            manager.inner.finish_worker(&task).await;
+        }
+        assert!(manager.inner.claim_next_task().await.is_none());
+        assert!(
+            manager
+                .snapshot()
+                .await
+                .iter()
+                .all(|t| t.status == UploadStatus::Completed)
+        );
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pause_interrupts_in_flight_work_and_immediate_resume_waits_for_its_exit() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct Dropped(Arc<AtomicBool>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let data_dir = std::env::temp_dir().join(format!("yun115-upstop-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let task = add_test_upload(&manager, "one.txt").await;
+        let worker = manager.inner.claim_next_task().await.unwrap();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let guard = Dropped(dropped.clone());
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let running = tokio::spawn(async move {
+            worker
+                .run_until_stopped(async move {
+                    let _guard = guard;
+                    started_tx.send(()).unwrap();
+                    std::future::pending::<()>().await;
+                    Ok(())
+                })
+                .await
+        });
+        started_rx.await.unwrap();
+        assert_eq!(
+            manager.pause(&task.id).await.unwrap().status,
+            UploadStatus::Paused
+        );
+        assert_eq!(
+            manager.resume(&task.id).await.unwrap().status,
+            UploadStatus::Queued
+        );
+        assert!(task.is_stopped());
+        assert!(manager.inner.claim_next_task().await.is_none());
+        // 旧 worker 的迟到回调不得覆盖已暂停/重新排队的状态。
+        task.set_progress(&manager.inner.sink, 12, UploadStatus::Uploading)
+            .await;
+        task.set_failed(&manager.inner.sink, CoreError::NETWORK)
+            .await;
+        task.set_completed(&manager.inner.sink, false).await;
+        assert_eq!(task.view_async().await.status, UploadStatus::Queued);
+        tokio::time::timeout(Duration::from_secs(1), running)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(dropped.load(Ordering::SeqCst));
+        manager.inner.finish_worker(&task).await;
+        assert_eq!(manager.inner.claim_next_task().await.unwrap().id, task.id);
+        assert!(!task.is_stopped());
+        manager.cancel(&task.id).await.unwrap();
+        manager.inner.finish_worker(&task).await;
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn paused_upload_survives_restart_with_confirmed_parts_and_can_resume() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-uppause-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let task = add_test_upload(&manager, "one.txt").await;
+        {
+            let mut state = task.state.lock().await;
+            state.upload_id = Some("synthetic-session".into());
+            state.part_size = Some(5);
+            state.uploaded_parts = vec![UploadPart {
+                number: 1,
+                etag: "synthetic-etag".into(),
+            }];
+            state.bytes_done = 5;
+        }
+        manager.pause(&task.id).await.unwrap();
+        let restored = sample_upload_manager(data_dir.clone());
+        let view = restored.snapshot().await.pop().unwrap();
+        assert_eq!(view.status, UploadStatus::Paused);
+        assert_eq!(view.bytes_done, 5);
+        assert!(view.error.is_none());
+        assert!(restored.inner.claim_next_task().await.is_none());
+        assert_eq!(
+            restored.resume(&task.id).await.unwrap().status,
+            UploadStatus::Queued
+        );
+        let resumed = restored.inner.claim_next_task().await.unwrap();
+        let record = resumed.record().await;
+        assert_eq!(record.upload_id.as_deref(), Some("synthetic-session"));
+        assert_eq!(record.uploaded_parts.len(), 1);
+        assert_eq!(record.part_size, Some(5));
+        let persisted =
+            std::fs::read_to_string(data_dir.join(TASKS_DIRECTORY).join(TASKS_FILE)).unwrap();
+        for forbidden in ["pickCode", "fileSha1", "accessToken", "refreshToken"] {
+            assert!(!persisted.contains(forbidden));
+        }
+        restored.inner.finish_worker(&resumed).await;
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn queued_pause_cancel_retry_and_terminal_state_guards() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-upstate-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let task = add_test_upload(&manager, "one.txt").await;
+        assert_eq!(
+            manager.resume(&task.id).await.unwrap_err(),
+            CoreError::UPLOAD_STATE_INVALID
+        );
+        manager.pause(&task.id).await.unwrap();
+        manager.pause(&task.id).await.unwrap();
+        assert!(manager.inner.claim_next_task().await.is_none());
+        task.set_progress(&manager.inner.sink, 12, UploadStatus::Uploading)
+            .await;
+        assert_eq!(task.view_async().await.status, UploadStatus::Paused);
+        assert_eq!(
+            manager.cancel(&task.id).await.unwrap().status,
+            UploadStatus::Cancelled
+        );
+        assert_eq!(
+            manager.resume(&task.id).await.unwrap_err(),
+            CoreError::UPLOAD_STATE_INVALID
+        );
+        manager.retry(&task.id).await.unwrap();
+        let worker = manager.inner.claim_next_task().await.unwrap();
+        worker.set_completed(&manager.inner.sink, true).await;
+        manager.inner.finish_worker(&worker).await;
+        assert_eq!(
+            manager.pause(&task.id).await.unwrap_err(),
+            CoreError::UPLOAD_STATE_INVALID
+        );
+        assert_eq!(
+            manager.cancel(&task.id).await.unwrap().status,
+            UploadStatus::Completed
+        );
+        assert_eq!(
+            manager.retry(&task.id).await.unwrap_err(),
+            CoreError::UPLOAD_BUSY
+        );
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn persistence_waits_for_state_instead_of_losing_checkpoint_on_contention() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-uplock-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let task = add_test_upload(&manager, "one.txt").await;
+        let mut state = task.state.lock().await;
+        state.status = UploadStatus::Paused;
+        state.upload_id = Some("synthetic-session".into());
+        let snapshot = task.record();
+        tokio::pin!(snapshot);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), &mut snapshot)
+                .await
+                .is_err()
+        );
+        drop(state);
+        let record = snapshot.await;
+        assert_eq!(record.status, UploadStatus::Paused);
+        assert_eq!(record.upload_id.as_deref(), Some("synthetic-session"));
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn stopped_worker_releases_capacity_for_the_next_upload() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-uprelease-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        add_test_upload(&manager, "one.txt").await;
+        add_test_upload(&manager, "two.txt").await;
+        let first = manager.inner.claim_next_task().await.unwrap();
+        manager.pause(&first.id).await.unwrap();
+        // 停止信号已置位，真实 runner 必须在访问鉴权/网络前退出并释放容量。
+        run_upload_task(&manager.inner, first.clone()).await;
+        assert_eq!(*manager.inner.active.lock().await, 0);
+        assert!(!first.state.lock().await.worker_running);
+        let next = manager.inner.claim_next_task().await.unwrap();
+        assert_ne!(next.id, first.id);
+        manager.cancel(&next.id).await.unwrap();
+        run_upload_task(&manager.inner, next).await;
+        assert_eq!(*manager.inner.active.lock().await, 0);
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn source_change_discards_old_parts_but_unchanged_file_keeps_them() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-upsource-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let task = add_test_upload(&manager, "one.txt").await;
+        {
+            let mut state = task.state.lock().await;
+            state.upload_id = Some("synthetic-session".into());
+            state.part_size = Some(5);
+            state.uploaded_parts = vec![UploadPart {
+                number: 1,
+                etag: "synthetic-etag".into(),
+            }];
+            state.bytes_done = 5;
+        }
+        task.prepare_source().await.unwrap();
+        assert_eq!(task.record().await.uploaded_parts.len(), 1);
+        // 保持亚秒部分相同，仅改变整秒，覆盖旧版只比较 mtime_nsec 的漏洞。
+        let modified = std::fs::metadata(&task.local_path)
+            .unwrap()
+            .modified()
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&task.local_path)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(modified + Duration::from_secs(1)))
+            .unwrap();
+        task.prepare_source().await.unwrap();
+        let record = task.record().await;
+        assert!(record.upload_id.is_none());
+        assert!(record.uploaded_parts.is_empty());
+        assert!(record.part_size.is_none());
+        assert_eq!(task.view_async().await.bytes_done, 0);
+        std::fs::write(&task.local_path, b"changed size").unwrap();
+        assert_eq!(
+            task.prepare_source().await.unwrap_err(),
+            CoreError::UPLOAD_PATH_INVALID
+        );
+        std::fs::remove_dir_all(data_dir).unwrap();
     }
 
     #[tokio::test]
@@ -2682,6 +3051,7 @@ mod tests {
         let snapshot = manager.snapshot().await;
         assert_eq!(snapshot.len(), 1);
         assert_eq!(snapshot[0].status, UploadStatus::Completed);
+        assert_eq!(snapshot[0].bytes_done, snapshot[0].bytes_total);
         assert!(snapshot[0].error.is_none());
         let _ = std::fs::remove_dir_all(data_dir);
     }

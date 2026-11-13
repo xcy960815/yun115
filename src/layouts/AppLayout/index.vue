@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui'
-import { computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import AppSidebar from '../../components/AppSidebar/index.vue'
 import AppTitlebar from '../../components/AppTitlebar/index.vue'
 import { useDownloadListenerLifecycle } from '../../composables/useDownloads'
@@ -10,8 +10,7 @@ import { useSession } from '../../composables/useSession'
 import { installMagnetDeepLinkListener } from '../../composables/useMagnetDeepLink'
 
 const route = useRoute()
-const router = useRouter()
-const { bootstrapping, bootstrap, bootError, authenticated, configured, phaseTag, loadBootstrap } =
+const { bootstrapping, bootstrap, bootError, currentAccountId, phaseTag, loadBootstrap } =
   useSession()
 const { initDownloads } = useDownloadListenerLifecycle()
 const { initUploads } = useUploadListenerLifecycle()
@@ -33,14 +32,6 @@ onUnmounted(() => {
   stopMagnetListener?.()
   stopMagnetListener = undefined
 })
-
-watch([authenticated, configured, bootstrapping], () => {
-  if (bootstrapping.value || bootError.value || !bootstrap.value) return
-  if (route.name === 'login') {
-    if (authenticated.value) void router.replace({ name: 'files' })
-    else if (!configured.value) void router.replace({ name: 'settings' })
-  }
-})
 </script>
 
 <template>
@@ -49,7 +40,7 @@ watch([authenticated, configured, bootstrapping], () => {
     <div class="app-shell-body">
       <AppSidebar />
       <div class="app-main">
-        <RouterView />
+        <RouterView :key="route.name === 'login' ? 'login' : (currentAccountId ?? 'signed-out')" />
       </div>
     </div>
   </div>
@@ -93,7 +84,7 @@ watch([authenticated, configured, bootstrapping], () => {
       </main>
 
       <div v-else class="app-content">
-        <RouterView />
+        <RouterView :key="route.name === 'login' ? 'login' : (currentAccountId ?? 'signed-out')" />
       </div>
 
       <footer class="app-footer">

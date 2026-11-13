@@ -1,10 +1,12 @@
 # 云下载
 
-入口：`src/pages/CloudDownloadPage.vue`、`src/api/`（`offline.ts`）；Rust 为 `src-tauri/src/offline.rs`、`app.rs`，本地 BT 暂存复用 `upload.rs`。
+入口：`src/pages/CloudDownloadPage/index.vue`、`src/composables/useCloudDownloadPage.ts`、`src/api/offline.ts`；Rust 为 `src-tauri/src/offline.rs`、`app.rs`，本地 BT 暂存复用 `upload.rs`。
 
 - 此处“云下载”指 115 服务端离线任务，与下载到本机的队列分开。
 - 范围包括任务列表、链接添加、BT 预览/文件选择/确认、删除/清空和配额；不要因页面存在就假定某个服务端契约已验收。
-- 链接处理保留零宽字符、HTML 实体清理与多链接换行语义；不要替换为随意空白切分。参考应用按 100 条分批、批内 `\n` 连接（1.5.6 静态取证）；本项目 `MAX_ADD_URLS = 100`，与参考 batch_size 对齐；单次不超过该批大小。
+- 链接处理保留零宽字符、HTML 实体清理与多链接换行语义；不要替换为随意空白切分。用户输入可超过 100 条，Rust 全量清理校验后按 `ADD_URLS_BATCH_SIZE = 100` 顺序提交，批内 `\n` 连接；清理后链接内的 CR/LF/NUL 必须拒绝，避免一条输入变成多条请求内容。
+- 各链接返回 `added` / `failed` / `unconfirmed` / `notSubmitted`。明确的单项失败不影响下一批；请求失败或响应无法确认时停止后续批次，保留先前批次结果，当前批标待核对、后续标未提交，不自动重发结果不明的请求。批内响应按已提交 URL 匹配，缺 URL 时仅在数量一致时按位置回填，不补造成功项。
+- 页面只将明确失败和未提交链接留在输入框；待核对链接需先核对云下载列表，避免把成功或可能已创建的任务一并重发。批次内鉴权失效仍须清理登录态，不能因保留部分结果而漏掉。
 - 本地种子要暂存上传后预览、选择再确认，取消/失败时处理暂存资源；不能把“上传成功”视为离线任务已创建。
 - 清空 flag 0–5 含义不同，4/5 可能删除源文件；后端枚举完整不表示 UI 应直接暴露所有选项。新增入口须明确实际破坏范围并保留确认。
 - 控制请求只走 `/open/offline/...`，不为补齐参考客户端行为引入 Cookie 接口。

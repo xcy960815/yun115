@@ -70,10 +70,13 @@ function stopPolling() {
 function ensureLifecycle() {
   if (started) return
   started = true
-  const { authenticated } = useSession()
+  const { currentAccountId } = useSession()
   watch(
-    authenticated,
+    currentAccountId,
     (value) => {
+      generation += 1
+      activeCount.value = 0
+      refreshing.value = false
       if (value) {
         void refreshActiveCount()
         startPolling()

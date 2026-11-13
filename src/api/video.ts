@@ -19,16 +19,17 @@ export interface VideoOpenResult {
 export type VideoOpenRequest =
   { mode: 'transcode'; fileId: string; definition?: string } | { mode: 'source'; fileId: string }
 
-export function videoOpen(request: VideoOpenRequest): Promise<VideoOpenResult> {
-  return invoke<VideoOpenResult>('video_open', { request })
+export function videoOpen(request: VideoOpenRequest, accountId: string): Promise<VideoOpenResult> {
+  return invoke<VideoOpenResult>('video_open', { request, accountId })
 }
 
 export function videoSaveProgress(
   fileId: string,
   positionSeconds: number,
-  watchEnd: boolean
+  watchEnd: boolean,
+  accountId: string
 ): Promise<void> {
-  return invoke<void>('video_save_progress', { fileId, positionSeconds, watchEnd })
+  return invoke<void>('video_save_progress', { fileId, positionSeconds, watchEnd, accountId })
 }
 
 export function videoClose(sessionId: string): Promise<void> {

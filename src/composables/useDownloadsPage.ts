@@ -32,6 +32,8 @@ export function useDownloadsPage() {
     uploadError,
     syncUploadSnapshot,
     cancelUploadFlow,
+    pauseUploadFlow,
+    resumeUploadFlow,
     retryUploadFlow,
     uploadStatusText,
     uploadPercent
@@ -157,6 +159,17 @@ export function useDownloadsPage() {
       }
     } else if (!isDownloadTask(task)) {
       if (task.status === 'queued' || task.status === 'hashing' || task.status === 'uploading') {
+        options.push({ label: '暂停', key: 'pause' })
+      }
+      if (task.status === 'paused') {
+        options.push({ label: '继续', key: 'resume' })
+      }
+      if (
+        task.status === 'queued' ||
+        task.status === 'hashing' ||
+        task.status === 'uploading' ||
+        task.status === 'paused'
+      ) {
         options.push({ label: '取消', key: 'cancel' })
       }
       if (task.status === 'cancelled' || task.status === 'failed') {
@@ -181,10 +194,14 @@ export function useDownloadsPage() {
         refreshAll()
         break
       case 'pause':
-        if (task && isDownloadTask(task)) void pauseDownloadFlow(task)
+        if (!task) break
+        if (isDownloadTask(task)) void pauseDownloadFlow(task)
+        else void pauseUploadFlow(task)
         break
       case 'resume':
-        if (task && isDownloadTask(task)) void resumeDownloadFlow(task)
+        if (!task) break
+        if (isDownloadTask(task)) void resumeDownloadFlow(task)
+        else void resumeUploadFlow(task)
         break
       case 'cancel':
         if (!task) break
@@ -228,6 +245,8 @@ export function useDownloadsPage() {
     downloadPercent,
     uploads,
     cancelUploadFlow,
+    pauseUploadFlow,
+    resumeUploadFlow,
     retryUploadFlow,
     uploadStatusText,
     uploadPercent,

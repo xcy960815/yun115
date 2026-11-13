@@ -117,10 +117,9 @@ function samplePage(rawArgs: Record<string, unknown>) {
 const bootstrap = {
   appVersion: '0.1.0',
   coreVersion: '0.1.0-preview',
-  appId: 'dev-preview-app-id',
-  appIdConfigured: true,
   // 预览态恒为已登录，以便浏览器里直接验证列表布局；真实运行不受影响。
   authenticated: true,
+  activeAccountId: 'preview-account',
   downloadConcurrency: 3,
   downloadRateLimitKib: 0,
   closeToTray: false
@@ -343,15 +342,17 @@ const UPLOAD_SAMPLES = [
 // ?loginPreview=1 只影响浏览器预览的登录态，用于观察未登录页面布局。
 const loginPreview =
   import.meta.env.DEV && new URLSearchParams(window.location.search).has('loginPreview')
+// 仅用于浏览器开发样例的二维码错误态，不影响真实 Tauri 登录。
+const loginErrorPreview =
+  import.meta.env.DEV && new URLSearchParams(window.location.search).has('loginErrorPreview')
 
 function sampleBootstrap() {
-  return loginPreview ? { ...bootstrap, authenticated: false } : bootstrap
+  return loginPreview ? { ...bootstrap, authenticated: false, activeAccountId: null } : bootstrap
 }
 
 function invoke(command: string, args: Record<string, unknown> = {}): Promise<unknown> {
   switch (command) {
     case 'app_bootstrap':
-    case 'save_app_id':
     case 'save_download_settings':
       return Promise.resolve(sampleBootstrap())
     case 'list_files':
@@ -367,6 +368,23 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
       return Promise.resolve(DOWNLOAD_SAMPLES)
     case 'upload_snapshot':
       return Promise.resolve(UPLOAD_SAMPLES)
+    case 'saved_accounts':
+      return Promise.resolve([
+        {
+          id: 'preview-account',
+          userId: '100000001',
+          userName: '示例账号',
+          current: !loginPreview,
+          needsLogin: loginPreview
+        },
+        {
+          id: 'preview-account-2',
+          userId: '100000002',
+          userName: '第二个示例账号',
+          current: false,
+          needsLogin: false
+        }
+      ])
     case 'user_info':
       return Promise.resolve({
         userId: '100000001',
@@ -389,6 +407,9 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
         totalThreads: 10
       })
     case 'start_login':
+      if (loginErrorPreview) {
+        return Promise.reject({ code: 'INVALID_RESPONSE', message: '服务响应格式异常' })
+      }
       return Promise.resolve({
         loginId: 1,
         qrDataUrl:

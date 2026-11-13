@@ -35,3 +35,19 @@ export function logout(): Promise<Bootstrap> {
 export function fetchUserInfo(): Promise<UserInfo> {
   return invoke<UserInfo>('user_info')
 }
+
+export interface SavedAccount {
+  id: string
+  userId: string | null
+  userName: string | null
+  current: boolean
+  needsLogin: boolean
+}
+
+export function fetchSavedAccounts(): Promise<SavedAccount[]> {
+  return invoke<SavedAccount[]>('saved_accounts')
+}
+
+export function switchAccount(accountId: string): Promise<Bootstrap> {
+  return invoke<Bootstrap>('switch_account', { accountId })
+}

@@ -10,6 +10,11 @@ import {
   type VideoOpenResult
 } from '../../api'
 
+import { useSession } from '../../composables/useSession'
+
+const { currentAccountId } = useSession()
+const accountId = currentAccountId.value
+let disposed = false
 const props = defineProps<{ fileId: string; fileName: string }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -38,6 +43,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (progressTimer !== null) window.clearInterval(progressTimer)
+  disposed = true
   void saveProgress(false)
   void releaseSession()
 })
@@ -64,6 +70,7 @@ async function releaseSession() {
 
 async function openSession() {
   await releaseSession()
+  if (disposed || !accountId || currentAccountId.value !== accountId) return
   loading.value = true
   error.value = null
   try {
@@ -74,8 +81,13 @@ async function openSession() {
             mode: 'transcode',
             fileId: props.fileId,
             definition: definition.value || undefined
-          }
+          },
+      accountId
     )
+    if (disposed || currentAccountId.value !== accountId) {
+      await videoClose(result.sessionId)
+      return
+    }
     applyingOpenResult = true
     session.value = result
     definition.value = result.definition
@@ -103,13 +115,14 @@ function onVideoLoaded(event: Event) {
 }
 
 async function saveProgress(watchEnd: boolean) {
+  if (!accountId || currentAccountId.value !== accountId) return
   const element = videoElement.value
   if (!element || !element.duration || Number.isNaN(element.currentTime)) return
   // 起播 3 秒内的周期保存与重复保存直接跳过，避免无意义请求。
   if (!watchEnd && element.currentTime < 3) return
   if (!watchEnd && element.currentTime === lastSavedAt) return
   lastSavedAt = element.currentTime
-  await videoSaveProgress(props.fileId, Math.floor(element.currentTime), watchEnd).catch(
+  await videoSaveProgress(props.fileId, Math.floor(element.currentTime), watchEnd, accountId).catch(
     () => undefined
   )
 }

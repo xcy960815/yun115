@@ -13,7 +13,7 @@ pnpm install
 pnpm tauri dev
 ```
 
-启动直接进入主界面，无需 app_id 即可浏览页面和本地设置。申请到自己的 app_id 后，在「设置 → 开放平台」配置，再主动扫码登录；未登录不请求受保护云盘数据。应用不内置或借用其他应用的身份。
+启动直接进入主界面，未登录可浏览页面和本地设置。开放平台 app_id 按用户决定固定为 `100195471`，无需申请、填写或更换；通过「设置 → 账号」主动扫码登录。未登录不请求受保护云盘数据。
 
 `pnpm dev` 只启动 Vite，浏览器开发样例仅供布局观察；原生能力与真实 IPC 用 `pnpm tauri dev` 验证。
 
@@ -54,8 +54,10 @@ pnpm tauri icon assets/app-icon.png
 
 ## 安全与限制
 
+「设置 → 账号」可添加、保存和切换多个账号，重启恢复最近选择；退出仅清除当前账号的凭证。上传下载按账号隔离，切换后后台任务继续使用原账号。
+
 凭证在 Rust 与系统钥匙串管理，前端不接收 token、pick_code 或真实签名地址。控制请求使用官方开放平台；上传 OSS、下载数据流与视频本地代理的边界见对应模块。破坏性操作保留确认，本地下载不覆盖既有文件。
 
-当前分享功能未接入。自动更新已接入 `tauri-plugin-updater` 与配置占位（`src-tauri/tauri.conf.json` → `plugins.updater`），但**尚未配置可用的更新端点与签名私钥**：发布前需用 `pnpm tauri signer generate` 重新生成密钥对、替换 `pubkey`、填写 `endpoints`，构建时设置 `TAURI_SIGNING_PRIVATE_KEY`，并将 `bundle.createUpdaterArtifacts` 设为 `true`；占位公钥对应的私钥未保留，不能用于正式签名。上传已支持跨重启分片续传（重启后进行中任务标为可重试中断，重试时合并本地/远端分片继续）；视频实际播放与真实账号链路仍待验收。开放平台服务状态需实际确认，不以历史公告作当前结论。
+当前分享功能未接入。自动更新已接入 `tauri-plugin-updater` 与配置占位（`src-tauri/tauri.conf.json` → `plugins.updater`），但**尚未配置可用的更新端点与签名私钥**：发布前需用 `pnpm tauri signer generate` 重新生成密钥对、替换 `pubkey`、填写 `endpoints`，构建时设置 `TAURI_SIGNING_PRIVATE_KEY`，并将 `bundle.createUpdaterArtifacts` 设为 `true`；占位公钥对应的私钥未保留，不能用于正式签名。上传已接通暂停/继续与跨重启分片恢复：暂停在重启后保留，活动上传重启后标为可重试中断，继续/重试时核对本地与远端分片补传；真实 OSS 行为、视频实际播放与账号链路仍待验收。开放平台服务状态需实际确认，不以历史公告作当前结论。
 
-参考基线包括 115-plus-desktop、115-free 与 115-Desktop 1.5.6 的架构/行为观察。参考项目只读，不是运行时依赖；不复制其身份、凭证或专有代码/素材，复用开源代码需保留相应许可。
+参考基线包括 115-plus-desktop、115-free 与 115-Desktop 1.5.6 的架构/行为观察。参考项目只读，不是运行时依赖；使用用户明确指定的固定 app_id，不自行提取其他身份、凭证或复制专有代码/素材，复用开源代码需保留相应许可。

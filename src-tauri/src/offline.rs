@@ -20,8 +20,8 @@ use crate::json;
 
 /// 单页最多展示任务数由服务端决定；客户端只校验页码。
 const MAX_OFFLINE_PAGE: u32 = 1000;
-/// 单次添加链接上限：对齐参考应用 batch_size=100（1.5.6 静态取证）。
-const MAX_ADD_URLS: usize = 100;
+/// 每个开放平台请求最多 100 条；用户输入可拆成多批顺序提交。
+const ADD_URLS_BATCH_SIZE: usize = 100;
 
 /// `POST /open/offline/clear_task` 的 `flag`（0–5）。
 /// 语义对照 115-Desktop 1.5.6（`app.cpython-311-darwin.so` 内 choices 表，
@@ -112,9 +112,19 @@ pub struct AddOfflineUrlsRequest {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub enum AddOfflineUrlStatus {
+    Added,
+    Failed,
+    /// 请求已发出，但响应不足以确认是否创建；不得自动重发。
+    Unconfirmed,
+    NotSubmitted,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AddOfflineUrlOutcome {
     pub url: String,
-    pub ok: bool,
+    pub status: AddOfflineUrlStatus,
     pub info_hash: Option<String>,
 }
 
@@ -122,6 +132,8 @@ pub struct AddOfflineUrlOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct AddOfflineUrlsResult {
     pub outcomes: Vec<AddOfflineUrlOutcome>,
+    /// 请求/响应错误会停止后续批次，已取得的结果仍完整返回。
+    pub error: Option<CoreError>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -162,17 +174,78 @@ pub async fn add_offline_urls(
     access_token: &str,
     request: &AddOfflineUrlsRequest,
 ) -> Result<AddOfflineUrlsResult, CoreError> {
-    let urls = normalize_urls(&request.urls)?;
-    let wp_path_id = normalize_wp_path_id(request.wp_path_id.as_deref())?;
-    let urls_joined = urls.join("\n");
-    let response = http
-        .post_form_authorized(
+    submit_url_batches(request, |urls, wp_path_id| async move {
+        let urls_joined = urls.join("\n");
+        http.post_form_authorized(
             OFFLINE_ADD_URLS_URL,
-            &[("urls", urls_joined.as_str()), ("wp_path_id", wp_path_id)],
+            &[
+                ("urls", urls_joined.as_str()),
+                ("wp_path_id", wp_path_id.as_str()),
+            ],
             access_token,
         )
-        .await?;
-    parse_add_urls(&response, &urls)
+        .await
+    })
+    .await
+}
+
+async fn submit_url_batches<F, Fut>(
+    request: &AddOfflineUrlsRequest,
+    mut submit: F,
+) -> Result<AddOfflineUrlsResult, CoreError>
+where
+    F: FnMut(Vec<String>, String) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, CoreError>>,
+{
+    // 全量校验先于首次写请求，避免后面的无效链接导致前面已创建的结果丢失。
+    let urls = normalize_urls(&request.urls)?;
+    let wp_path_id = normalize_wp_path_id(request.wp_path_id.as_deref())?;
+    let mut result = AddOfflineUrlsResult {
+        outcomes: Vec::with_capacity(urls.len()),
+        error: None,
+    };
+    for batch in urls.chunks(ADD_URLS_BATCH_SIZE) {
+        match submit(batch.to_vec(), wp_path_id.to_owned())
+            .await
+            .and_then(|response| parse_add_urls(&response, batch))
+        {
+            Ok(outcomes) => {
+                let unconfirmed = outcomes
+                    .iter()
+                    .any(|item| item.status == AddOfflineUrlStatus::Unconfirmed);
+                result.outcomes.extend(outcomes);
+                if unconfirmed {
+                    result.error = Some(CoreError::INVALID_RESPONSE);
+                }
+            }
+            Err(error) => {
+                result.error = Some(error);
+                // 超时/断网也可能发生在服务端创建之后，不把当前批伪装成确定失败。
+                result
+                    .outcomes
+                    .extend(batch.iter().map(|url| AddOfflineUrlOutcome {
+                        url: url.clone(),
+                        status: AddOfflineUrlStatus::Unconfirmed,
+                        info_hash: None,
+                    }));
+            }
+        }
+        if result.error.is_some() {
+            result
+                .outcomes
+                .extend(
+                    urls[result.outcomes.len()..]
+                        .iter()
+                        .map(|url| AddOfflineUrlOutcome {
+                            url: url.clone(),
+                            status: AddOfflineUrlStatus::NotSubmitted,
+                            info_hash: None,
+                        }),
+                );
+            break;
+        }
+    }
+    Ok(result)
 }
 
 pub async fn delete_offline_task(
@@ -570,14 +643,11 @@ fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed.len() > 4096 || trimmed.contains('\0') {
+        if trimmed.len() > 4096 || trimmed.contains(['\0', '\r', '\n']) {
             return Err(CoreError::INVALID_QUERY);
         }
         // 允许 http(s)/ftp/magnet/ed2k 等链接；不做协议白名单臆造，仅排除明显空白。
         cleaned.push(trimmed);
-        if cleaned.len() > MAX_ADD_URLS {
-            return Err(CoreError::INVALID_QUERY);
-        }
     }
     if cleaned.is_empty() {
         return Err(CoreError::INVALID_QUERY);
@@ -814,7 +884,10 @@ fn parse_quota(value: &Value) -> Result<OfflineQuota, CoreError> {
     })
 }
 
-fn parse_add_urls(value: &Value, submitted: &[String]) -> Result<AddOfflineUrlsResult, CoreError> {
+fn parse_add_urls(
+    value: &Value,
+    submitted: &[String],
+) -> Result<Vec<AddOfflineUrlOutcome>, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let items = match data {
         Value::Array(items) => items,
@@ -822,29 +895,46 @@ fn parse_add_urls(value: &Value, submitted: &[String]) -> Result<AddOfflineUrlsR
         _ => return Err(CoreError::INVALID_RESPONSE),
     };
 
-    let mut outcomes = Vec::with_capacity(items.len());
-    for item in items {
+    if items.len() != submitted.len() {
+        return Err(CoreError::INVALID_RESPONSE);
+    }
+    let mut outcomes: Vec<Option<AddOfflineUrlOutcome>> = vec![None; submitted.len()];
+    for (index, item) in items.into_iter().enumerate() {
         let object = json::object(&item)?;
         let url = json::optional_text(object.get("url"))?;
         let state = json::flag(object.get("state"))?;
         let info_hash = optional_info_hash(object.get("info_hash"))?;
-        outcomes.push(AddOfflineUrlOutcome {
-            url: if url.is_empty() { String::new() } else { url },
-            ok: state && info_hash.is_some(),
+        // 有 URL 时按原输入匹配，支持重排与重复链接；缺 URL 沿用位置回填。
+        let index = if url.is_empty() {
+            index
+        } else {
+            submitted
+                .iter()
+                .enumerate()
+                .position(|(i, candidate)| candidate == &url && outcomes[i].is_none())
+                .ok_or(CoreError::INVALID_RESPONSE)?
+        };
+        if outcomes[index].is_some() {
+            return Err(CoreError::INVALID_RESPONSE);
+        }
+        let status = if !state {
+            AddOfflineUrlStatus::Failed
+        } else if info_hash.is_some() {
+            AddOfflineUrlStatus::Added
+        } else {
+            AddOfflineUrlStatus::Unconfirmed
+        };
+        outcomes[index] = Some(AddOfflineUrlOutcome {
+            url: submitted[index].clone(),
+            status,
             info_hash,
         });
     }
 
-    // 若服务端未回传 url，按提交顺序回填展示用链接（不发明成功状态）。
-    if outcomes.len() == submitted.len() {
-        for (outcome, submitted_url) in outcomes.iter_mut().zip(submitted.iter()) {
-            if outcome.url.is_empty() {
-                outcome.url = submitted_url.clone();
-            }
-        }
-    }
-
-    Ok(AddOfflineUrlsResult { outcomes })
+    outcomes
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or(CoreError::INVALID_RESPONSE)
 }
 
 /// 读取本地链接列表文本（.txt），上限 1 MiB，供云下载弹层解析。
@@ -969,14 +1059,14 @@ mod tests {
             "https://example.invalid/bad".to_string(),
         ];
         let result = parse_add_urls(&value, &submitted).unwrap();
-        assert_eq!(result.outcomes.len(), 2);
-        assert!(result.outcomes[0].ok);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].status, AddOfflineUrlStatus::Added);
         assert_eq!(
-            result.outcomes[0].info_hash.as_deref(),
+            result[0].info_hash.as_deref(),
             Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         );
-        assert!(!result.outcomes[1].ok);
-        assert_eq!(result.outcomes[1].info_hash, None);
+        assert_eq!(result[1].status, AddOfflineUrlStatus::Failed);
+        assert_eq!(result[1].info_hash, None);
     }
 
     #[test]
@@ -989,14 +1079,264 @@ mod tests {
     }
 
     #[test]
-    fn normalize_urls_accepts_hundred_and_rejects_over_limit() {
-        let hundred: Vec<String> = (0..MAX_ADD_URLS)
+    fn normalize_urls_accepts_inputs_larger_than_one_request() {
+        let urls: Vec<String> = (0..205)
             .map(|i| format!("https://example.invalid/{i}"))
             .collect();
-        assert_eq!(normalize_urls(&hundred).unwrap().len(), MAX_ADD_URLS);
-        let mut over = hundred;
-        over.push("https://example.invalid/overflow".to_string());
-        assert_eq!(normalize_urls(&over).unwrap_err(), CoreError::INVALID_QUERY);
+        assert_eq!(normalize_urls(&urls).unwrap(), urls);
+    }
+
+    fn url_request(count: usize) -> AddOfflineUrlsRequest {
+        AddOfflineUrlsRequest {
+            urls: (0..count)
+                .map(|i| format!("https://example.invalid/{i}"))
+                .collect(),
+            wp_path_id: Some("42".to_owned()),
+        }
+    }
+
+    fn added_urls_response(urls: &[String]) -> Value {
+        json!({"state": true, "data": urls.iter().map(|url| json!({
+            "state": true, "url": url,
+            "info_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        })).collect::<Vec<_>>()})
+    }
+
+    #[tokio::test]
+    async fn submits_one_hundred_and_multiple_batches_in_input_order() {
+        for (count, expected_sizes) in [
+            (1, vec![1]),
+            (100, vec![100]),
+            (101, vec![100, 1]),
+            (200, vec![100, 100]),
+            (205, vec![100, 100, 5]),
+        ] {
+            let request = url_request(count);
+            let mut requests = Vec::new();
+            let result = submit_url_batches(&request, |urls, folder| {
+                assert_eq!(folder, "42");
+                requests.push(urls.clone());
+                std::future::ready(Ok(added_urls_response(&urls)))
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                requests.iter().map(Vec::len).collect::<Vec<_>>(),
+                expected_sizes
+            );
+            assert_eq!(
+                requests.into_iter().flatten().collect::<Vec<_>>(),
+                request.urls
+            );
+            assert_eq!(
+                result
+                    .outcomes
+                    .iter()
+                    .map(|o| o.url.clone())
+                    .collect::<Vec<_>>(),
+                request.urls
+            );
+            assert!(
+                result
+                    .outcomes
+                    .iter()
+                    .all(|o| o.status == AddOfflineUrlStatus::Added)
+            );
+            assert!(result.error.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn batch_request_failure_retains_prior_success_and_stops_later_requests() {
+        for error in [
+            CoreError::NETWORK,
+            CoreError::AUTH_EXPIRED,
+            CoreError::RATE_LIMITED,
+        ] {
+            let mut calls = 0;
+            let result = submit_url_batches(&url_request(205), |urls, _| {
+                calls += 1;
+                std::future::ready(if calls == 2 {
+                    Err(error)
+                } else {
+                    Ok(added_urls_response(&urls))
+                })
+            })
+            .await
+            .unwrap();
+            assert_eq!(calls, 2);
+            assert_eq!(result.error, Some(error));
+            assert_eq!(result.outcomes.len(), 205);
+            assert!(
+                result.outcomes[..100]
+                    .iter()
+                    .all(|o| o.status == AddOfflineUrlStatus::Added)
+            );
+            assert!(
+                result.outcomes[100..200]
+                    .iter()
+                    .all(|o| o.status == AddOfflineUrlStatus::Unconfirmed)
+            );
+            assert!(
+                result.outcomes[200..]
+                    .iter()
+                    .all(|o| o.status == AddOfflineUrlStatus::NotSubmitted)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn individual_rejections_do_not_prevent_the_remaining_batches() {
+        let mut calls = 0;
+        let result = submit_url_batches(&url_request(205), |urls, _| {
+            calls += 1;
+            let mut response = added_urls_response(&urls);
+            if calls == 2 {
+                response["data"][0]["state"] = json!(false);
+                response["data"][0]["info_hash"] = json!("");
+            }
+            std::future::ready(Ok(response))
+        })
+        .await
+        .unwrap();
+        assert_eq!(calls, 3);
+        assert!(result.error.is_none());
+        assert_eq!(result.outcomes[100].status, AddOfflineUrlStatus::Failed);
+        assert_eq!(
+            result
+                .outcomes
+                .iter()
+                .filter(|o| o.status == AddOfflineUrlStatus::Added)
+                .count(),
+            204
+        );
+    }
+
+    #[tokio::test]
+    async fn validates_all_links_and_folder_before_submitting_any_batch() {
+        let mut invalid_link = url_request(205);
+        invalid_link.urls[204] =
+            "https://example.invalid/a&#10;https://example.invalid/b".to_owned();
+        let mut invalid_folder = url_request(205);
+        invalid_folder.wp_path_id = Some("not-a-folder-id".to_owned());
+        for request in [invalid_link, invalid_folder, url_request(0)] {
+            let mut calls = 0;
+            assert!(
+                submit_url_batches(&request, |_, _| {
+                    calls += 1;
+                    std::future::ready(Ok(json!(null)))
+                })
+                .await
+                .is_err()
+            );
+            assert_eq!(calls, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn cleans_links_before_chunking_and_keeps_duplicate_inputs() {
+        let mut request = url_request(101);
+        request.urls[0] = "  https://example.invalid/0?x=1&amp;y=2\u{200B}  ".to_owned();
+        request.urls[100] = request.urls[0].clone();
+        request.urls.insert(1, "\u{200B}".to_owned());
+        request.urls.insert(100, "  ".to_owned());
+        let mut sizes = Vec::new();
+        let result = submit_url_batches(&request, |urls, _| {
+            sizes.push(urls.len());
+            assert!(
+                urls.iter()
+                    .all(|url| !url.contains(['\r', '\n', '\u{200B}']))
+            );
+            std::future::ready(Ok(added_urls_response(&urls)))
+        })
+        .await
+        .unwrap();
+        assert_eq!(sizes, vec![100, 1]);
+        assert_eq!(result.outcomes.len(), 101);
+        assert_eq!(result.outcomes[0].url, "https://example.invalid/0?x=1&y=2");
+        assert_eq!(result.outcomes[0].url, result.outcomes[100].url);
+    }
+
+    #[tokio::test]
+    async fn ambiguous_batch_responses_stop_without_inventing_success_or_retrying() {
+        for response in [
+            json!({"state": true, "data": []}),
+            json!({"state": true, "data": {"unexpected": true}}),
+            json!({"state": false, "code": 10008}),
+        ] {
+            let mut calls = 0;
+            let result = submit_url_batches(&url_request(205), |_, _| {
+                calls += 1;
+                std::future::ready(Ok(response.clone()))
+            })
+            .await
+            .unwrap();
+            assert_eq!(calls, 1);
+            assert!(result.error.is_some());
+            assert!(
+                result.outcomes[..100]
+                    .iter()
+                    .all(|o| o.status == AddOfflineUrlStatus::Unconfirmed)
+            );
+            assert!(
+                result.outcomes[100..]
+                    .iter()
+                    .all(|o| o.status == AddOfflineUrlStatus::NotSubmitted)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_hash_keeps_known_results_but_stops_subsequent_batches() {
+        let mut calls = 0;
+        let result = submit_url_batches(&url_request(101), |urls, _| {
+            calls += 1;
+            let mut response = added_urls_response(&urls);
+            response["data"][0]["info_hash"] = json!("");
+            std::future::ready(Ok(response))
+        })
+        .await
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(result.error, Some(CoreError::INVALID_RESPONSE));
+        assert_eq!(result.outcomes[0].status, AddOfflineUrlStatus::Unconfirmed);
+        assert!(
+            result.outcomes[1..100]
+                .iter()
+                .all(|o| o.status == AddOfflineUrlStatus::Added)
+        );
+        assert_eq!(
+            result.outcomes[100].status,
+            AddOfflineUrlStatus::NotSubmitted
+        );
+    }
+
+    #[test]
+    fn reconciles_response_urls_without_inventing_input_links() {
+        let submitted = vec![
+            "https://example.invalid/a".to_owned(),
+            "https://example.invalid/b".to_owned(),
+        ];
+        let reversed = added_urls_response(&[submitted[1].clone(), submitted[0].clone()]);
+        let outcomes = parse_add_urls(&reversed, &submitted).unwrap();
+        assert_eq!(
+            outcomes.iter().map(|o| o.url.clone()).collect::<Vec<_>>(),
+            submitted
+        );
+        let mut missing_urls = added_urls_response(&submitted);
+        missing_urls["data"][0]["url"] = json!("");
+        missing_urls["data"][1]["url"] = json!("");
+        assert_eq!(parse_add_urls(&missing_urls, &submitted).unwrap(), outcomes);
+        let mut unexpected = reversed;
+        unexpected["data"][0]["url"] = json!("https://example.invalid/not-submitted");
+        assert_eq!(
+            parse_add_urls(&unexpected, &submitted).unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
+        assert_eq!(
+            serde_json::to_value(AddOfflineUrlStatus::NotSubmitted).unwrap(),
+            json!("notSubmitted")
+        );
     }
 
     #[test]

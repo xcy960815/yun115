@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { NButton, NInput, NInputNumber, NSpin, NSwitch } from 'naive-ui'
+import { NButton, NInputNumber, NSpin, NSwitch } from 'naive-ui'
 import { useSettingsPage } from '../../composables/useSettingsPage'
 const {
   openSearchResult,
+  savedAccounts,
+  accountsLoading,
+  accountsError,
+  switchingAccountId,
+  loadSavedAccounts,
+  switchSavedAccount,
   loadUserInfo,
-  bootstrap,
-  appIdInput,
-  savingAppId,
-  settingsError,
-  configured,
   authenticated,
-  beginAppIdEdit,
-  cancelAppIdEdit,
-  saveAppIdHandler,
   downloadConcurrencyInput,
   downloadRateLimitInput,
   closeToTrayInput,
@@ -27,7 +25,6 @@ const {
   activeTab,
   searching,
   tabTitle,
-  showAppIdForm,
   userInfo,
   userInfoLoading,
   userInfoError,
@@ -77,25 +74,6 @@ const {
           />
         </svg>
         传输设置
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === 'app'"
-        @click="activeTab = 'app'"
-        :class="['settings-tab', activeTab === 'app' ? 'is-active' : undefined]"
-      >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
-          <path
-            d="M11 13 19 5m-3 0h3v3"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        开放平台
       </button>
     </header>
 
@@ -158,7 +136,7 @@ const {
           </span>
           <div class="settings-row-copy">
             <strong>没有找到匹配的设置</strong>
-            <p>试试「下载」「托盘」「账号」或「app_id」。</p>
+            <p>试试「下载」「托盘」或「账号」。</p>
           </div>
           <div class="settings-row-control">
             <n-button secondary size="small" @click="clearSettingsSearch">清除搜索</n-button>
@@ -169,6 +147,77 @@ const {
 
     <template v-else-if="activeTab === 'account'">
       <div class="settings-list">
+        <div class="settings-row" id="saved-accounts">
+          <div class="settings-row-copy">
+            <strong>已保存账号</strong>
+            <p>扫码后自动保存；切换账号时，后台传输继续由原账号执行。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button
+              secondary
+              size="small"
+              :disabled="!!switchingAccountId"
+              @click="router.push({ name: 'login' })"
+              >添加账号</n-button
+            >
+          </div>
+        </div>
+        <div v-if="accountsLoading && !savedAccounts.length" class="settings-row">
+          <n-spin size="small" /><span>正在读取已保存账号…</span>
+        </div>
+        <div v-if="accountsError" class="settings-row" role="alert">
+          <div class="settings-row-copy">
+            <strong>账号操作失败</strong>
+            <p>{{ accountsError.message }}</p>
+          </div>
+          <n-button secondary size="small" @click="loadSavedAccounts">重新读取</n-button>
+        </div>
+        <div v-for="account in savedAccounts" :key="account.id" class="settings-row">
+          <div class="settings-row-copy">
+            <strong>{{
+              account.userName || (account.userId ? `用户 ${account.userId}` : '已保存账号')
+            }}</strong>
+            <p>
+              {{ account.userId ? `用户 ID：${account.userId} · ` : ''
+              }}{{
+                account.current
+                  ? '当前账号'
+                  : account.needsLogin
+                    ? '需要重新登录'
+                    : '已保存登录状态'
+              }}
+            </p>
+          </div>
+          <div class="settings-row-control">
+            <n-button
+              v-if="account.needsLogin"
+              secondary
+              size="small"
+              :disabled="!!switchingAccountId"
+              @click="router.push({ name: 'login' })"
+              >重新登录</n-button
+            >
+            <n-button
+              v-else
+              secondary
+              size="small"
+              :disabled="account.current || !!switchingAccountId"
+              :loading="switchingAccountId === account.id"
+              @click="switchSavedAccount(account.id)"
+            >
+              {{ account.current ? '当前账号' : '切换' }}
+            </n-button>
+          </div>
+        </div>
+        <div
+          v-if="!accountsLoading && !accountsError && !savedAccounts.length"
+          class="settings-row"
+        >
+          <div class="settings-row-copy">
+            <strong>尚未保存账号</strong>
+            <p>登录后会在这里显示。</p>
+          </div>
+        </div>
         <div v-if="!authenticated" class="settings-row">
           <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
@@ -186,16 +235,8 @@ const {
             <p>登录后可查看昵称、用户 ID、空间用量与会员等级。</p>
           </div>
           <div class="settings-row-control">
-            <n-button
-              v-if="configured"
-              type="primary"
-              size="small"
-              @click="router.push({ name: 'login' })"
-            >
+            <n-button type="primary" size="small" @click="router.push({ name: 'login' })">
               登录
-            </n-button>
-            <n-button v-else secondary size="small" @click="activeTab = 'app'">
-              配置 app_id
             </n-button>
           </div>
         </div>
@@ -548,113 +589,6 @@ const {
           {{ downloadSettingsError.message }}
         </p>
       </form>
-    </template>
-
-    <template v-else>
-      <p v-if="settingsError" :class="['error-banner', 'settings-error']">
-        {{ settingsError.message }}
-      </p>
-
-      <form v-if="showAppIdForm" @submit.prevent="saveAppIdHandler" class="settings-list">
-        <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M11 13 19 5m-3 0h3v3"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <div class="settings-row-copy">
-            <label for="settings-app-id" class="settings-row-title">app_id</label>
-            <p>仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
-          </div>
-          <div :class="['settings-row-control', 'settings-app-form']">
-            <n-input
-              id="settings-app-id"
-              v-model:value="appIdInput"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="可填自己的开放平台 app_id（当前已内置临时默认）"
-              :disabled="savingAppId"
-              class="settings-app-input"
-            />
-            <n-button
-              type="primary"
-              size="small"
-              attr-type="submit"
-              :loading="savingAppId"
-              :disabled="savingAppId"
-            >
-              {{ savingAppId ? '正在保存…' : '保存' }}
-            </n-button>
-            <n-button
-              v-if="configured"
-              secondary
-              size="small"
-              :disabled="savingAppId"
-              @click="cancelAppIdEdit"
-            >
-              取消
-            </n-button>
-          </div>
-        </div>
-      </form>
-
-      <div v-else class="settings-list">
-        <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="8.5" cy="15.5" r="3.5" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M11 13 19 5m-3 0h3v3"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <div class="settings-row-copy">
-            <strong>app_id</strong>
-            <p>仅提交给 115 官方开放平台，用于扫码授权。不会写入任务文件或前端存储。</p>
-          </div>
-          <div class="settings-row-control">
-            <code class="settings-code">{{ bootstrap?.appId }}</code>
-            <n-button secondary size="small" @click="beginAppIdEdit">更换 app_id</n-button>
-          </div>
-        </div>
-
-        <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 3.5 19 6v5.2c0 4.2-2.8 7.3-7 9.3-4.2-2-7-5.1-7-9.3V6l7-2.5Z"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-              />
-              <path
-                d="m9 12 2 2 4-4"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <div class="settings-row-copy">
-            <strong>扫码授权</strong>
-            <p>
-              授权后的 token 与刷新凭证只保存在 Rust 与系统钥匙串，页面只接收二维码图片和展示字段。
-            </p>
-          </div>
-        </div>
-      </div>
     </template>
   </main>
 </template>

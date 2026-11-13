@@ -37,14 +37,17 @@ export interface OfflineQuota {
   surplus: number | null
 }
 
+export type AddOfflineUrlStatus = 'added' | 'failed' | 'unconfirmed' | 'notSubmitted'
+
 export interface AddOfflineUrlOutcome {
   url: string
-  ok: boolean
+  status: AddOfflineUrlStatus
   infoHash: string | null
 }
 
 export interface AddOfflineUrlsResult {
   outcomes: AddOfflineUrlOutcome[]
+  error: DesktopError | null
 }
 
 export interface AddOfflineBtResult {

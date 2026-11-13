@@ -3,10 +3,18 @@ import { computed, h, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useOfflineActiveCount } from '../../composables/useOfflineActiveCount'
 import { useSession } from '../../composables/useSession'
-import { useAppTheme } from '../../ui/naive'
+import { message, useAppTheme } from '../../ui/naive'
 const route = useRoute()
 const router = useRouter()
-const { authenticated, configured, phaseTag, signOut, bootstrap } = useSession()
+const {
+  authenticated,
+  phaseTag,
+  signOut,
+  signingOut,
+  switchingAccountId,
+  accountsError,
+  bootstrap
+} = useSession()
 const { activeCount: offlineActiveCount } = useOfflineActiveCount()
 const { appearance, setAppearance } = useAppTheme()
 
@@ -117,7 +125,7 @@ function cycleAppearance() {
 
 const activeKey = computed(() => (typeof route.name === 'string' ? route.name : 'files'))
 
-const canEnterLogin = computed(() => !authenticated.value && configured.value)
+const canEnterLogin = computed(() => !authenticated.value)
 
 function onSelect(key: string) {
   if (key === 'appearance') {
@@ -125,8 +133,11 @@ function onSelect(key: string) {
     return
   }
   if (key === 'logout') {
-    if (authenticated.value) void signOut()
-    else if (configured.value) void router.push({ name: 'login' })
+    if (authenticated.value && !signingOut.value && !switchingAccountId.value) {
+      void signOut().then(() => {
+        if (accountsError.value) message.error(accountsError.value.message)
+      })
+    } else if (!authenticated.value) void router.push({ name: 'login' })
     return
   }
   if (key !== activeKey.value) void router.push({ name: key })
@@ -213,7 +224,13 @@ function onSelect(key: string) {
         </svg>
         <span>{{ appearanceLabel }}</span>
       </button>
-      <button type="button" @click="onSelect('logout')" class="rail-item">
+      <button
+        type="button"
+        @click="onSelect('logout')"
+        class="rail-item"
+        :disabled="signingOut || !!switchingAccountId"
+        :title="authenticated ? '退出当前账号' : '登录'"
+      >
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <template v-if="authenticated">
             <path
