@@ -37,7 +37,7 @@
 - 列表页表格用 `.files-table` 手写体系（44px 行高、34px sticky 表头、圆角方形复选框），NDataTable 已从主页/回收站/云下载移除；替换时保留原列渲染逻辑、事件与行点击。
 - 页头 `.files-title-row`（26px 标题+可选灰色说明+右侧 `.files-crumbs-tools`）、操作行 `.files-actions`（白面板）与 `--plain` 变体（无底色，云下载用）、底栏 `.files-bottom-bar`（全选/反选/计数/翻页）、悬浮刷新 `.files-fab`。
 - 全选/反选/清除是对既有选中 Set 的纯前端操作，不新增 IPC。
-- 列表空态共用 `ListEmptyState.vue`（大描边图标 + 标题 + 说明），主页/回收站/分享/云下载/传输一致；勿再引入 NEmpty 作为列表空态。
+- 列表空态共用 `ListEmptyState.vue`（大描边图标 + 标题 + 说明），主页/回收站/云下载/传输一致；勿再引入 NEmpty 作为列表空态。
 
 ## 开发预览桩
 

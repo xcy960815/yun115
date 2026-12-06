@@ -2,7 +2,7 @@
 withDefaults(
   defineProps<{
     title: string
-    variant?: 'folder' | 'recycle' | 'share' | 'cloud' | 'download' | 'upload'
+    variant?: 'folder' | 'recycle' | 'cloud' | 'download' | 'upload'
   }>(),
   { variant: 'folder' }
 )
@@ -35,17 +35,6 @@ withDefaults(
       />
       <path
         d="M42 46v18M54 46v18"
-        stroke="currentColor"
-        stroke-width="5.5"
-        stroke-linecap="round"
-      />
-    </svg>
-    <svg v-else-if="variant === 'share'" viewBox="0 0 96 96" fill="none" aria-hidden="true">
-      <circle cx="68" cy="28" r="10" stroke="currentColor" stroke-width="5.5" />
-      <circle cx="28" cy="48" r="10" stroke="currentColor" stroke-width="5.5" />
-      <circle cx="68" cy="68" r="10" stroke="currentColor" stroke-width="5.5" />
-      <path
-        d="M36.5 43.5 59.5 32.5M36.5 52.5 59.5 63.5"
         stroke="currentColor"
         stroke-width="5.5"
         stroke-linecap="round"

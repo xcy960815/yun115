@@ -83,16 +83,6 @@ const mainItems: RailItem[] = [
     ])
   },
   {
-    key: 'share',
-    label: '分享',
-    icon: strokeIcon([
-      'M15.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0Z',
-      'M3.5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0Z',
-      'M15.5 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0Z',
-      'm8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6'
-    ])
-  },
-  {
     key: 'recycle',
     label: '回收站',
     icon: strokeIcon([

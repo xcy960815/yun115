@@ -35,12 +35,6 @@ const router = createRouter({
           meta: { title: '云下载' }
         },
         {
-          path: 'share',
-          name: 'share',
-          component: () => import('../pages/SharePage/index.vue'),
-          meta: { title: '分享' }
-        },
-        {
           path: 'recycle',
           name: 'recycle',
           component: () => import('../pages/RecyclePage/index.vue'),
