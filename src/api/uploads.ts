@@ -29,6 +29,8 @@ export interface UploadTaskView {
   status: UploadStatus
   bytesDone: number
   bytesTotal: number
+  speedBps: number
+  createdAt: number
   instant: boolean
   error: DesktopError | null
 }
@@ -54,6 +56,17 @@ export function pickUploadFiles(): Promise<string[] | null> {
     multiple: true,
     directory: false,
     title: '选择要上传的文件'
+  }).then((result) => {
+    if (result === null) return null
+    return Array.isArray(result) ? result : [result]
+  })
+}
+
+export function pickUploadFolders(): Promise<string[] | null> {
+  return openDialog({
+    multiple: true,
+    directory: true,
+    title: '选择要上传的文件夹'
   }).then((result) => {
     if (result === null) return null
     return Array.isArray(result) ? result : [result]
@@ -90,6 +103,22 @@ export function resumeUpload(taskId: string, accountId: string): Promise<UploadT
 
 export function retryUpload(taskId: string, accountId: string): Promise<UploadTaskView> {
   return invoke<UploadTaskView>('upload_retry', { taskId, accountId })
+}
+
+export function removeUploadTasks(taskIds: string[], accountId: string): Promise<string[]> {
+  return invoke<string[]>('upload_remove_tasks', { taskIds, accountId })
+}
+
+export function clearCompletedUploads(accountId: string): Promise<string[]> {
+  return invoke<string[]>('upload_clear_completed', { accountId })
+}
+
+export function pauseAllUploads(accountId: string): Promise<UploadTaskView[]> {
+  return invoke<UploadTaskView[]>('upload_pause_all', { accountId })
+}
+
+export function startAllUploads(accountId: string): Promise<UploadTaskView[]> {
+  return invoke<UploadTaskView[]>('upload_start_all', { accountId })
 }
 
 export function listenUploadProgress(

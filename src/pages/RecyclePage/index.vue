@@ -13,7 +13,7 @@ const {
   onRowContextMenu,
   onCtxMenuSelect,
   authenticated,
-  writeError,
+  retryRecycle,
   mutationNotice,
   closeMutationNotice,
   ctxMenuShow,
@@ -52,7 +52,7 @@ const {
       <div class="files-crumbs-tools">
         <button
           type="button"
-          :disabled="recycleLoading"
+          :disabled="recycleLoading || !authenticated"
           title="刷新"
           @click="loadRecycle(0)"
           :class="['files-tool-btn', 'is-icon']"
@@ -108,10 +108,9 @@ const {
     <p v-if="recyclePasswordProtected" style="margin-top: 12px" class="error-banner">
       当前账号可能开启了回收站密码；开放接口无法提交密码，还原/删除可能失败。
     </p>
-    <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
     <p v-if="recycleError" class="error-banner">
       {{ recycleError.message }}
-      <n-button text type="primary" @click="loadRecycle(0)">重试</n-button>
+      <n-button text type="primary" @click="retryRecycle">重试</n-button>
     </p>
 
     <section v-if="recycleSelectedItems.length" aria-label="回收站批量操作" class="batch-bar">
@@ -159,7 +158,7 @@ const {
                   <n-checkbox
                     size="small"
                     :checked="rowChecked(item)"
-                    :disabled="recycleLoading"
+                    :disabled="recycleLoading || writing || !authenticated"
                     @update:checked="() => toggleSelected(item)"
                   />
                 </td>
@@ -243,7 +242,7 @@ const {
       <footer class="files-bottom-bar">
         <button
           type="button"
-          :disabled="recycleLoading || recycleItems.length === 0"
+          :disabled="recycleLoading || writing || !authenticated || recycleItems.length === 0"
           @click="selectAllPage"
           class="files-link-btn"
         >
@@ -251,7 +250,7 @@ const {
         </button>
         <button
           type="button"
-          :disabled="recycleLoading || recycleItems.length === 0"
+          :disabled="recycleLoading || writing || !authenticated || recycleItems.length === 0"
           @click="invertSelection"
           class="files-link-btn"
         >
@@ -300,6 +299,7 @@ const {
               :options="recyclePageSizeOptions"
               size="small"
               style="width: 78px"
+              :disabled="recycleLoading || !authenticated"
               @update:value="loadRecycle(0)"
             />
           </span>
@@ -312,7 +312,17 @@ const {
         <p class="eyebrow">{{ mutationNotice.title }}结果</p>
         <n-button text type="primary" @click="closeMutationNotice">关闭</n-button>
       </header>
-      <p :class="['muted', 'batch-summary']">
+      <p
+        v-if="
+          !(
+            mutationNotice.succeeded === 0 &&
+            mutationNotice.failures.length === 0 &&
+            mutationNotice.unverified === 0 &&
+            mutationNotice.note
+          )
+        "
+        :class="['muted', 'batch-summary']"
+      >
         成功 {{ mutationNotice.succeeded }} 项<template v-if="mutationNotice.failures.length"
           >，失败 {{ mutationNotice.failures.length }} 项</template
         ><template v-if="mutationNotice.unverified"

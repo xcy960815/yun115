@@ -1,6 +1,7 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { type DropdownDividerOption, type DropdownOption } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   addOfflineBt,
   addOfflineUrls,
@@ -10,14 +11,23 @@ import {
   createFolder,
   deleteOfflineTask,
   fetchOfflineQuota,
+  getFileDetail,
   listFiles,
   listOfflineTasks,
+  pickDownloadDirectory,
+  pickExportCsvDestination,
   pickOfflineLinkFile,
+  pickSaveDestination,
   pickTorrentFiles,
+  planFolderDownload,
   previewOfflineBt,
   previewOfflineTorrentLocal,
   readLocalTextFile,
+  setStar,
+  startBatchDownload,
+  startDownload,
   toDesktopError,
+  writeLocalTextFile,
   type AddOfflineBtResult,
   type AddOfflineTorrentLocalOutcome,
   type AddOfflineUrlOutcome,
@@ -29,13 +39,20 @@ import {
   type OfflineTask,
   type TorrentPreview
 } from '../api'
+import { message } from '../ui/naive'
 import { useConfirm } from './useConfirm'
 import { useContextMenu } from './useContextMenu'
+import { useDownloads } from './useDownloads'
 import { useRowSelection } from './useRowSelection'
 import { bumpOfflineActiveCount } from './useOfflineActiveCount'
 import { takePendingMagnetUrls, usePendingMagnetUrls } from './useMagnetDeepLink'
 import { useSession } from './useSession'
 import { formatBytes, formatDate } from '../utils/format'
+import { isEditableKeyboardTarget } from '../utils/keyboard'
+
+type OfflineFilterType = 'name' | 'regex' | 'hash' | 'url'
+type OfflineFilterStatus = 'all' | 'done' | 'failed' | 'inProgress'
+type OfflineExportScope = 'unfinished' | 'finished' | 'all'
 
 export function useCloudDownloadPage() {
   const { authenticated, currentAccountId, liveAccessError, handleAuthError } = useSession()
@@ -44,6 +61,8 @@ export function useCloudDownloadPage() {
   function accountIsCurrent() {
     return !disposed && !!accountId && accountId === currentAccountId.value && !liveAccessError()
   }
+  const router = useRouter()
+  const { mergeDownloadView } = useDownloads()
   const { askConfirm } = useConfirm()
 
   const tasks = ref<OfflineTask[]>([])
@@ -113,6 +132,13 @@ export function useCloudDownloadPage() {
   })
 
   const loggedOut = computed(() => !authenticated.value)
+  const hasDownloadableSelected = computed(() => selectedTasks.value.some(isCompletedWithFile))
+  const hasCopyableSelected = computed(() =>
+    selectedTasks.value.some((task) => Boolean(taskLink(task)))
+  )
+  const hasRetryableSelected = computed(() =>
+    selectedTasks.value.some((task) => task.status === -1 && Boolean(task.url.trim()))
+  )
 
   const torrentWantedCount = computed(() => torrentWanted.value.size)
   const torrentAllSelected = computed(() => {
@@ -153,6 +179,19 @@ export function useCloudDownloadPage() {
   const folderPickerRetryId = ref('0')
   const folderPickerRetryOffset = ref(0)
   let folderPickerRequest = 0
+
+  const filterModalOpen = ref(false)
+  const filterType = ref<OfflineFilterType>('name')
+  const filterKeyword = ref('')
+  const filterStatus = ref<OfflineFilterStatus>('all')
+  const filterMaxPages = ref(5)
+  const filterActive = ref(false)
+  const filterError = ref<DesktopError | null>(null)
+  const filterSummary = ref('')
+
+  const exportModalOpen = ref(false)
+  const exportScope = ref<OfflineExportScope>('all')
+  const exporting = ref(false)
 
   const folderPickerCurrentName = computed(() => {
     const last = folderPickerPath.value[folderPickerPath.value.length - 1]
@@ -209,6 +248,7 @@ export function useCloudDownloadPage() {
     }
     void setupModalDrop()
     applyPendingMagnets()
+    window.addEventListener('keydown', onCloudKeydown)
   })
 
   onUnmounted(() => {
@@ -216,6 +256,7 @@ export function useCloudDownloadPage() {
     listRequest += 1
     dropUnlisten?.()
     dropUnlisten = null
+    window.removeEventListener('keydown', onCloudKeydown)
   })
 
   watch(authenticated, (value) => {
@@ -259,6 +300,8 @@ export function useCloudDownloadPage() {
     const request = ++listRequest
     loading.value = true
     listError.value = null
+    filterActive.value = false
+    filterSummary.value = ''
     try {
       const result = await listOfflineTasks({ page: nextPage })
       if (request !== listRequest) return
@@ -284,6 +327,20 @@ export function useCloudDownloadPage() {
     if (status === 1) return '下载中'
     if (status === 2) return '已完成'
     return `未知(${status})`
+  }
+
+  function isCompletedWithFile(task: OfflineTask): boolean {
+    return task.status === 2 && Boolean(task.fileId)
+  }
+
+  function taskLink(task: OfflineTask): string {
+    return task.url.trim() || (task.infoHash ? `magnet:?xt=urn:btih:${task.infoHash}` : '')
+  }
+
+  async function resolveIsDirectory(task: OfflineTask): Promise<boolean> {
+    if (task.isDirectory !== null && task.isDirectory !== undefined) return task.isDirectory
+    const detail = await getFileDetail(task.fileId!)
+    return detail.isDirectory === true
   }
 
   function parseUrlInput(raw: string): string[] {
@@ -726,6 +783,412 @@ export function useCloudDownloadPage() {
     return target
   }
 
+  async function viewTask(task: OfflineTask) {
+    if (!accountIsCurrent()) return
+    if (!isCompletedWithFile(task)) {
+      message.info('仅已完成且有云端文件的任务可查看所在目录')
+      return
+    }
+    try {
+      const isDir = await resolveIsDirectory(task)
+      if (!accountIsCurrent()) return
+      if (isDir) {
+        void router.push({ name: 'files', query: { folderId: task.fileId } })
+      } else {
+        void router.push({ name: 'files', query: { folderId: task.wpPathId || '0' } })
+      }
+    } catch (error) {
+      const normalized = toDesktopError(error)
+      await handleAuthError(normalized)
+      message.error(normalized.message)
+    }
+  }
+
+  async function downloadSelectedTasks() {
+    if (!accountIsCurrent() || writing.value) return
+    if (selectedTasks.value.length === 0) {
+      message.warning('请先选择要下载的任务')
+      return
+    }
+    const targets = selectedTasks.value.filter(isCompletedWithFile)
+    if (targets.length === 0) {
+      message.warning('所选任务均未完成或缺少文件 ID，无法下载')
+      return
+    }
+    const ownerAccountId = currentAccountId.value!
+    writing.value = true
+    writeError.value = null
+    try {
+      const items: Array<{ task: OfflineTask; isDir: boolean }> = []
+      for (const task of targets) {
+        if (!accountIsCurrent()) return
+        items.push({ task, isDir: await resolveIsDirectory(task) })
+      }
+      if (!accountIsCurrent()) return
+      const single = items[0]
+      if (items.length === 1 && single && !single.isDir) {
+        const dest = await pickSaveDestination(single.task.name || single.task.fileId!)
+        if (!dest || !accountIsCurrent()) return
+        const view = await startDownload(single.task.fileId!, dest, ownerAccountId)
+        mergeDownloadView(view, ownerAccountId)
+        message.success('该任务已添加到下载列表')
+        return
+      }
+      const batchItems: Array<{ fileId: string; relativePath: string }> = []
+      let truncated = false
+      for (const { task, isDir } of items) {
+        if (!accountIsCurrent()) return
+        const fileId = task.fileId!
+        if (isDir) {
+          const plan = await planFolderDownload(fileId)
+          if (plan.truncated) truncated = true
+          const prefix = items.length > 1 ? `${task.name || fileId}/` : ''
+          for (const file of plan.files) {
+            batchItems.push({
+              fileId: file.fileId,
+              relativePath: prefix ? `${prefix}${file.relativePath}` : file.relativePath
+            })
+          }
+        } else {
+          batchItems.push({ fileId, relativePath: task.name || fileId })
+        }
+      }
+      if (batchItems.length === 0) {
+        message.warning('所选目录下没有可下载的文件')
+        return
+      }
+      if (batchItems.length > 500) {
+        message.warning('所选文件超过 500 个，无法一次下载')
+        return
+      }
+      const dir = await pickDownloadDirectory()
+      if (!dir || !accountIsCurrent()) return
+      const outcomes = await startBatchDownload(dir, batchItems, ownerAccountId)
+      let ok = 0
+      let fail = 0
+      for (const outcome of outcomes) {
+        if (outcome.task) {
+          mergeDownloadView(outcome.task, ownerAccountId)
+          ok += 1
+        } else {
+          fail += 1
+        }
+      }
+      if (fail === 0 && !truncated) {
+        message.success(`已添加 ${ok} 个下载任务`)
+      } else if (truncated) {
+        message.warning(
+          `已添加 ${ok} 个下载任务（超过 500 的部分未加入）${fail > 0 ? `，${fail} 个失败` : ''}`
+        )
+      } else {
+        message.warning(`已添加 ${ok} 个下载任务，${fail} 个失败`)
+      }
+    } catch (error) {
+      const normalized = toDesktopError(error)
+      writeError.value = normalized
+      await handleAuthError(normalized)
+      message.error(normalized.message)
+    } finally {
+      writing.value = false
+    }
+  }
+
+  async function starSelectedTasks() {
+    if (!accountIsCurrent() || writing.value) return
+    const targets = selectedTasks.value.filter(isCompletedWithFile)
+    if (targets.length === 0) {
+      message.warning('所选任务暂无可星标的已完成文件')
+      return
+    }
+    writing.value = true
+    writeError.value = null
+    let okCount = 0
+    try {
+      for (const task of targets) {
+        if (!accountIsCurrent()) return
+        try {
+          await setStar(task.fileId!, true)
+          okCount += 1
+        } catch (error) {
+          const normalized = toDesktopError(error)
+          writeError.value = normalized
+          await handleAuthError(normalized)
+        }
+      }
+      if (okCount > 0) message.success(`已星标 ${okCount} 个文件`)
+    } finally {
+      writing.value = false
+    }
+  }
+
+  async function copySelectedLinks() {
+    const links = selectedTasks.value.map(taskLink).filter(Boolean)
+    if (links.length === 0) {
+      message.warning('选中的任务没有可复制的链接')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(links.join('\n'))
+      message.success(`已复制 ${links.length} 个任务链接到剪贴板`)
+    } catch {
+      message.error('复制链接失败，请检查剪贴板权限')
+    }
+  }
+
+  function requestRetrySelected() {
+    if (!accountIsCurrent() || writing.value) return
+    const targets = selectedTasks.value.filter(
+      (task) => task.status === -1 && Boolean(task.url.trim())
+    )
+    if (targets.length === 0) {
+      message.warning('请选中失败且包含原始链接的任务')
+      return
+    }
+    askConfirm({
+      title: '重试离线任务',
+      body: `确定要重试选中的 ${targets.length} 个失败任务吗？\n重试将删除原任务并重新添加到离线下载队列，注意：重试任务仍需消耗离线配额。`,
+      confirmLabel: '重试',
+      danger: false,
+      run: async () => {
+        writing.value = true
+        writeError.value = null
+        try {
+          const deleted: OfflineTask[] = []
+          for (const task of targets) {
+            if (!accountIsCurrent()) return
+            try {
+              await deleteOfflineTask(task.infoHash, false)
+              deleted.push(task)
+            } catch (error) {
+              const normalized = toDesktopError(error)
+              writeError.value = normalized
+              await handleAuthError(normalized)
+            }
+          }
+          if (deleted.length === 0) return
+          const groups = new Map<string, string[]>()
+          for (const task of deleted) {
+            const dirId = task.wpPathId || '0'
+            const urls = groups.get(dirId)
+            if (urls) urls.push(task.url)
+            else groups.set(dirId, [task.url])
+          }
+          let submitted = 0
+          for (const [dirId, groupUrls] of groups) {
+            if (!accountIsCurrent()) return
+            const result = await addOfflineUrls(groupUrls, dirId)
+            submitted += result.outcomes.filter((item) => item.status === 'added').length
+            if (result.error) {
+              writeError.value = result.error
+              await handleAuthError(result.error)
+            }
+          }
+          await refreshAll()
+          message.success(`已重新提交 ${submitted} 个任务`)
+        } finally {
+          writing.value = false
+        }
+      }
+    })
+  }
+
+  function openFilterModal() {
+    filterError.value = null
+    filterModalOpen.value = true
+  }
+
+  async function submitFilter() {
+    if (!accountIsCurrent()) return
+    const keyword = filterKeyword.value.trim()
+    if (filterStatus.value === 'all' && !keyword) {
+      filterError.value = { code: 'INVALID_QUERY', message: '请输入关键词或选择任务状态' }
+      return
+    }
+    let regex: RegExp | null = null
+    if (keyword && filterType.value === 'regex') {
+      try {
+        regex = new RegExp(keyword, 'i')
+      } catch {
+        filterError.value = { code: 'INVALID_QUERY', message: '正则表达式格式无效' }
+        return
+      }
+    }
+    const maxPages = Math.min(20, Math.max(1, Math.trunc(Number(filterMaxPages.value) || 5)))
+    filterMaxPages.value = maxPages
+    const kw = keyword.toLowerCase()
+    const request = ++listRequest
+    loading.value = true
+    filterError.value = null
+    listError.value = null
+    try {
+      const matched: OfflineTask[] = []
+      let scannedPages = 0
+      for (let p = 1; p <= maxPages; p += 1) {
+        if (request !== listRequest || !accountIsCurrent()) return
+        const res = await listOfflineTasks({ page: p })
+        if (request !== listRequest || !accountIsCurrent()) return
+        scannedPages += 1
+        for (const task of res.tasks) {
+          if (filterStatus.value === 'done' && task.status !== 2) continue
+          if (filterStatus.value === 'failed' && task.status !== -1) continue
+          if (filterStatus.value === 'inProgress' && task.status !== 0 && task.status !== 1) {
+            continue
+          }
+          if (keyword) {
+            const hit =
+              filterType.value === 'name'
+                ? task.name.toLowerCase().includes(kw)
+                : filterType.value === 'regex'
+                  ? regex !== null && regex.test(task.name)
+                  : filterType.value === 'hash'
+                    ? task.infoHash.toLowerCase().includes(kw)
+                    : taskLink(task).toLowerCase().includes(kw)
+            if (!hit) continue
+          }
+          matched.push(task)
+        }
+        if (!res.hasMore) break
+      }
+      if (request !== listRequest) return
+      tasks.value = matched
+      count.value = matched.length
+      page.value = 1
+      pageCount.value = 1
+      hasMore.value = false
+      filterActive.value = true
+      filterSummary.value = `已扫描 ${scannedPages} 页，匹配 ${matched.length} 个任务`
+      filterModalOpen.value = false
+      clearSelection()
+    } catch (error) {
+      if (request !== listRequest) return
+      const normalized = toDesktopError(error)
+      filterError.value = normalized
+      await handleAuthError(normalized)
+    } finally {
+      if (request === listRequest) loading.value = false
+    }
+  }
+
+  function resetFilterForm() {
+    filterType.value = 'name'
+    filterKeyword.value = ''
+    filterStatus.value = 'all'
+    filterMaxPages.value = 5
+    filterError.value = null
+  }
+
+  function resetFilter() {
+    filterActive.value = false
+    filterSummary.value = ''
+    filterKeyword.value = ''
+    filterStatus.value = 'all'
+    void loadTasks(1)
+  }
+
+  function openExportModal() {
+    exportModalOpen.value = true
+  }
+
+  async function submitExportLinks() {
+    if (!accountIsCurrent() || exporting.value) return
+    exporting.value = true
+    try {
+      const first = await listOfflineTasks({ page: 1 })
+      if (!accountIsCurrent()) return
+      const collected = first.tasks.slice()
+      const totalPages = Math.min(first.pageCount || 1, 200)
+      for (let p = 2; p <= totalPages; p += 1) {
+        if (!accountIsCurrent()) return
+        const res = await listOfflineTasks({ page: p })
+        collected.push(...res.tasks)
+        if (!res.hasMore) break
+      }
+      const scope = exportScope.value
+      const filtered = collected.filter((task) => {
+        if (scope === 'finished') return task.status === 2
+        if (scope === 'unfinished') return task.status !== 2
+        return true
+      })
+      if (filtered.length === 0) {
+        message.warning('没有可导出的链接')
+        return
+      }
+      const cell = (value: string) => `"${value.replaceAll('"', '""')}"`
+      const csv = [
+        `\uFEFF任务名称,状态,大小,进度,链接,哈希`,
+        ...filtered.map((task) =>
+          [
+            cell(task.name),
+            cell(statusLabel(task.status)),
+            cell(String(task.size)),
+            cell(String(task.percentDone)),
+            cell(taskLink(task)),
+            cell(task.infoHash)
+          ].join(',')
+        )
+      ].join('\n')
+      const dest = await pickExportCsvDestination(`115离线任务_${scope}.csv`)
+      if (!dest || !accountIsCurrent()) return
+      await writeLocalTextFile(dest, csv)
+      exportModalOpen.value = false
+      message.success(`已导出 ${filtered.length} 条任务链接`)
+    } catch (error) {
+      const normalized = toDesktopError(error)
+      await handleAuthError(normalized)
+      message.error(normalized.message)
+    } finally {
+      exporting.value = false
+    }
+  }
+
+  function onCloudKeydown(event: KeyboardEvent) {
+    if (event.isComposing || event.defaultPrevented) return
+    if (isEditableKeyboardTarget(event.target)) return
+    if (
+      addModalOpen.value ||
+      filterModalOpen.value ||
+      exportModalOpen.value ||
+      folderPickerOpen.value
+    ) {
+      return
+    }
+    const meta = event.metaKey || event.ctrlKey
+    const key = event.key
+    if (meta && (key === 'n' || key === 'N')) {
+      event.preventDefault()
+      openAddModal('urls')
+      return
+    }
+    if (key === 'Enter') {
+      const only = selectedTasks.value[0]
+      if (selectedTasks.value.length === 1 && only && isCompletedWithFile(only)) {
+        event.preventDefault()
+        void viewTask(only)
+      }
+      return
+    }
+    if (meta && (key === 'd' || key === 'D')) {
+      if (hasDownloadableSelected.value) {
+        event.preventDefault()
+        void downloadSelectedTasks()
+      }
+      return
+    }
+    if (meta && (key === 'c' || key === 'C')) {
+      if (!window.getSelection()?.toString() && selectedTasks.value.length > 0) {
+        event.preventDefault()
+        void copySelectedLinks()
+      }
+      return
+    }
+    if (key === 'Delete' || key === 'Backspace') {
+      if (selectedTasks.value.length > 0) {
+        event.preventDefault()
+        requestDeleteSelected(false)
+      }
+    }
+  }
+
   function requestDeleteSelected(deleteSourceFile: boolean) {
     if (selectedTasks.value.length === 0) return
     const targets = selectedTasks.value.slice()
@@ -803,56 +1266,53 @@ export function useCloudDownloadPage() {
 
   const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
     const busy = writing.value || loading.value || loggedOut.value
-    const options: Array<DropdownOption | DropdownDividerOption> = []
-
+    const filterExportClear: Array<DropdownOption | DropdownDividerOption> = [
+      { label: '筛选任务…', key: 'filter', disabled: loading.value || loggedOut.value },
+      { label: '导出链接…', key: 'export', disabled: exporting.value || loggedOut.value },
+      { type: 'divider', key: 'd-clear' },
+      { label: '清空已完成', key: 'clear-done', disabled: busy },
+      { label: '清空失败', key: 'clear-failed', disabled: busy },
+      { label: '清空进行中', key: 'clear-in-progress', disabled: busy },
+      { label: '清空全部', key: 'clear-all', disabled: busy },
+      { label: '清空已完成（含源文件）', key: 'clear-done-with-file', disabled: busy },
+      { label: '清空全部（含源文件）', key: 'clear-all-with-file', disabled: busy },
+      { type: 'divider', key: 'd-refresh' },
+      { label: '刷新', key: 'refresh', disabled: loading.value || loggedOut.value }
+    ]
     if (ctxTarget.value && selectedTasks.value.length > 0) {
-      const count = selectedTasks.value.length
-      options.push({
-        label: count > 1 ? `删除所选（${count}）` : '删除任务',
-        key: 'delete',
-        disabled: busy
-      })
-      options.push({
-        label: count > 1 ? `删除所选并删源文件（${count}）` : '删除任务与源文件',
-        key: 'delete-with-file',
-        disabled: busy
-      })
-      options.push({ type: 'divider', key: 'd-clear' })
+      const n = selectedTasks.value.length
+      const first = selectedTasks.value[0]
+      return [
+        {
+          label: '查看',
+          key: 'view',
+          disabled: busy || n !== 1 || !first || !isCompletedWithFile(first)
+        },
+        { label: '下载', key: 'download', disabled: busy || !hasDownloadableSelected.value },
+        { label: '星标', key: 'star', disabled: busy || !hasDownloadableSelected.value },
+        { label: '复制链接', key: 'copy-link', disabled: busy || !hasCopyableSelected.value },
+        { label: '重试', key: 'retry', disabled: busy || !hasRetryableSelected.value },
+        { type: 'divider', key: 'd-delete' },
+        {
+          label: n > 1 ? `删除所选（${n}）` : '删除任务',
+          key: 'delete',
+          disabled: busy
+        },
+        {
+          label: n > 1 ? `删除所选并删源文件（${n}）` : '删除任务与源文件',
+          key: 'delete-with-file',
+          disabled: busy
+        },
+        { type: 'divider', key: 'd-filter' },
+        ...filterExportClear
+      ]
     }
-
-    options.push({
-      label: '清空已完成',
-      key: 'clear-done',
-      disabled: busy
-    })
-    options.push({
-      label: '清空失败',
-      key: 'clear-failed',
-      disabled: busy
-    })
-    options.push({
-      label: '清空进行中',
-      key: 'clear-in-progress',
-      disabled: busy
-    })
-    options.push({
-      label: '清空全部',
-      key: 'clear-all',
-      disabled: busy
-    })
-    options.push({
-      label: '清空已完成（含源文件）',
-      key: 'clear-done-with-file',
-      disabled: busy
-    })
-    options.push({
-      label: '清空全部（含源文件）',
-      key: 'clear-all-with-file',
-      disabled: busy
-    })
-    options.push({ type: 'divider', key: 'd-refresh' })
-    options.push({ label: '刷新', key: 'refresh', disabled: loading.value || loggedOut.value })
-    return options
+    return [
+      { label: '添加链接任务', key: 'add-urls', disabled: loggedOut.value },
+      { label: '添加 BT 种子任务', key: 'add-bt', disabled: loggedOut.value },
+      { type: 'divider', key: 'd-filter' },
+      ...filterExportClear
+    ]
   })
 
   function onCtxMenuSelect(key: string | number) {
@@ -860,6 +1320,35 @@ export function useCloudDownloadPage() {
     const action = String(key)
 
     switch (action) {
+      case 'view': {
+        const only = selectedTasks.value[0]
+        if (selectedTasks.value.length === 1 && only) void viewTask(only)
+        break
+      }
+      case 'download':
+        void downloadSelectedTasks()
+        break
+      case 'star':
+        void starSelectedTasks()
+        break
+      case 'copy-link':
+        void copySelectedLinks()
+        break
+      case 'retry':
+        requestRetrySelected()
+        break
+      case 'filter':
+        openFilterModal()
+        break
+      case 'export':
+        openExportModal()
+        break
+      case 'add-urls':
+        openAddModal('urls')
+        break
+      case 'add-bt':
+        openAddModal('bt')
+        break
       case 'delete':
         requestDeleteSelected(false)
         break
@@ -913,6 +1402,16 @@ export function useCloudDownloadPage() {
     confirmFolderPicker,
     requestDeleteSelected,
     requestClear,
+    viewTask,
+    downloadSelectedTasks,
+    copySelectedLinks,
+    requestRetrySelected,
+    openFilterModal,
+    submitFilter,
+    resetFilterForm,
+    resetFilter,
+    openExportModal,
+    submitExportLinks,
     onRowContextMenu,
     onCtxMenuSelect,
     ctxMenuShow,
@@ -949,6 +1448,9 @@ export function useCloudDownloadPage() {
     previewingTorrent,
     quotaLabel,
     loggedOut,
+    hasDownloadableSelected,
+    hasCopyableSelected,
+    hasRetryableSelected,
     torrentWantedCount,
     torrentAllSelected,
     torrentWantedSize,
@@ -971,6 +1473,17 @@ export function useCloudDownloadPage() {
     onFolderPickerClosed,
     folderPickerCurrentName,
     ctxMenuOptions,
+    filterModalOpen,
+    filterType,
+    filterKeyword,
+    filterStatus,
+    filterMaxPages,
+    filterActive,
+    filterError,
+    filterSummary,
+    exportModalOpen,
+    exportScope,
+    exporting,
     formatBytes,
     formatDate
   }

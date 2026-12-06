@@ -1,5 +1,5 @@
 import { type DropdownDividerOption, type DropdownOption } from 'naive-ui'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   emptyRecycle,
@@ -17,12 +17,12 @@ import { useMutationNotice } from './useMutationNotice'
 import { useRowSelection } from './useRowSelection'
 import { useSession } from './useSession'
 import { formatBytes, formatDate } from '../utils/format'
+import { isEditableKeyboardTarget } from '../utils/keyboard'
 
 export function useRecyclePage() {
   const { authenticated, liveAccessError, handleAuthError } = useSession()
   const { askConfirm } = useConfirm()
-  const { writeError, mutationNotice, closeMutationNotice, applyMutationResult } =
-    useMutationNotice()
+  const { mutationNotice, closeMutationNotice, applyMutationResult } = useMutationNotice()
   const router = useRouter()
 
   const recycleItems = ref<RecycleItem[]>([])
@@ -34,6 +34,7 @@ export function useRecyclePage() {
   const recycleLoading = ref(false)
   const recycleError = ref<DesktopError | null>(null)
   let recycleRequest = 0
+  let failedOffset = 0
 
   const writing = ref(false)
 
@@ -67,11 +68,17 @@ export function useRecyclePage() {
 
   const recycleRangeLabel = computed(() => {
     if (recycleCount.value === 0) return '共 0 项'
+    if (recycleItems.value.length === 0) return `共 ${recycleCount.value} 项`
     return `第 ${recycleOffset.value + 1}–${recycleOffset.value + recycleItems.value.length} 项，共 ${recycleCount.value} 项`
   })
 
   onMounted(() => {
     if (authenticated.value) void loadRecycle(0)
+    window.addEventListener('keydown', onRecycleKeydown)
+  })
+
+  onUnmounted(() => {
+    window.removeEventListener('keydown', onRecycleKeydown)
   })
 
   watch(authenticated, (value) => {
@@ -103,11 +110,16 @@ export function useRecyclePage() {
     } catch (error) {
       if (request !== recycleRequest) return
       const normalized = toDesktopError(error)
+      failedOffset = nextOffset
       recycleError.value = normalized
       await handleAuthError(normalized)
     } finally {
       if (request === recycleRequest) recycleLoading.value = false
     }
+  }
+
+  function retryRecycle() {
+    if (recycleError.value && !recycleLoading.value) void loadRecycle(failedOffset)
   }
 
   function requestRestoreSelected() {
@@ -125,7 +137,6 @@ export function useRecyclePage() {
       danger: false,
       run: async () => {
         writing.value = true
-        writeError.value = null
         mutationNotice.value = null
         try {
           const result = await restoreRecycle(ids)
@@ -150,7 +161,6 @@ export function useRecyclePage() {
       danger: false,
       run: async () => {
         writing.value = true
-        writeError.value = null
         mutationNotice.value = null
         try {
           const result = await restoreAllRecycle()
@@ -178,7 +188,6 @@ export function useRecyclePage() {
       danger: true,
       run: async () => {
         writing.value = true
-        writeError.value = null
         mutationNotice.value = null
         try {
           const result = await purgeRecycle(ids)
@@ -205,12 +214,15 @@ export function useRecyclePage() {
   function requestEmptyRecycle() {
     askConfirm({
       title: '清空回收站',
-      body: '确认清空回收站中的全部项目？此操作不可恢复，会影响回收站内所有文件与文件夹，不只是当前页。',
+      body:
+        '确认清空回收站中的全部项目？此操作不可恢复，会影响回收站内所有文件与文件夹，不只是当前页。' +
+        (recyclePasswordProtected.value
+          ? ' 当前回收站可能已开启密码保护，开放接口无法提交密码，操作可能失败。'
+          : ''),
       confirmLabel: '清空全部',
       danger: true,
       run: async () => {
         writing.value = true
-        writeError.value = null
         mutationNotice.value = null
         try {
           await emptyRecycle()
@@ -220,8 +232,9 @@ export function useRecyclePage() {
             succeeded: 0,
             failures: [],
             unverified: 0,
-            note:
-              recycleCount.value === 0
+            note: recycleError.value
+              ? '清空请求已提交，但刷新列表失败，请稍后点击刷新确认。'
+              : recycleCount.value === 0
                 ? '已清空并复核为空。'
                 : `清空请求已提交，但复核后仍有 ${recycleCount.value} 项，请刷新确认。`
           }
@@ -230,6 +243,33 @@ export function useRecyclePage() {
         }
       }
     })
+  }
+
+  function onRecycleKeydown(event: KeyboardEvent) {
+    if (event.isComposing || event.defaultPrevented) return
+    if (isEditableKeyboardTarget(event.target)) return
+
+    const meta = event.metaKey || event.ctrlKey
+    const key = event.key
+
+    if (key === 'F5' || (meta && (key === 'r' || key === 'R'))) {
+      event.preventDefault()
+      if (recycleError.value) retryRecycle()
+      else if (!recycleLoading.value) void loadRecycle(0)
+      return
+    }
+
+    if (meta && (key === 'a' || key === 'A')) {
+      event.preventDefault()
+      selectAllPage()
+      return
+    }
+
+    if (key === 'Delete' || key === 'Backspace') {
+      if (writing.value || recycleSelectedItems.value.length === 0) return
+      event.preventDefault()
+      requestPurgeSelected()
+    }
   }
 
   function onRowContextMenu(event: MouseEvent, item: RecycleItem) {
@@ -313,7 +353,7 @@ export function useRecyclePage() {
     onRowContextMenu,
     onCtxMenuSelect,
     authenticated,
-    writeError,
+    retryRecycle,
     mutationNotice,
     closeMutationNotice,
     ctxMenuShow,

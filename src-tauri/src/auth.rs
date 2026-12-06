@@ -468,6 +468,10 @@ impl AuthManager {
         ];
         let status = tokio::select! {
             _ = cancellation(pending.canceled.clone()) => return Err(CoreError::AUTH_CANCELLED),
+            _ = tokio::time::sleep_until(pending.deadline.into()) => {
+                self.clear_pending(login_id);
+                return Err(CoreError::AUTH_EXPIRED);
+            }
             response = self.http.get(QRCODE_STATUS_URL, &query, STATUS_TIMEOUT) => parse_device_status(&response?)?,
         };
         if !self.is_active(login_id) {
@@ -862,16 +866,24 @@ fn parse_device_status(value: &Value) -> Result<DeviceStatus, CoreError> {
     if !envelope.state {
         return Ok(DeviceStatus::Expired);
     }
+    if envelope.code.is_some_and(|code| code != 0) {
+        return Err(crate::http::error_for_code(envelope.code));
+    }
     if envelope.data.is_null() {
         return Ok(DeviceStatus::Waiting);
     }
     let object = json::object(&envelope.data)?;
+    // 未扫码的长轮询正常结束时，服务可返回空对象；非空数据必须携带状态。
+    if object.is_empty() {
+        return Ok(DeviceStatus::Waiting);
+    }
     let status = json::i64(object.get("status").ok_or(CoreError::INVALID_RESPONSE)?)?;
     match status {
         0 => Ok(DeviceStatus::Waiting),
         1 => Ok(DeviceStatus::Scanned),
         2 => Ok(DeviceStatus::Confirmed),
-        -1 | -2 => Ok(DeviceStatus::Canceled),
+        -1 => Ok(DeviceStatus::Expired),
+        -2 => Ok(DeviceStatus::Canceled),
         _ => Err(CoreError::INVALID_RESPONSE),
     }
 }
@@ -963,11 +975,33 @@ mod tests {
         );
         assert_eq!(
             parse_device_status(&json!({"state": 1, "data": {"status": -1}})).unwrap(),
+            DeviceStatus::Expired
+        );
+        assert_eq!(
+            parse_device_status(&json!({"state": 1, "data": {"status": -2}})).unwrap(),
             DeviceStatus::Canceled
         );
         assert_eq!(
             parse_device_status(&json!({"state": 0})).unwrap(),
             DeviceStatus::Expired
+        );
+    }
+
+    #[test]
+    fn idle_poll_waits_but_malformed_events_and_service_errors_do_not() {
+        assert_eq!(
+            parse_device_status(&json!({"state": 1, "code": 0, "message": "", "data": {}})),
+            Ok(DeviceStatus::Waiting)
+        );
+        for data in [json!({"msg": "event"}), json!({"status": 3}), json!([])] {
+            assert_eq!(
+                parse_device_status(&json!({"state": 1, "code": 0, "data": data})),
+                Err(CoreError::INVALID_RESPONSE)
+            );
+        }
+        assert_eq!(
+            parse_device_status(&json!({"state": 1, "code": 406, "data": {}})),
+            Err(CoreError::RATE_LIMITED)
         );
     }
 

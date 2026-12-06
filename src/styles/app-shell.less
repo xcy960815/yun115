@@ -28,3 +28,55 @@
     min-height: 0;
   }
 }
+
+.app-update-banner {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.app-update-banner-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-update-banner-status {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.app-update-banner-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+
+  button {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+
+    &.is-primary {
+      font-weight: 600;
+    }
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}

@@ -101,27 +101,11 @@ pub async fn logout(
         Err(error) if error == CoreError::AUTH_REQUIRED => None,
         Err(error) => return Err(error.into()),
     };
-    let snapshot = core.logout().await?;
-    if let Some(managers) = managers {
-        for task in managers.downloads.snapshot().await {
-            if matches!(
-                task.status,
-                crate::DownloadStatus::Queued | crate::DownloadStatus::Downloading
-            ) {
-                managers.downloads.pause(&task.id).await?;
-            }
-        }
-        for task in managers.uploads.snapshot().await {
-            if matches!(
-                task.status,
-                crate::UploadStatus::Queued
-                    | crate::UploadStatus::Hashing
-                    | crate::UploadStatus::Uploading
-            ) {
-                managers.uploads.pause(&task.id).await?;
-            }
-        }
+    if let Some(managers) = &managers {
+        let _ = managers.downloads.pause_all().await;
+        let _ = managers.uploads.pause_all().await;
     }
+    let snapshot = core.logout().await?;
     Ok(Bootstrap::from_snapshot(snapshot))
 }
 
@@ -252,6 +236,44 @@ pub async fn download_snapshot(
         Err(error) if error == CoreError::AUTH_REQUIRED => Ok(Vec::new()),
         Err(error) => Err(error.into()),
     }
+}
+
+#[tauri::command]
+pub async fn download_remove_tasks(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+    task_ids: Vec<String>,
+    delete_file: bool,
+) -> Result<Vec<String>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
+    Ok(manager.remove_tasks(&task_ids, delete_file).await?)
+}
+
+#[tauri::command]
+pub async fn download_clear_completed(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+) -> Result<Vec<String>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
+    Ok(manager.clear_completed().await?)
+}
+
+#[tauri::command]
+pub async fn download_pause_all(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+) -> Result<Vec<DownloadTaskView>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
+    Ok(manager.pause_all().await?)
+}
+
+#[tauri::command]
+pub async fn download_start_all(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+) -> Result<Vec<DownloadTaskView>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.downloads;
+    Ok(manager.start_all().await?)
 }
 
 #[tauri::command]
@@ -431,6 +453,11 @@ pub async fn read_local_text_file(path: String) -> Result<String, CommandError> 
 }
 
 #[tauri::command]
+pub async fn write_local_text_file(path: String, content: String) -> Result<(), CommandError> {
+    Ok(crate::offline::write_local_text_file(&path, &content).await?)
+}
+
+#[tauri::command]
 pub async fn add_offline_bt(
     core: State<'_, AppCore>,
     request: AddOfflineBtRequest,
@@ -547,4 +574,41 @@ pub async fn upload_retry(
 ) -> Result<UploadTaskView, CommandError> {
     let manager = transfers.current_for(&account_id)?.uploads;
     Ok(manager.retry(&task_id).await?)
+}
+
+#[tauri::command]
+pub async fn upload_remove_tasks(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+    task_ids: Vec<String>,
+) -> Result<Vec<String>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
+    Ok(manager.remove_tasks(&task_ids).await?)
+}
+
+#[tauri::command]
+pub async fn upload_clear_completed(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+) -> Result<Vec<String>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
+    Ok(manager.clear_completed().await?)
+}
+
+#[tauri::command]
+pub async fn upload_pause_all(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+) -> Result<Vec<UploadTaskView>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
+    Ok(manager.pause_all().await?)
+}
+
+#[tauri::command]
+pub async fn upload_start_all(
+    transfers: State<'_, AccountTransfers>,
+    account_id: String,
+) -> Result<Vec<UploadTaskView>, CommandError> {
+    let manager = transfers.current_for(&account_id)?.uploads;
+    Ok(manager.start_all().await?)
 }

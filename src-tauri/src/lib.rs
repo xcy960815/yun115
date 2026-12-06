@@ -62,6 +62,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(magnet_deep_link::PendingMagnetUrls::default());
             {
@@ -144,6 +145,7 @@ pub fn run() {
             commands::delete_offline_task,
             commands::clear_offline_tasks,
             commands::read_local_text_file,
+            commands::write_local_text_file,
             commands::add_offline_bt,
             commands::preview_offline_bt,
             commands::preview_offline_torrent_local,
@@ -157,6 +159,10 @@ pub fn run() {
             commands::upload_resume,
             commands::upload_cancel,
             commands::upload_retry,
+            commands::upload_remove_tasks,
+            commands::upload_clear_completed,
+            commands::upload_pause_all,
+            commands::upload_start_all,
             commands::plan_folder_download,
             commands::download_file,
             commands::download_batch,
@@ -165,6 +171,10 @@ pub fn run() {
             commands::download_cancel,
             commands::download_retry,
             commands::download_snapshot,
+            commands::download_remove_tasks,
+            commands::download_clear_completed,
+            commands::download_pause_all,
+            commands::download_start_all,
             commands::video_open,
             commands::video_save_progress,
             commands::video_close,

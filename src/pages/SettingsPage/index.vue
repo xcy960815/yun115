@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { NButton, NInputNumber, NSpin, NSwitch } from 'naive-ui'
+import { useConfirm } from '../../composables/useConfirm'
+import { useSession } from '../../composables/useSession'
 import { useSettingsPage } from '../../composables/useSettingsPage'
+import { message } from '../../ui/naive'
+
+const { signOut, signingOut } = useSession()
+const { askConfirm } = useConfirm()
 const {
   openSearchResult,
   savedAccounts,
@@ -20,7 +26,12 @@ const {
   clearSettingsSearch,
   checkingUpdate,
   updateCheckNote,
+  updateInfo,
+  updateInstalling,
+  checkUpdatesOnStartup,
   checkForUpdates,
+  setUpdateModalOpen,
+  setCheckUpdatesOnStartup,
   router,
   activeTab,
   searching,
@@ -34,6 +45,19 @@ const {
   categoryLabels,
   searchResults
 } = useSettingsPage()
+
+function requestSignOut() {
+  askConfirm({
+    title: '退出登录',
+    body: '确认退出当前账号？正在进行的上传和下载任务将会暂停。',
+    confirmLabel: '退出登录',
+    danger: false,
+    run: async () => {
+      await signOut()
+      if (accountsError.value) message.error(accountsError.value.message)
+    }
+  })
+}
 </script>
 
 <template>
@@ -88,7 +112,7 @@ const {
         type="primary"
         size="small"
         :loading="userInfoLoading"
-        :disabled="userInfoLoading"
+        :disabled="userInfoLoading || !!switchingAccountId"
         @click="loadUserInfo"
       >
         {{ userInfoLoading ? '正在刷新…' : '刷新' }}
@@ -417,6 +441,34 @@ const {
           </div>
         </div>
 
+        <div v-if="authenticated" class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M14 4h4a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 18 20h-4M10 8l-4 4 4 4M6 12h9"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>退出登录</strong>
+            <p>退出当前账号。正在进行的上传和下载任务将会暂停。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-button
+              secondary
+              size="small"
+              :disabled="signingOut || !!switchingAccountId"
+              @click="requestSignOut"
+            >
+              退出登录
+            </n-button>
+          </div>
+        </div>
+
         <div class="settings-row">
           <span aria-hidden="true" class="settings-row-icon">
             <svg viewBox="0 0 24 24" fill="none">
@@ -432,22 +484,51 @@ const {
           <div class="settings-row-copy">
             <strong>应用更新</strong>
             <p>
-              当前版本 v{{
-                appVersionLabel
-              }}。使用内置更新器检查新版本；未配置更新端点或签名公钥时会提示原因。
+              当前版本 v{{ appVersionLabel }}。通过 GitHub Releases 检查并安装经过签名的在线更新。
             </p>
             <p v-if="updateCheckNote">{{ updateCheckNote }}</p>
           </div>
           <div class="settings-row-control">
             <n-button
+              v-if="updateInfo"
+              type="primary"
+              size="small"
+              :disabled="checkingUpdate"
+              @click="setUpdateModalOpen(true)"
+            >
+              查看 v{{ updateInfo.latestVersion }}
+            </n-button>
+            <n-button
               secondary
               size="small"
               :loading="checkingUpdate"
-              :disabled="checkingUpdate"
-              @click="checkForUpdates"
+              :disabled="checkingUpdate || updateInstalling"
+              @click="checkForUpdates()"
             >
               {{ checkingUpdate ? '正在检查…' : '检查更新' }}
             </n-button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <span aria-hidden="true" class="settings-row-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M12 8v4l2.8 1.8"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="settings-row-copy">
+            <strong>启动时自动检查更新</strong>
+            <p>启动客户端后在后台静默检查是否有新版本；已忽略的版本不会再次弹出提醒。</p>
+          </div>
+          <div class="settings-row-control">
+            <n-switch :value="checkUpdatesOnStartup" @update:value="setCheckUpdatesOnStartup" />
           </div>
         </div>
       </div>

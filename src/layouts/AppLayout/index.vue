@@ -4,20 +4,36 @@ import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import AppSidebar from '../../components/AppSidebar/index.vue'
 import AppTitlebar from '../../components/AppTitlebar/index.vue'
+import UpdateModal from '../../components/UpdateModal/index.vue'
 import { useDownloadListenerLifecycle } from '../../composables/useDownloads'
 import { useUploadListenerLifecycle } from '../../composables/useUploads'
 import { useSession } from '../../composables/useSession'
 import { installMagnetDeepLinkListener } from '../../composables/useMagnetDeepLink'
+import { useUpdaterCheck } from '../../composables/useUpdaterCheck'
 
 const route = useRoute()
 const { bootstrapping, bootstrap, bootError, currentAccountId, phaseTag, loadBootstrap } =
   useSession()
 const { initDownloads } = useDownloadListenerLifecycle()
 const { initUploads } = useUploadListenerLifecycle()
+const {
+  updateInfo,
+  updateBannerDismissed,
+  updateInstalling,
+  updateStage,
+  updateProgress,
+  checkUpdatesOnStartup,
+  checkForUpdates,
+  installUpdate,
+  setUpdateModalOpen,
+  dismissUpdateBanner,
+  ignoreUpdateVersion
+} = useUpdaterCheck(computed(() => bootstrap.value?.appVersion ?? ''))
 
 const showSidebar = computed(() => !bootstrapping.value && !bootError.value && !!bootstrap.value)
 
 let stopMagnetListener: (() => void) | undefined
+let startupUpdateTimer: number | undefined
 
 onMounted(() => {
   void initDownloads()
@@ -26,9 +42,23 @@ onMounted(() => {
   void installMagnetDeepLinkListener().then((stop) => {
     stopMagnetListener = stop
   })
+  if (
+    checkUpdatesOnStartup.value &&
+    typeof window !== 'undefined' &&
+    '__TAURI_INTERNALS__' in window
+  ) {
+    startupUpdateTimer = window.setTimeout(() => {
+      startupUpdateTimer = undefined
+      void checkForUpdates({ silent: true })
+    }, 3000)
+  }
 })
 
 onUnmounted(() => {
+  if (startupUpdateTimer !== undefined) {
+    window.clearTimeout(startupUpdateTimer)
+    startupUpdateTimer = undefined
+  }
   stopMagnetListener?.()
   stopMagnetListener = undefined
 })
@@ -40,9 +70,37 @@ onUnmounted(() => {
     <div class="app-shell-body">
       <AppSidebar />
       <div class="app-main">
+        <div
+          v-if="updateInfo && !updateBannerDismissed"
+          role="status"
+          aria-live="polite"
+          class="app-update-banner"
+        >
+          <span class="app-update-banner-copy">
+            发现新版本 v{{ updateInfo.latestVersion }}（当前 v{{ updateInfo.currentVersion }}）
+          </span>
+          <span v-if="updateInstalling" class="app-update-banner-status">
+            {{
+              updateStage === 'restarting'
+                ? '正在安装并重启…'
+                : updateProgress === null
+                  ? '正在下载更新…'
+                  : `正在下载更新（${updateProgress}%）…`
+            }}
+          </span>
+          <span v-else class="app-update-banner-actions">
+            <button type="button" class="is-primary" @click="installUpdate">立即更新</button>
+            <button type="button" @click="setUpdateModalOpen(true)">查看详情</button>
+            <button type="button" @click="ignoreUpdateVersion(updateInfo.latestVersion)">
+              忽略此版本
+            </button>
+            <button type="button" @click="dismissUpdateBanner">关闭</button>
+          </span>
+        </div>
         <RouterView :key="route.name === 'login' ? 'login' : (currentAccountId ?? 'signed-out')" />
       </div>
     </div>
+    <UpdateModal />
   </div>
 
   <div v-else class="app-shell">

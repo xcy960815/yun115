@@ -39,7 +39,7 @@ fn parse_user_info(value: &Value) -> Result<UserInfo, CoreError> {
     let user_id = json::id(object.get("user_id").ok_or(CoreError::INVALID_RESPONSE)?)?;
 
     let user_name = match object.get("user_name") {
-        None => None,
+        None | Some(Value::Null) => None,
         Some(Value::String(text)) if text.is_empty() => None,
         Some(Value::String(text)) => Some(text.clone()),
         Some(_) => return Err(CoreError::INVALID_RESPONSE),
@@ -60,7 +60,7 @@ fn parse_user_info(value: &Value) -> Result<UserInfo, CoreError> {
         Some(vip) => {
             let vip_object = json::object(vip)?;
             match vip_object.get("level_name") {
-                None => None,
+                None | Some(Value::Null) => None,
                 Some(Value::String(text)) if text.is_empty() => None,
                 Some(Value::String(text)) => Some(text.clone()),
                 Some(_) => return Err(CoreError::INVALID_RESPONSE),
@@ -140,6 +140,21 @@ mod tests {
         assert_eq!(info.user_name, None);
         assert_eq!(info.space_used, None);
         assert_eq!(info.space_total, None);
+        assert_eq!(info.vip_level_name, None);
+    }
+
+    #[test]
+    fn accepts_null_user_name_and_vip_level() {
+        let value = json!({
+            "state": 1,
+            "data": {
+                "user_id": "7",
+                "user_name": null,
+                "vip_info": { "level_name": null }
+            }
+        });
+        let info = parse_user_info(&value).unwrap();
+        assert_eq!(info.user_name, None);
         assert_eq!(info.vip_level_name, None);
     }
 

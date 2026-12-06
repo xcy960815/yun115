@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import type { DesktopError } from './errors'
 
 export type OfflineClearFlag =
@@ -17,6 +17,7 @@ export interface OfflineTask {
   lastUpdate: number | null
   fileId: string | null
   wpPathId: string | null
+  isDirectory: boolean | null
 }
 
 export interface OfflineTaskPage {
@@ -200,4 +201,16 @@ export function pickOfflineLinkFile(): Promise<string | null> {
 
 export function readLocalTextFile(path: string): Promise<string> {
   return invoke<string>('read_local_text_file', { path })
+}
+
+export function pickExportCsvDestination(defaultName: string): Promise<string | null> {
+  return saveDialog({
+    defaultPath: defaultName,
+    title: '保存导出链接',
+    filters: [{ name: 'CSV', extensions: ['csv'] }]
+  })
+}
+
+export function writeLocalTextFile(path: string, content: string): Promise<void> {
+  return invoke<void>('write_local_text_file', { path, content })
 }

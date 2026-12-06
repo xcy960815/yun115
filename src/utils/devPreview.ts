@@ -211,7 +211,8 @@ function sampleOfflinePage(rawArgs: Record<string, unknown>) {
     addTime: Math.floor(Date.now() / 1000) - (index + 1) * 7_200,
     lastUpdate: Math.floor(Date.now() / 1000) - index * 60,
     fileId: index % 2 === 0 ? `devfile-${index}` : null,
-    wpPathId: '0'
+    wpPathId: '0',
+    isDirectory: null
   }))
   const start = (pageNo - 1) * pageSize
   const pageTasks = tasks.slice(start, start + pageSize)
@@ -233,6 +234,8 @@ const DOWNLOAD_SAMPLES = [
     status: 'downloading',
     bytesDone: 734_003_200,
     bytesTotal: 1_342_177_280,
+    speedBps: 18_432_000,
+    createdAt: 1_700_000_000_000,
     error: null
   },
   {
@@ -243,6 +246,8 @@ const DOWNLOAD_SAMPLES = [
     status: 'paused',
     bytesDone: 1_887_436,
     bytesTotal: 6_291_456,
+    speedBps: 0,
+    createdAt: 1_700_000_001_000,
     error: null
   },
   {
@@ -253,6 +258,8 @@ const DOWNLOAD_SAMPLES = [
     status: 'completed',
     bytesDone: 1_073_741_824,
     bytesTotal: 1_073_741_824,
+    speedBps: 0,
+    createdAt: 1_700_000_002_000,
     error: null
   },
   {
@@ -263,6 +270,8 @@ const DOWNLOAD_SAMPLES = [
     status: 'failed',
     bytesDone: 268_435_456,
     bytesTotal: 943_718_400,
+    speedBps: 0,
+    createdAt: 1_700_000_003_000,
     error: { code: 'DOWNLOAD_FAILED', message: '示例：网络中断，已保留分片' }
   },
   {
@@ -273,6 +282,8 @@ const DOWNLOAD_SAMPLES = [
     status: 'queued',
     bytesDone: 0,
     bytesTotal: 12_288,
+    speedBps: 0,
+    createdAt: 1_700_000_004_000,
     error: null
   }
 ]
@@ -287,6 +298,8 @@ const UPLOAD_SAMPLES = [
     status: 'uploading',
     bytesDone: 528_482_304,
     bytesTotal: 1_342_177_280,
+    speedBps: 18_432_000,
+    createdAt: 1_700_000_000_000,
     instant: false,
     error: null
   },
@@ -299,6 +312,8 @@ const UPLOAD_SAMPLES = [
     status: 'hashing',
     bytesDone: 0,
     bytesTotal: 2_097_152,
+    speedBps: 0,
+    createdAt: 1_700_000_001_000,
     instant: false,
     error: null
   },
@@ -311,6 +326,8 @@ const UPLOAD_SAMPLES = [
     status: 'completed',
     bytesDone: 4_194_304,
     bytesTotal: 4_194_304,
+    speedBps: 0,
+    createdAt: 1_700_000_002_000,
     instant: true,
     error: null
   },
@@ -323,6 +340,8 @@ const UPLOAD_SAMPLES = [
     status: 'failed',
     bytesDone: 1_048_576,
     bytesTotal: 8_388_608,
+    speedBps: 0,
+    createdAt: 1_700_000_003_000,
     error: { code: 'UPLOAD_FAILED', message: '示例：上传连接中断' }
   },
   {
@@ -334,6 +353,8 @@ const UPLOAD_SAMPLES = [
     status: 'queued',
     bytesDone: 0,
     bytesTotal: 12_288,
+    speedBps: 0,
+    createdAt: 1_700_000_004_000,
     instant: false,
     error: null
   }
@@ -393,12 +414,15 @@ function invoke(command: string, args: Record<string, unknown> = {}): Promise<un
         spaceTotal: 115_343_360_000,
         vipLevelName: '年费 VIP'
       })
-    case 'file_detail':
+    case 'file_detail': {
+      const sample = sampleFiles.find((file) => file.id === args.fileId)
       return Promise.resolve({
         id: String(args.fileId ?? ''),
-        name: sampleFiles.find((file) => file.id === args.fileId)?.name ?? '示例文件',
-        size: 1024 * 1024
+        name: sample?.name ?? '示例文件',
+        size: 1024 * 1024,
+        isDirectory: sample?.isDirectory ?? null
       })
+    }
     case 'analyze_download_speed':
       return Promise.resolve({
         singleSpeed: 524_288_000,

@@ -64,7 +64,9 @@ export function useSession() {
       ...account,
       current: next.authenticated && account.id === next.activeAccountId,
       needsLogin:
-        account.needsLogin || (!next.authenticated && previous?.activeAccountId === account.id)
+        next.authenticated && next.activeAccountId === account.id
+          ? false
+          : account.needsLogin || (!next.authenticated && previous?.activeAccountId === account.id)
     }))
     bootstrap.value = next
   }

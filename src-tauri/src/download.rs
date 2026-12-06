@@ -214,6 +214,8 @@ pub struct DownloadTaskView {
     pub status: DownloadStatus,
     pub bytes_done: u64,
     pub bytes_total: u64,
+    pub speed_bps: u64,
+    pub created_at: i64,
     pub error: Option<CoreError>,
 }
 
@@ -238,9 +240,12 @@ pub struct BatchDownloadOutcome {
 #[derive(Debug)]
 struct TaskState {
     status: DownloadStatus,
+    /// 已移出队列；emit 不再把任务送回界面。
+    removed: bool,
     file_name: String,
     bytes_done: u64,
     bytes_total: u64,
+    speed_bps: u64,
     error: Option<CoreError>,
 }
 
@@ -298,9 +303,11 @@ impl DownloadTask {
             now_ms(),
             TaskState {
                 status: DownloadStatus::Queued,
+                removed: false,
                 file_name,
                 bytes_done: 0,
                 bytes_total: 0,
+                speed_bps: 0,
                 error: None,
             },
         )
@@ -360,11 +367,16 @@ impl DownloadTask {
             status: state.status,
             bytes_done: state.bytes_done,
             bytes_total: state.bytes_total,
+            speed_bps: state.speed_bps,
+            created_at: self.created_at,
             error: state.error,
         })
     }
 
     fn emit(&self, sink: &DownloadSink) {
+        if self.with_state(|state| state.removed) {
+            return;
+        }
         (sink)(&self.view());
     }
 
@@ -376,6 +388,7 @@ impl DownloadTask {
             ) {
                 state.status = DownloadStatus::Paused;
                 state.error = None;
+                state.speed_bps = 0;
                 true
             } else {
                 false
@@ -395,6 +408,7 @@ impl DownloadTask {
             }
             state.status = DownloadStatus::Queued;
             state.error = None;
+            state.speed_bps = 0;
             Ok(())
         })?;
         self.send_control(TaskControl::Run);
@@ -408,6 +422,7 @@ impl DownloadTask {
             } else {
                 state.status = DownloadStatus::Cancelled;
                 state.error = None;
+                state.speed_bps = 0;
                 true
             }
         });
@@ -446,6 +461,17 @@ impl DownloadTask {
         });
     }
 
+    fn set_bytes_and_speed(&self, bytes_done: u64, speed_bps: u64) {
+        self.with_state(|state| {
+            state.bytes_done = bytes_done;
+            state.speed_bps = if state.status == DownloadStatus::Downloading {
+                speed_bps
+            } else {
+                0
+            };
+        });
+    }
+
     fn complete(&self, bytes_done: u64, sink: &DownloadSink) {
         let changed = self.with_state(|state| {
             if matches!(
@@ -457,6 +483,7 @@ impl DownloadTask {
                 // 发布成功后即使暂停命令抢先改了状态，文件也已经完整落盘。
                 state.status = DownloadStatus::Completed;
                 state.bytes_done = bytes_done;
+                state.speed_bps = 0;
                 state.error = None;
                 true
             }
@@ -473,6 +500,7 @@ impl DownloadTask {
                 DownloadStatus::Queued | DownloadStatus::Downloading
             ) {
                 state.status = DownloadStatus::Failed;
+                state.speed_bps = 0;
                 state.error = Some(error);
                 true
             } else {
@@ -493,6 +521,7 @@ impl DownloadTask {
             state.status = DownloadStatus::Queued;
             state.bytes_done = 0;
             state.bytes_total = 0;
+            state.speed_bps = 0;
             state.error = None;
             Ok(())
         })?;
@@ -555,9 +584,11 @@ fn restore_task(record: TaskRecord, scope: Option<&str>) -> Option<Arc<DownloadT
         record.created_at,
         TaskState {
             status,
+            removed: false,
             file_name,
             bytes_done,
             bytes_total: record.bytes_total,
+            speed_bps: 0,
             error: None,
         },
     );
@@ -835,6 +866,13 @@ impl DownloadManager {
             .worker_lock
             .try_lock()
             .map_err(|_| CoreError::DOWNLOAD_BUSY)?;
+        if self.inner.tasks.read().await.values().any(|other| {
+            other.id != task.id
+                && other.destination == task.destination
+                && !other.status().is_terminal()
+        }) {
+            return Err(CoreError::TASK_CONFLICT);
+        }
         let view = task.reset_for_retry()?;
         drop(guard);
         let _ = self.inner.persist().await;
@@ -848,6 +886,148 @@ impl DownloadManager {
             self.inner.tasks.read().await.values().cloned().collect();
         tasks.sort_by_key(|task| task.created_at);
         tasks.iter().map(|task| task.view()).collect()
+    }
+
+    pub async fn remove_tasks(
+        &self,
+        task_ids: &[String],
+        delete_file: bool,
+    ) -> Result<Vec<String>, CoreError> {
+        if task_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut removed = Vec::new();
+        {
+            let mut tasks = self.inner.tasks.write().await;
+            for id in task_ids {
+                if let Some(task) = tasks.remove(id) {
+                    removed.push((id.clone(), task));
+                }
+            }
+        }
+        let mut removed_ids = Vec::with_capacity(removed.len());
+        for (id, task) in removed {
+            removed_ids.push(id);
+            let (was_completed, cancel) = task.with_state(|state| {
+                let was_completed = state.status == DownloadStatus::Completed;
+                let cancel = !state.status.is_terminal();
+                state.removed = true;
+                if cancel {
+                    state.status = DownloadStatus::Cancelled;
+                    state.speed_bps = 0;
+                }
+                (was_completed, cancel)
+            });
+            if cancel {
+                task.send_control(TaskControl::Cancel);
+            }
+            let _guard = task.worker_lock.lock().await;
+            remove_temp_file(&task).await;
+            if delete_file
+                && was_completed
+                && let Ok(meta) = fs::symlink_metadata(&task.destination).await
+                && !meta.file_type().is_symlink()
+                && meta.is_file()
+            {
+                let _ = fs::remove_file(&task.destination).await;
+            }
+        }
+        if !removed_ids.is_empty() {
+            self.inner.persist().await?;
+        }
+        Ok(removed_ids)
+    }
+
+    pub async fn clear_completed(&self) -> Result<Vec<String>, CoreError> {
+        let removed_ids = {
+            let mut tasks = self.inner.tasks.write().await;
+            let ids: Vec<String> = tasks
+                .iter()
+                .filter(|(_, task)| task.status() == DownloadStatus::Completed)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &ids {
+                tasks.remove(id);
+            }
+            ids
+        };
+        if !removed_ids.is_empty() {
+            self.inner.persist().await?;
+        }
+        Ok(removed_ids)
+    }
+
+    pub async fn pause_all(&self) -> Result<Vec<DownloadTaskView>, CoreError> {
+        let mut tasks: Vec<Arc<DownloadTask>> = {
+            let tasks = self.inner.tasks.read().await;
+            tasks
+                .values()
+                .filter(|task| {
+                    matches!(
+                        task.status(),
+                        DownloadStatus::Queued | DownloadStatus::Downloading
+                    )
+                })
+                .cloned()
+                .collect()
+        };
+        tasks.sort_by_key(|task| task.created_at);
+        let mut views = Vec::new();
+        for task in tasks {
+            let view = task.pause_user(&self.inner.sink);
+            if view.status == DownloadStatus::Paused {
+                views.push(view);
+            }
+        }
+        if !views.is_empty() {
+            self.inner.persist().await?;
+        }
+        Ok(views)
+    }
+
+    pub async fn start_all(&self) -> Result<Vec<DownloadTaskView>, CoreError> {
+        let mut tasks: Vec<Arc<DownloadTask>> =
+            self.inner.tasks.read().await.values().cloned().collect();
+        tasks.sort_by_key(|task| task.created_at);
+        let mut started = Vec::new();
+        let mut claimed = HashSet::new();
+        for task in tasks {
+            let status = task.status();
+            if !matches!(
+                status,
+                DownloadStatus::Paused | DownloadStatus::Failed | DownloadStatus::Cancelled
+            ) {
+                continue;
+            }
+            let occupied = claimed.contains(&task.destination)
+                || self.inner.tasks.read().await.values().any(|other| {
+                    other.id != task.id
+                        && other.destination == task.destination
+                        && !other.status().is_terminal()
+                });
+            if occupied {
+                continue;
+            }
+            if status == DownloadStatus::Paused
+                && let Ok(view) = task.resume_user()
+            {
+                claimed.insert(task.destination.clone());
+                self.spawn_worker(task);
+                started.push(view);
+            } else if matches!(status, DownloadStatus::Failed | DownloadStatus::Cancelled)
+                && let Ok(guard) = task.worker_lock.try_lock()
+                && let Ok(view) = task.reset_for_retry()
+            {
+                drop(guard);
+                claimed.insert(task.destination.clone());
+                self.spawn_worker(task.clone());
+                started.push(view);
+            }
+        }
+        if !started.is_empty() {
+            self.inner.persist().await?;
+        }
+        Ok(started)
     }
 
     /// 恢复上次退出时未完成的任务；是否已登录由 worker 在取 token 时判定。
@@ -1163,7 +1343,8 @@ async fn run_download_task(
                 .await
                 .map_err(|_| CoreError::LOCAL_FILE)?;
         }
-        let mut last_emit = Instant::now() - PROGRESS_INTERVAL;
+        let mut speed_window_start = Instant::now();
+        let mut speed_window_bytes = 0u64;
         loop {
             tokio::select! {
                 changed = control_rx.changed() => {
@@ -1208,10 +1389,20 @@ async fn run_download_task(
                         .await
                         .map_err(|_| CoreError::LOCAL_FILE)?;
                     done += bytes.len() as u64;
-                    task.set_bytes(done);
-                    if last_emit.elapsed() >= PROGRESS_INTERVAL {
-                        last_emit = Instant::now();
+                    speed_window_bytes += bytes.len() as u64;
+                    if speed_window_start.elapsed() >= PROGRESS_INTERVAL {
+                        let elapsed = speed_window_start.elapsed().as_secs_f64();
+                        let bps = if elapsed > 0.05 {
+                            (speed_window_bytes as f64 / elapsed).round() as u64
+                        } else {
+                            0
+                        };
+                        task.set_bytes_and_speed(done, bps);
                         task.emit(sink);
+                        speed_window_start = Instant::now();
+                        speed_window_bytes = 0;
+                    } else {
+                        task.set_bytes(done);
                     }
                     tokio::select! {
                         _ = rate.wait(bytes.len()) => {}
@@ -1892,6 +2083,247 @@ mod tests {
         assert_eq!(limits.concurrency(), 5);
         assert_eq!(limits.rate_limit_bps(), 128 * 1024);
     }
+
+    #[tokio::test]
+    async fn remove_tasks_respects_delete_file_and_skips_symlinks() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let directory = temporary_directory();
+        let events = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&events);
+        let sink: DownloadSink = Arc::new(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        let http = HttpClient::new().unwrap();
+        let auth = Arc::new(AuthManager::new_test(http.clone(), "123456".to_owned()));
+        let manager = DownloadManager::new(
+            auth,
+            http,
+            sink.clone(),
+            directory.clone(),
+            DownloadLimits::new(3, 0),
+        );
+        let kept_path = directory.join("kept.txt");
+        let deleted_path = directory.join("deleted.txt");
+        let target_path = directory.join("target.txt");
+        let link_path = directory.join("link.txt");
+        let failed_path = directory.join("failed.txt");
+        std::fs::write(&kept_path, b"keep").unwrap();
+        std::fs::write(&deleted_path, b"delete").unwrap();
+        std::fs::write(&target_path, b"target").unwrap();
+        std::fs::write(&failed_path, b"failed").unwrap();
+        std::os::unix::fs::symlink(&target_path, &link_path).unwrap();
+
+        let kept = validate_inputs("1", kept_path.to_str().unwrap(), None).unwrap();
+        let deleted = validate_inputs("2", deleted_path.to_str().unwrap(), None).unwrap();
+        let link = validate_inputs("3", link_path.to_str().unwrap(), None).unwrap();
+        let failed = validate_inputs("4", failed_path.to_str().unwrap(), None).unwrap();
+        deleted.with_state(|state| state.status = DownloadStatus::Completed);
+        link.with_state(|state| state.status = DownloadStatus::Completed);
+        failed.with_state(|state| state.status = DownloadStatus::Failed);
+        let kept_id = kept.id().to_owned();
+        let deleted_id = deleted.id().to_owned();
+        let link_id = link.id().to_owned();
+        let failed_id = failed.id().to_owned();
+        {
+            let mut tasks = manager.inner.tasks.write().await;
+            tasks.insert(kept_id.clone(), kept.clone());
+            tasks.insert(deleted_id.clone(), deleted.clone());
+            tasks.insert(link_id.clone(), link.clone());
+            tasks.insert(failed_id.clone(), failed.clone());
+        }
+
+        assert!(manager.remove_tasks(&[], true).await.unwrap().is_empty());
+        assert_eq!(
+            manager
+                .remove_tasks(std::slice::from_ref(&kept_id), false)
+                .await
+                .unwrap(),
+            vec![kept_id]
+        );
+        assert!(kept_path.is_file());
+
+        assert_eq!(
+            manager
+                .remove_tasks(
+                    &[
+                        deleted_id.clone(),
+                        link_id.clone(),
+                        failed_id.clone(),
+                        "missing".to_owned(),
+                    ],
+                    true,
+                )
+                .await
+                .unwrap(),
+            vec![deleted_id, link_id, failed_id]
+        );
+        assert!(!deleted_path.exists());
+        assert!(
+            link_path
+                .symlink_metadata()
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&target_path).unwrap(), b"target");
+        assert!(failed_path.is_file());
+        assert!(manager.snapshot().await.is_empty());
+        kept.emit(&sink);
+        deleted.emit(&sink);
+        failed.emit(&sink);
+        assert_eq!(events.load(Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn retry_rejects_active_task_on_same_destination() {
+        let directory = temporary_directory();
+        let manager = sample_manager(directory.clone());
+        let path = directory.join("same.txt");
+        let failed = validate_inputs("1", path.to_str().unwrap(), None).unwrap();
+        let active = validate_inputs("2", path.to_str().unwrap(), None).unwrap();
+        failed.with_state(|state| state.status = DownloadStatus::Failed);
+        let failed_id = failed.id().to_owned();
+        {
+            let mut tasks = manager.inner.tasks.write().await;
+            tasks.insert(failed.id().to_owned(), failed);
+            tasks.insert(active.id().to_owned(), active);
+        }
+
+        assert_eq!(
+            manager.retry(&failed_id).await.unwrap_err(),
+            CoreError::TASK_CONFLICT
+        );
+        assert_eq!(
+            manager.task(&failed_id).await.unwrap().status(),
+            DownloadStatus::Failed
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn clear_completed_removes_only_completed_and_keeps_files() {
+        let directory = temporary_directory();
+        let manager = sample_manager(directory.clone());
+        let done_path = directory.join("done.txt");
+        let failed_path = directory.join("failed.txt");
+        std::fs::write(&done_path, b"done").unwrap();
+        std::fs::write(&failed_path, b"failed").unwrap();
+        let done = validate_inputs("1", done_path.to_str().unwrap(), None).unwrap();
+        let failed = validate_inputs("2", failed_path.to_str().unwrap(), None).unwrap();
+        done.with_state(|state| state.status = DownloadStatus::Completed);
+        failed.with_state(|state| state.status = DownloadStatus::Failed);
+        let done_id = done.id().to_owned();
+        let failed_id = failed.id().to_owned();
+        {
+            let mut tasks = manager.inner.tasks.write().await;
+            tasks.insert(done_id.clone(), done);
+            tasks.insert(failed_id.clone(), failed);
+        }
+
+        assert_eq!(
+            manager.clear_completed().await.unwrap(),
+            vec![done_id.clone()]
+        );
+        assert!(done_path.is_file());
+        assert!(failed_path.is_file());
+        let snapshot = manager.snapshot().await;
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].id, failed_id);
+        assert_eq!(snapshot[0].status, DownloadStatus::Failed);
+        assert!(manager.clear_completed().await.unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn pause_all_and_start_all_transition_tasks() {
+        let directory = temporary_directory();
+        let manager = sample_manager(directory.clone());
+        let mut queued =
+            validate_inputs("1", directory.join("queued.txt").to_str().unwrap(), None).unwrap();
+        let mut downloading = validate_inputs(
+            "2",
+            directory.join("downloading.txt").to_str().unwrap(),
+            None,
+        )
+        .unwrap();
+        let mut paused =
+            validate_inputs("3", directory.join("paused.txt").to_str().unwrap(), None).unwrap();
+        let mut failed =
+            validate_inputs("4", directory.join("failed.txt").to_str().unwrap(), None).unwrap();
+        let mut cancelled =
+            validate_inputs("5", directory.join("cancelled.txt").to_str().unwrap(), None).unwrap();
+        let completed =
+            validate_inputs("6", directory.join("completed.txt").to_str().unwrap(), None).unwrap();
+        Arc::get_mut(&mut queued).unwrap().created_at = 1;
+        Arc::get_mut(&mut downloading).unwrap().created_at = 2;
+        Arc::get_mut(&mut paused).unwrap().created_at = 3;
+        Arc::get_mut(&mut failed).unwrap().created_at = 4;
+        Arc::get_mut(&mut cancelled).unwrap().created_at = 5;
+        downloading.with_state(|state| {
+            state.status = DownloadStatus::Downloading;
+            state.speed_bps = 4096;
+        });
+        paused.with_state(|state| state.status = DownloadStatus::Paused);
+        paused.send_control(TaskControl::Pause);
+        failed.with_state(|state| state.status = DownloadStatus::Failed);
+        cancelled.with_state(|state| state.status = DownloadStatus::Cancelled);
+        completed.with_state(|state| state.status = DownloadStatus::Completed);
+        let queued_id = queued.id().to_owned();
+        let downloading_id = downloading.id().to_owned();
+        let paused_id = paused.id().to_owned();
+        let failed_id = failed.id().to_owned();
+        let cancelled_id = cancelled.id().to_owned();
+        let completed_id = completed.id().to_owned();
+        {
+            let mut tasks = manager.inner.tasks.write().await;
+            for task in [queued, downloading, paused, failed, cancelled, completed] {
+                tasks.insert(task.id().to_owned(), task);
+            }
+        }
+
+        let paused_views = manager.pause_all().await.unwrap();
+        assert_eq!(paused_views.len(), 2);
+        assert_eq!(paused_views[0].id, queued_id);
+        assert_eq!(paused_views[0].created_at, 1);
+        assert_eq!(paused_views[1].id, downloading_id);
+        assert_eq!(paused_views[1].created_at, 2);
+        assert!(
+            paused_views
+                .iter()
+                .all(|view| view.status == DownloadStatus::Paused && view.speed_bps == 0)
+        );
+
+        let started = manager.start_all().await.unwrap();
+        assert_eq!(
+            started
+                .iter()
+                .map(|view| view.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                queued_id.as_str(),
+                downloading_id.as_str(),
+                paused_id.as_str(),
+                failed_id.as_str(),
+                cancelled_id.as_str(),
+            ]
+        );
+        assert!(
+            started
+                .iter()
+                .all(|view| view.status == DownloadStatus::Queued && view.speed_bps == 0)
+        );
+        let completed_view = manager
+            .snapshot()
+            .await
+            .into_iter()
+            .find(|view| view.id == completed_id)
+            .unwrap();
+        assert_eq!(completed_view.status, DownloadStatus::Completed);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
     #[test]
     fn account_partial_files_cannot_be_reused_by_another_account() {
         let directory = temporary_directory();

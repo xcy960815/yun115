@@ -179,6 +179,7 @@ pub struct FileDetail {
     pub id: String,
     pub name: String,
     pub size: Option<u64>,
+    pub is_directory: Option<bool>,
 }
 
 pub async fn list_files(
@@ -497,7 +498,10 @@ fn parse_search_page(value: &Value, query: &SearchQuery) -> Result<CloudPage, Co
     }
 
     // 搜索接口不返回面包屑 path；前端在搜索态自行展示。
-    let has_more = offset.saturating_add(files.len() as u64) < count;
+    // 下一页会越过官方 offset+limit 上限时不再续页。
+    let next_offset = offset.saturating_add(files.len() as u64);
+    let has_more = next_offset < count
+        && next_offset.saturating_add(limit) <= SearchQuery::MAX_OFFSET_PLUS_LIMIT;
     Ok(CloudPage {
         files,
         path: Vec::new(),
@@ -600,6 +604,7 @@ fn parse_detail(value: &Value, requested_id: &str) -> Result<FileDetail, CoreErr
         id: detail.id,
         name: detail.name,
         size: detail.size,
+        is_directory: detail.is_directory,
     })
 }
 
@@ -608,6 +613,7 @@ struct DetailShape {
     id: String,
     name: String,
     size: Option<u64>,
+    is_directory: Option<bool>,
 }
 
 fn parse_detail_shape(value: &Value, requested_id: &str) -> Result<DetailShape, CoreError> {
@@ -624,7 +630,20 @@ fn parse_detail_shape(value: &Value, requested_id: &str) -> Result<DetailShape, 
     } else {
         json::optional_u64(object.get("size_byte"))?
     };
-    Ok(DetailShape { id, name, size })
+    let is_directory = match object.get("file_category") {
+        None | Some(Value::Null) => None,
+        Some(value) => match json::u64(value)? {
+            0 => Some(true),
+            1 => Some(false),
+            _ => return Err(CoreError::INVALID_RESPONSE),
+        },
+    };
+    Ok(DetailShape {
+        id,
+        name,
+        size,
+        is_directory,
+    })
 }
 
 const MAX_NAME_CHARS: usize = 255;
@@ -805,7 +824,7 @@ async fn download_range_sha1(
     let url = get_download_url(http, access_token, &source).await?;
     let range = format!("bytes={start}-{end}");
     let response = http
-        .raw_client()
+        .stream_client()
         .get(&url)
         .header("Range", &range)
         .timeout(SIGN_RANGE_TIMEOUT)
@@ -1006,6 +1025,9 @@ pub async fn restore_all_recycle(
             limit: MAX_RECYCLE_PAGE_SIZE,
         };
         let page = list_recycle(http, access_token, &query).await?;
+        if page.items.is_empty() {
+            break;
+        }
         pages += 1;
         offset += page.items.len() as u64;
         for item in &page.items {
@@ -1612,6 +1634,27 @@ mod tests {
     }
 
     #[test]
+    fn search_has_more_stops_before_offset_cap() {
+        let mut query = search_query();
+        query.offset = 9950;
+        query.limit = 50;
+        let page = json!({
+            "state": true,
+            "data": [{
+                "file_id": "1",
+                "parent_id": "0",
+                "file_name": "a",
+                "file_category": 0
+            }],
+            "count": 20_000,
+            "limit": 50,
+            "offset": 9950
+        });
+        let parsed = parse_search_page(&page, &query).unwrap();
+        assert!(!parsed.has_more);
+    }
+
+    #[test]
     fn rejects_invalid_search_queries() {
         let mut query = search_query();
         query.keyword = "   ".to_owned();
@@ -1663,6 +1706,55 @@ mod tests {
         let serialized = serde_json::to_value(&detail).unwrap();
         assert!(!serialized.to_string().contains("private-pick-code"));
         assert!(!serialized.to_string().contains("sha1"));
+        assert_eq!(detail.is_directory, None);
+    }
+
+    #[test]
+    fn parses_detail_file_category() {
+        let base = json!({
+            "state": true,
+            "data": {
+                "file_id": "98765432109876543210",
+                "file_name": "记录.txt",
+                "file_size": 1024
+            }
+        });
+        let mut directory = base.clone();
+        directory["data"]["file_category"] = json!(0);
+        assert_eq!(
+            parse_detail(&directory, "98765432109876543210")
+                .unwrap()
+                .is_directory,
+            Some(true)
+        );
+        let mut file = base.clone();
+        file["data"]["file_category"] = json!(1);
+        assert_eq!(
+            parse_detail(&file, "98765432109876543210")
+                .unwrap()
+                .is_directory,
+            Some(false)
+        );
+        assert_eq!(
+            parse_detail(&base, "98765432109876543210")
+                .unwrap()
+                .is_directory,
+            None
+        );
+        let mut absent = base.clone();
+        absent["data"]["file_category"] = json!(null);
+        assert_eq!(
+            parse_detail(&absent, "98765432109876543210")
+                .unwrap()
+                .is_directory,
+            None
+        );
+        let mut invalid = base.clone();
+        invalid["data"]["file_category"] = json!(2);
+        assert_eq!(
+            parse_detail(&invalid, "98765432109876543210").unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
     }
 
     #[test]

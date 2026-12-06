@@ -1,5 +1,17 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NDropdown, NInput, NModal, NSpin, NSwitch } from 'naive-ui'
+import {
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NInput,
+  NInputNumber,
+  NModal,
+  NRadio,
+  NRadioGroup,
+  NSelect,
+  NSpin,
+  NSwitch
+} from 'naive-ui'
 import { useCloudDownloadPage } from '../../composables/useCloudDownloadPage'
 import ListEmptyState from '../../components/ListEmptyState/index.vue'
 
@@ -31,6 +43,16 @@ const {
   confirmFolderPicker,
   requestDeleteSelected,
   requestClear,
+  viewTask,
+  downloadSelectedTasks,
+  copySelectedLinks,
+  requestRetrySelected,
+  openFilterModal,
+  submitFilter,
+  resetFilterForm,
+  resetFilter,
+  openExportModal,
+  submitExportLinks,
   onRowContextMenu,
   onCtxMenuSelect,
   ctxMenuShow,
@@ -67,6 +89,9 @@ const {
   previewingTorrent,
   quotaLabel,
   loggedOut,
+  hasDownloadableSelected,
+  hasCopyableSelected,
+  hasRetryableSelected,
   torrentWantedCount,
   torrentAllSelected,
   torrentWantedSize,
@@ -89,9 +114,27 @@ const {
   onFolderPickerClosed,
   folderPickerCurrentName,
   ctxMenuOptions,
+  filterModalOpen,
+  filterType,
+  filterKeyword,
+  filterStatus,
+  filterMaxPages,
+  filterActive,
+  filterError,
+  filterSummary,
+  exportModalOpen,
+  exportScope,
+  exporting,
   formatBytes,
   formatDate
 } = useCloudDownloadPage()
+
+const filterStatusOptions = [
+  { label: '全部', value: 'all' },
+  { label: '已完成', value: 'done' },
+  { label: '已失败', value: 'failed' },
+  { label: '进行中', value: 'inProgress' }
+]
 </script>
 
 <template>
@@ -202,6 +245,49 @@ const {
 
       <button
         type="button"
+        :disabled="writing || loggedOut || !hasDownloadableSelected"
+        @click="downloadSelectedTasks"
+        class="files-action"
+      >
+        下载
+      </button>
+      <button
+        type="button"
+        :disabled="writing || loggedOut || !hasCopyableSelected"
+        @click="copySelectedLinks"
+        class="files-action"
+      >
+        复制链接
+      </button>
+      <button
+        type="button"
+        :disabled="writing || loggedOut || !hasRetryableSelected"
+        @click="requestRetrySelected"
+        class="files-action"
+      >
+        重试
+      </button>
+      <button
+        type="button"
+        :disabled="loading || loggedOut"
+        @click="openFilterModal"
+        class="files-action"
+      >
+        筛选
+      </button>
+      <button
+        type="button"
+        :disabled="exporting || loggedOut"
+        @click="openExportModal"
+        class="files-action"
+      >
+        导出链接
+      </button>
+
+      <span class="files-action-divider" />
+
+      <button
+        type="button"
         :disabled="writing || loggedOut"
         @click="requestClear('done')"
         class="files-action"
@@ -259,6 +345,13 @@ const {
       <n-button text type="primary" @click="loadTasks(1)">重试</n-button>
     </p>
 
+    <div v-if="filterActive" class="cloud-filter-bar">
+      <span>{{ filterSummary }}</span>
+      <button type="button" :disabled="loading" @click="resetFilter" class="files-link-btn">
+        重置筛选
+      </button>
+    </div>
+
     <section class="files-table-wrap">
       <n-spin :show="loading">
         <div v-if="tasks.length" @contextmenu="onEmptyContextMenu" class="files-table-scroll">
@@ -278,9 +371,10 @@ const {
                 v-for="task in tasks"
                 :key="task.infoHash"
                 @contextmenu="onRowContextMenu($event, task)"
+                @dblclick="viewTask(task)"
                 :class="[rowChecked(task) ? 'is-selected' : undefined]"
               >
-                <td @click.stop>
+                <td @click.stop @dblclick.stop>
                   <n-checkbox
                     size="small"
                     :checked="rowChecked(task)"
@@ -769,6 +863,89 @@ const {
               @click="confirmFolderPicker"
             >
               使用此目录
+            </n-button>
+          </div>
+        </footer>
+      </section>
+    </n-modal>
+
+    <n-modal v-model:show="filterModalOpen" :mask-closable="!loading" :close-on-esc="!loading">
+      <section role="dialog" aria-modal="true" aria-label="筛选任务" class="cloud-add-modal">
+        <header class="cloud-add-head">
+          <h2>筛选任务</h2>
+        </header>
+        <div class="cloud-add-body">
+          <label class="cloud-add-label">
+            <span>筛选类型</span>
+            <n-radio-group v-model:value="filterType">
+              <n-radio value="name">名称</n-radio>
+              <n-radio value="regex">名称正则</n-radio>
+              <n-radio value="hash">哈希</n-radio>
+              <n-radio value="url">链接</n-radio>
+            </n-radio-group>
+          </label>
+          <label class="cloud-add-label">
+            <span>关键词</span>
+            <n-input
+              v-model:value="filterKeyword"
+              :disabled="loading || loggedOut"
+              placeholder="名称、正则、哈希或链接"
+            />
+          </label>
+          <label class="cloud-add-label">
+            <span>任务状态</span>
+            <n-select
+              v-model:value="filterStatus"
+              :options="filterStatusOptions"
+              :disabled="loading || loggedOut"
+            />
+          </label>
+          <label class="cloud-add-label">
+            <span>扫描前 N 页</span>
+            <n-input-number
+              v-model:value="filterMaxPages"
+              :min="1"
+              :max="20"
+              :step="1"
+              :disabled="loading || loggedOut"
+            />
+          </label>
+          <p v-if="filterError" class="error-banner">{{ filterError.message }}</p>
+        </div>
+        <footer class="cloud-add-foot">
+          <n-button secondary :disabled="loading" @click="resetFilterForm">重置</n-button>
+          <div class="cloud-add-actions">
+            <n-button secondary :disabled="loading" @click="filterModalOpen = false">取消</n-button>
+            <n-button type="primary" :disabled="loading || loggedOut" @click="submitFilter">
+              {{ loading ? '正在查找…' : '查找' }}
+            </n-button>
+          </div>
+        </footer>
+      </section>
+    </n-modal>
+
+    <n-modal v-model:show="exportModalOpen" :mask-closable="!exporting" :close-on-esc="!exporting">
+      <section role="dialog" aria-modal="true" aria-label="导出链接" class="cloud-add-modal">
+        <header class="cloud-add-head">
+          <h2>导出链接</h2>
+        </header>
+        <div class="cloud-add-body">
+          <label class="cloud-add-label">
+            <span>导出范围</span>
+            <n-radio-group v-model:value="exportScope" :disabled="exporting">
+              <n-radio value="unfinished">导出未完成</n-radio>
+              <n-radio value="finished">导出已完成</n-radio>
+              <n-radio value="all">导出全部</n-radio>
+            </n-radio-group>
+          </label>
+        </div>
+        <footer class="cloud-add-foot">
+          <div class="cloud-add-actions">
+            <n-button secondary :disabled="exporting" @click="exportModalOpen = false">
+              取消
+            </n-button>
+            <n-button type="primary" :disabled="exporting || loggedOut" @click="submitExportLinks">
+              {{ exporting ? '正在导出…' : '立即导出' }}
             </n-button>
           </div>
         </footer>

@@ -7,11 +7,17 @@ import {
   NDropdown,
   NInput,
   NSelect,
-  NSpin
+  NSpin,
+  type InputInst
 } from 'naive-ui'
+import { nextTick, ref, watch } from 'vue'
 import ListEmptyState from '../../components/ListEmptyState/index.vue'
 import VideoPlayerModal from '../../components/VideoPlayerModal/index.vue'
 import { useFilesPage } from '../../composables/useFilesPage'
+
+const renameInputRef = ref<InputInst | null>(null)
+const newFolderInputRef = ref<InputInst | null>(null)
+
 const {
   activateFile,
   analyzeSpeedFlow,
@@ -40,7 +46,6 @@ const {
   detailLoading,
   detailOpen,
   downloadStartError,
-  downloadableSelected,
   dropActive,
   files,
   filesError,
@@ -73,6 +78,7 @@ const {
   planningFolderId,
   playingFile,
   reloadFirstPage,
+  retryFiles,
   renameDraft,
   requestDeleteCurrent,
   requestDeleteSelected,
@@ -92,14 +98,24 @@ const {
   submitSearch,
   toggleOrder,
   toggleSelected,
-  toggleStarFlow,
+  toggleStarFile,
   typeLabel,
   uploadLocalFiles,
+  uploadLocalFolders,
   uploadRunning,
   uploadStartError,
   writeError,
   writing
 } = useFilesPage()
+
+watch(newFolderOpen, (open) => {
+  if (open) void nextTick(() => newFolderInputRef.value?.focus())
+})
+
+function onRenameCtxSelect(key: string | number) {
+  onCtxMenuSelect(key)
+  if (String(key) === 'rename') void nextTick(() => renameInputRef.value?.focus())
+}
 </script>
 
 <template>
@@ -115,7 +131,7 @@ const {
     <section aria-label="文件操作" class="files-actions">
       <button
         type="button"
-        :disabled="writing || filesLoading || uploadRunning"
+        :disabled="writing || filesLoading || searchActive || !authenticated || uploadRunning"
         @click="uploadLocalFiles"
         class="files-action"
       >
@@ -132,7 +148,30 @@ const {
       </button>
       <button
         type="button"
-        :disabled="writing || filesLoading"
+        :disabled="writing || filesLoading || searchActive || !authenticated || uploadRunning"
+        @click="uploadLocalFolders"
+        class="files-action"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M3 7.2A1.7 1.7 0 0 1 4.7 5.5h4l2 2.2h8.6A1.7 1.7 0 0 1 21 9.4v8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 17.4V7.2Z"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M12 17V10m0 0-2.5 2.5M12 10l2.5 2.5"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        上传文件夹
+      </button>
+      <button
+        type="button"
+        :disabled="writing || filesLoading || searchActive || !authenticated"
         @click="openNewFolderForm"
         class="files-action"
       >
@@ -158,7 +197,7 @@ const {
       <button
         type="button"
         :disabled="
-          batchRunning || planningFolderId !== null || writing || downloadableSelected.length === 0
+          batchRunning || planningFolderId !== null || writing || selectedItems.length === 0
         "
         @click="startBatchDownloadFlow"
         class="files-action"
@@ -278,6 +317,7 @@ const {
           spellcheck="false"
           placeholder="搜索文件…"
           :disabled="filesLoading"
+          @clear="clearSearch"
           @keydown.enter.prevent="submitSearch"
         />
         <n-button
@@ -297,18 +337,29 @@ const {
           :options="orderOptions"
           size="small"
           style="width: 104px"
+          :disabled="filesLoading"
           @update:value="reloadFirstPage"
         />
         <button
           v-if="!searchActive"
           type="button"
+          :disabled="filesLoading"
           :title="ascending ? '当前升序，点击切换为降序' : '当前降序，点击切换为升序'"
           @click="toggleOrder"
           :class="['files-tool-btn', 'is-icon']"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <svg v-if="ascending" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
-              d="M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3"
+              d="M12 19V5m0 0-4 4m4-4 4 4"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 5v14m0 0-4-4m4 4 4-4"
               stroke="currentColor"
               stroke-width="1.7"
               stroke-linecap="round"
@@ -321,6 +372,7 @@ const {
           :options="filterOptions"
           size="small"
           style="width: 92px"
+          :disabled="filesLoading"
           @update:value="reloadFirstPage"
         />
         <button
@@ -347,12 +399,14 @@ const {
       <label>
         <span>文件夹名称</span>
         <n-input
+          ref="newFolderInputRef"
           v-model:value="newFolderName"
           maxlength="255"
           autocomplete="off"
           spellcheck="false"
           :disabled="writing"
           @keydown.enter.prevent="submitNewFolder"
+          @keydown.esc.prevent="newFolderOpen = false"
         />
       </label>
       <n-button type="primary" size="small" :disabled="writing" @click="submitNewFolder">
@@ -384,16 +438,13 @@ const {
     </section>
 
     <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
-    <p v-if="filesError" class="error-banner">
-      {{ filesError.message }}
-      <n-button text type="primary" @click="reloadFirstPage">重试</n-button>
-    </p>
     <p v-if="uploadStartError" class="error-banner">
       {{ uploadStartError.message }}
     </p>
 
     <section class="files-table-wrap">
       <button
+        v-if="!filesError"
         type="button"
         :disabled="filesLoading"
         title="刷新"
@@ -412,6 +463,16 @@ const {
       </button>
 
       <n-spin :show="filesLoading">
+        <div
+          v-if="filesError"
+          class="files-load-error"
+          :class="{ 'has-rows': files.length > 0 }"
+          role="status"
+        >
+          <strong>{{ searchActive ? '搜索结果加载失败' : '文件列表加载失败' }}</strong>
+          <span>{{ filesError.message }}</span>
+          <n-button size="small" secondary @click="retryFiles">重试</n-button>
+        </div>
         <div v-if="files.length" @contextmenu="onEmptyContextMenu" class="files-table-scroll">
           <table class="files-table">
             <thead>
@@ -529,7 +590,7 @@ const {
         </div>
         <div v-else-if="filesLoading" class="spin-placeholder" />
         <ListEmptyState
-          v-else
+          v-else-if="!filesError"
           variant="folder"
           :title="!authenticated ? '未登录' : searchActive ? '没有匹配结果' : '此目录为空'"
           @contextmenu="onEmptyContextMenu"
@@ -540,7 +601,7 @@ const {
         </ListEmptyState>
       </n-spin>
 
-      <footer class="files-bottom-bar">
+      <footer v-if="files.length || (!filesError && !filesLoading)" class="files-bottom-bar">
         <button
           type="button"
           :disabled="filesLoading || files.length === 0"
@@ -663,6 +724,7 @@ const {
             <label>
               <span>重命名</span>
               <n-input
+                ref="renameInputRef"
                 v-model:value="renameDraft"
                 maxlength="255"
                 autocomplete="off"
@@ -674,17 +736,23 @@ const {
               secondary
               size="small"
               attr-type="submit"
-              :disabled="writing || searchActive || renameDraft.trim() === selected.name"
+              :disabled="
+                writing ||
+                searchActive ||
+                !renameDraft.trim() ||
+                renameDraft.trim() === selected.name
+              "
             >
               保存名称
             </n-button>
           </form>
+          <p v-if="writeError" class="error-banner">{{ writeError.message }}</p>
           <div class="detail-actions">
             <n-button
               secondary
               size="small"
               :disabled="writing || searchActive"
-              @click="toggleStarFlow"
+              @click="toggleStarFile(selected)"
             >
               {{ selected.starred ? '取消星标' : '加星标' }}
             </n-button>
@@ -741,18 +809,20 @@ const {
       :class="['panel', 'batch-panel']"
     >
       <header class="download-head">
-        <p class="eyebrow">批量下载</p>
+        <p class="eyebrow">{{ batchNotice?.kind === 'upload' ? '批量上传' : '批量下载' }}</p>
         <n-button text type="primary" @click="closeBatchNotice">关闭</n-button>
       </header>
       <p v-if="batchError" class="error-banner">{{ batchError.message }}</p>
       <template v-if="batchNotice">
         <p :class="['muted', 'batch-summary']">
-          已加入 {{ batchNotice.added }} 个下载任务<template v-if="batchNotice.failures.length"
+          已加入 {{ batchNotice.added }} 个{{
+            batchNotice.kind === 'upload' ? '上传任务' : '下载任务'
+          }}<template v-if="batchNotice.failures.length"
             >，{{ batchNotice.failures.length }} 个未加入</template
           >。
         </p>
         <p v-if="batchNotice.note" class="muted">{{ batchNotice.note }}</p>
-        <p v-if="batchNotice.truncated" class="hint">
+        <p v-if="batchNotice.kind === 'download' && batchNotice.truncated" class="hint">
           文件夹内文件超过 500 个，本次仅加入前 500 个。
         </p>
         <ul v-if="batchNotice.failures.length" class="batch-failure-list">
@@ -771,7 +841,7 @@ const {
       :y="ctxMenuY"
       :show="ctxMenuShow"
       :options="ctxMenuOptions"
-      @select="onCtxMenuSelect"
+      @select="onRenameCtxSelect"
       @update:show="onCtxMenuShowUpdate"
     />
 

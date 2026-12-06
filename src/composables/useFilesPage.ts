@@ -1,6 +1,6 @@
 import type { DropdownDividerOption, DropdownOption } from 'naive-ui'
 import { onBeforeUnmount, computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   analyzeDownloadSpeed,
@@ -15,6 +15,7 @@ import {
   pickDownloadDirectory,
   pickSaveDestination,
   pickUploadFiles,
+  pickUploadFolders,
   planFolderDownload,
   renameFile,
   searchFiles,
@@ -51,6 +52,7 @@ interface BatchNotice {
   failures: BatchFailure[]
   truncated: boolean
   note: string | null
+  kind: 'download' | 'upload'
 }
 type PendingTransfer = {
   mode: 'move' | 'copy'
@@ -60,6 +62,7 @@ type PendingTransfer = {
 
 export function useFilesPage() {
   const route = useRoute()
+  const router = useRouter()
   const { authenticated, currentAccountId, liveAccessError, handleAuthError } = useSession()
   const pageAccountId = currentAccountId.value
   let disposed = false
@@ -115,6 +118,7 @@ export function useFilesPage() {
   })
   const filesLoading = ref(false)
   const filesError = ref<DesktopError | null>(null)
+  let failedOffset = 0
   let filesRequest = 0
 
   const selected = ref<CloudFile | null>(null)
@@ -139,6 +143,7 @@ export function useFilesPage() {
   const writing = ref(false)
   const pendingTransfer = ref<PendingTransfer | null>(null)
   const renameDraft = ref('')
+  let uploadRefreshTimer: number | null = null
 
   const {
     ctxMenuShow,
@@ -162,9 +167,6 @@ export function useFilesPage() {
     selectOnly,
     isSelected
   } = useRowSelection(files, (file) => file.id)
-  const downloadableSelected = computed(() =>
-    selectedItems.value.filter((file) => !file.isDirectory)
-  )
   const currentFolderName = computed(() => {
     if (searchActive.value) return `搜索「${searchKeyword.value}」`
     return path.value[path.value.length - 1]?.name ?? '全部文件'
@@ -177,10 +179,7 @@ export function useFilesPage() {
   })
   const bottomSummary = computed(() => {
     if (selectedItems.value.length > 0) {
-      const downloadable = downloadableSelected.value.length
-      return downloadable > 0
-        ? `已选 ${selectedItems.value.length} 项 · 其中 ${downloadable} 个可下载`
-        : `已选 ${selectedItems.value.length} 项`
+      return `已选 ${selectedItems.value.length} 项`
     }
     return rangeLabel.value
   })
@@ -201,6 +200,7 @@ export function useFilesPage() {
   }
 
   function onFilesPageKeydown(event: KeyboardEvent) {
+    if (playingFile.value !== null) return
     if (event.isComposing || event.defaultPrevented) return
     if (isEditableKeyboardTarget(event.target)) return
 
@@ -209,13 +209,14 @@ export function useFilesPage() {
 
     if (key === 'F5' || (meta && (key === 'r' || key === 'R'))) {
       event.preventDefault()
-      reloadFirstPage()
+      if (filesError.value) retryFiles()
+      else if (!filesLoading.value) reloadFirstPage()
       return
     }
 
     if (meta && (key === 'a' || key === 'A')) {
       event.preventDefault()
-      selectAllPage()
+      if (!filesLoading.value) selectAllPage()
       return
     }
 
@@ -238,6 +239,10 @@ export function useFilesPage() {
     dropUnlisten?.()
     dropUnlisten = null
     dropActive.value = false
+    if (uploadRefreshTimer !== null) {
+      window.clearTimeout(uploadRefreshTimer)
+      uploadRefreshTimer = null
+    }
   })
 
   watch(authenticated, (value) => {
@@ -279,30 +284,48 @@ export function useFilesPage() {
 
   async function startBatchDownloadFlow() {
     if (!pageAccountId || !accountIsCurrent()) return
-    if (batchRunning.value || planningFolderId.value || downloadableSelected.value.length === 0) {
+    if (batchRunning.value || planningFolderId.value || selectedItems.value.length === 0) {
       return
     }
-    const filesToDownload = downloadableSelected.value
     batchRunning.value = true
     batchError.value = null
     batchNotice.value = null
     try {
+      const items: { fileId: string; relativePath: string }[] = []
+      let truncated = false
+      for (const item of selectedItems.value) {
+        if (item.isDirectory) {
+          const plan = await planFolderDownload(item.id)
+          if (!accountIsCurrent()) return
+          truncated = truncated || plan.truncated
+          for (const file of plan.files) {
+            items.push({
+              fileId: file.fileId,
+              relativePath: `${item.name}/${file.relativePath}`
+            })
+          }
+        } else {
+          items.push({ fileId: item.id, relativePath: item.name })
+        }
+      }
+      if (items.length === 0) {
+        message.error('所选项目中没有可下载的文件')
+        return
+      }
+      if (items.length > 500) {
+        message.error('单次最多下载 500 个文件，请分批选择')
+        return
+      }
       const directory = await pickDownloadDirectory()
       if (!directory || !accountIsCurrent()) return
-      const outcomes = await startBatchDownload(
-        directory,
-        filesToDownload.map((file) => ({
-          fileId: file.id,
-          relativePath: file.name
-        })),
-        pageAccountId
-      )
+      const outcomes = await startBatchDownload(directory, items, pageAccountId)
       const result = applyBatchOutcomes(outcomes)
       batchNotice.value = {
         added: result.added,
         failures: result.failures,
-        truncated: false,
-        note: null
+        truncated,
+        note: null,
+        kind: 'download'
       }
       clearFileSelection()
     } catch (error) {
@@ -322,12 +345,14 @@ export function useFilesPage() {
     batchNotice.value = null
     try {
       const plan = await planFolderDownload(folder.id)
+      if (!accountIsCurrent()) return
       if (plan.files.length === 0) {
         batchNotice.value = {
           added: 0,
           failures: [],
           truncated: false,
-          note: '该文件夹内没有可下载的文件。'
+          note: '该文件夹内没有可下载的文件。',
+          kind: 'download'
         }
         return
       }
@@ -346,7 +371,8 @@ export function useFilesPage() {
         added: result.added,
         failures: result.failures,
         truncated: plan.truncated,
-        note: null
+        note: null,
+        kind: 'download'
       }
     } catch (error) {
       const normalized = toDesktopError(error)
@@ -366,8 +392,12 @@ export function useFilesPage() {
       const destination = await pickSaveDestination(file.name)
       if (!destination || !accountIsCurrent()) return
       mergeDownloadView(await startDownload(file.id, destination, pageAccountId), pageAccountId)
+      message.success('已添加到下载列表')
     } catch (error) {
-      if (accountIsCurrent()) downloadStartError.value = toDesktopError(error)
+      const normalized = toDesktopError(error)
+      if (accountIsCurrent()) downloadStartError.value = normalized
+      await handleAuthError(normalized)
+      message.error(normalized.message)
     } finally {
       if (accountIsCurrent()) savingPath.value = false
     }
@@ -375,11 +405,6 @@ export function useFilesPage() {
 
   async function loadFiles(nextOffset: number) {
     if (!pageAccountId || !accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      filesError.value = gate
-      return
-    }
     const request = ++filesRequest
     filesLoading.value = true
     filesError.value = null
@@ -414,8 +439,10 @@ export function useFilesPage() {
     } catch (error) {
       if (request !== filesRequest) return
       const normalized = toDesktopError(error)
+      failedOffset = nextOffset
       filesError.value = normalized
       await handleAuthError(normalized)
+      return false
     } finally {
       if (request === filesRequest) filesLoading.value = false
     }
@@ -429,6 +456,7 @@ export function useFilesPage() {
     }
     searchKeyword.value = keyword
     searchActive.value = true
+    newFolderOpen.value = false
     if (filter.value === 'starred') filter.value = 'all'
     void loadFiles(0)
   }
@@ -444,45 +472,61 @@ export function useFilesPage() {
     void loadFiles(0)
   }
 
-  function goRoot() {
+  function retryFiles() {
+    if (filesError.value && !filesLoading.value) void loadFiles(failedOffset)
+  }
+
+  async function goRoot() {
+    const previousFolderId = folderId.value
     folderId.value = '0'
+    newFolderOpen.value = false
     if (searchActive.value) {
       searchInput.value = ''
       searchKeyword.value = ''
       searchActive.value = false
     }
-    void loadFiles(0)
+    if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
+    if ((await loadFiles(0)) === false) folderId.value = previousFolderId
   }
 
-  function goToPath(item: CloudPath) {
+  async function goToPath(item: CloudPath) {
+    const previousFolderId = folderId.value
     folderId.value = item.id
+    newFolderOpen.value = false
     if (searchActive.value) {
       searchInput.value = ''
       searchKeyword.value = ''
       searchActive.value = false
     }
-    void loadFiles(0)
+    if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
+    if ((await loadFiles(0)) === false) folderId.value = previousFolderId
   }
 
-  function goUp() {
+  async function goUp() {
     if (searchActive.value) {
       clearSearch()
       return
     }
     if (!canGoUp.value) return
+    const previousFolderId = folderId.value
     folderId.value = path.value[path.value.length - 2]?.id ?? '0'
-    void loadFiles(0)
+    newFolderOpen.value = false
+    if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
+    if ((await loadFiles(0)) === false) folderId.value = previousFolderId
   }
 
-  function activateFile(file: CloudFile) {
+  async function activateFile(file: CloudFile) {
     if (file.isDirectory) {
+      const previousFolderId = folderId.value
       folderId.value = file.id
+      newFolderOpen.value = false
       if (searchActive.value) {
         searchInput.value = ''
         searchKeyword.value = ''
         searchActive.value = false
       }
-      void loadFiles(0)
+      if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
+      if ((await loadFiles(0)) === false) folderId.value = previousFolderId
       return
     }
     void selectFile(file)
@@ -541,6 +585,7 @@ export function useFilesPage() {
     analyzingSpeed.value = true
     try {
       const info = await analyzeDownloadSpeed(file.id)
+      if (!accountIsCurrent() || selected.value?.id !== file.id) return
       showSpeedAnalysis(info)
     } catch (error) {
       const normalized = toDesktopError(error)
@@ -570,7 +615,7 @@ export function useFilesPage() {
   function openNewFolderForm() {
     const gate = liveAccessError()
     if (gate) {
-      filesError.value = gate
+      writeError.value = gate
       return
     }
     newFolderOpen.value = true
@@ -611,12 +656,19 @@ export function useFilesPage() {
     writeError.value = null
     try {
       const updated = await renameFile(selected.value.id, name)
+      const nextName = updated.name || name
+      const suffix = nextName.includes('.') ? (nextName.split('.').pop() ?? '').toLowerCase() : ''
+      const isVideo = ['mp4', 'mkv', 'mov', 'avi', 'webm', 'm4v', 'ts', 'flv', 'wmv'].includes(
+        suffix
+      )
       selected.value = {
         ...selected.value,
-        name: updated.name || name
+        name: nextName,
+        suffix,
+        isVideo
       }
       files.value = files.value.map((file) =>
-        file.id === selected.value?.id ? { ...file, name: updated.name || name } : file
+        file.id === selected.value?.id ? { ...file, name: nextName, suffix, isVideo } : file
       )
       renameDraft.value = selected.value.name
     } catch (error) {
@@ -628,18 +680,22 @@ export function useFilesPage() {
     }
   }
 
-  async function toggleStarFlow() {
+  async function toggleStarFile(file: CloudFile) {
     if (!pageAccountId || !accountIsCurrent()) return
-    if (!selected.value || writing.value) return
+    if (writing.value) return
     writing.value = true
     writeError.value = null
-    const nextStarred = !selected.value.starred
     try {
-      const updated = await setStar(selected.value.id, nextStarred)
-      selected.value = { ...selected.value, starred: updated.starred }
-      files.value = files.value.map((file) =>
-        file.id === selected.value?.id ? { ...file, starred: updated.starred } : file
+      const updated = await setStar(file.id, !file.starred)
+      files.value = files.value.map((item) =>
+        item.id === file.id ? { ...item, starred: updated.starred } : item
       )
+      if (filter.value === 'starred' && !updated.starred) {
+        files.value = files.value.filter((item) => item.id !== file.id)
+      }
+      if (selected.value?.id === file.id) {
+        selected.value = { ...selected.value, starred: updated.starred }
+      }
     } catch (error) {
       const normalized = toDesktopError(error)
       writeError.value = normalized
@@ -724,13 +780,13 @@ export function useFilesPage() {
   }
 
   async function enqueueLocalPaths(paths: string[]) {
-    if (!pageAccountId || !accountIsCurrent()) return
-    if (paths.length === 0) return
-    const gate = liveAccessError()
-    if (gate) {
-      uploadStartError.value = gate
+    if (!pageAccountId) {
+      const gate = liveAccessError()
+      if (gate) uploadStartError.value = gate
       return
     }
+    if (!accountIsCurrent()) return
+    if (paths.length === 0) return
     if (searchActive.value) {
       uploadStartError.value = {
         code: 'INVALID_TARGET',
@@ -750,7 +806,8 @@ export function useFilesPage() {
           note:
             expanded.skipped > 0
               ? `未找到可上传的普通文件（已跳过 ${expanded.skipped} 项）。文件夹会递归展开，符号链接与隐藏文件会被跳过。`
-              : '未找到可上传的普通文件。'
+              : '未找到可上传的普通文件。',
+          kind: 'upload'
         }
         return
       }
@@ -797,12 +854,18 @@ export function useFilesPage() {
         added,
         failures,
         truncated: expanded.truncated,
-        note: notes.length > 0 ? notes.join(' ') : null
+        note: notes.length > 0 ? notes.join(' ') : null,
+        kind: 'upload'
       }
       if (added > 0) {
         // 秒传可能瞬间完成；短暂后刷新当前目录。
-        window.setTimeout(() => {
-          void loadFiles(offset.value)
+        const targetFolder = folderId.value
+        if (uploadRefreshTimer !== null) window.clearTimeout(uploadRefreshTimer)
+        uploadRefreshTimer = window.setTimeout(() => {
+          uploadRefreshTimer = null
+          if (accountIsCurrent() && !searchActive.value && folderId.value === targetFolder) {
+            void loadFiles(offset.value)
+          }
         }, 1200)
       }
     } catch (error) {
@@ -815,7 +878,18 @@ export function useFilesPage() {
   }
 
   async function uploadLocalFiles() {
+    if (!gateLiveOp()) return
     const paths = await pickUploadFiles()
+    if (!paths || paths.length === 0) return
+    await enqueueLocalPaths(paths)
+  }
+
+  async function uploadLocalFolders() {
+    if (!authenticated.value || searchActive.value || uploadRunning.value) {
+      if (!gateLiveOp()) return
+      return
+    }
+    const paths = await pickUploadFolders()
     if (!paths || paths.length === 0) return
     await enqueueLocalPaths(paths)
   }
@@ -865,7 +939,7 @@ export function useFilesPage() {
   function gateLiveOp(): boolean {
     const gate = liveAccessError()
     if (gate) {
-      filesError.value = gate
+      writeError.value = gate
       return false
     }
     return true
@@ -889,6 +963,11 @@ export function useFilesPage() {
           disabled: busy || uploadRunning.value || liveBlocked || inSearch
         },
         {
+          label: '上传文件夹',
+          key: 'upload-folder',
+          disabled: busy || uploadRunning.value || liveBlocked || inSearch
+        },
+        {
           label: '新建文件夹',
           key: 'new-folder',
           disabled: busy || liveBlocked || inSearch
@@ -897,6 +976,10 @@ export function useFilesPage() {
     }
 
     const options: Array<DropdownOption | DropdownDividerOption> = []
+
+    if (single && !single.isDirectory && single.isVideo) {
+      options.push({ label: '播放视频', key: 'play' })
+    }
 
     if (single?.isDirectory) {
       options.push({ label: '打开文件夹', key: 'open', disabled: busy })
@@ -916,7 +999,7 @@ export function useFilesPage() {
         key: 'download',
         disabled: busy || liveBlocked || savingPath.value
       })
-    } else if (multi && downloadableSelected.value.length > 0) {
+    } else if (multi) {
       options.push({
         label: batchRunning.value ? '正在加入…' : '下载所选',
         key: 'download-selected',
@@ -939,7 +1022,7 @@ export function useFilesPage() {
     }
 
     if (items.length > 0) {
-      options.push({ type: 'divider', key: 'd-batch' })
+      if (options.length > 0) options.push({ type: 'divider', key: 'd-batch' })
       options.push({
         label: '移动',
         key: 'move',
@@ -966,6 +1049,10 @@ export function useFilesPage() {
     const single = selectedItems.value.length === 1 ? selectedItems.value[0] : null
 
     switch (action) {
+      case 'play': {
+        if (single && !single.isDirectory && single.isVideo) playingFile.value = single
+        break
+      }
       case 'open': {
         const file = single ?? ctxTarget.value
         if (file?.isDirectory) activateFile(file)
@@ -998,10 +1085,7 @@ export function useFilesPage() {
       }
       case 'star': {
         if (!gateLiveOp()) return
-        if (!single || writing.value) return
-        selected.value = single
-        renameDraft.value = single.name
-        void toggleStarFlow()
+        if (single) void toggleStarFile(single)
         break
       }
       case 'move': {
@@ -1025,6 +1109,11 @@ export function useFilesPage() {
       case 'upload': {
         if (!gateLiveOp()) return
         void uploadLocalFiles()
+        break
+      }
+      case 'upload-folder': {
+        if (!gateLiveOp()) return
+        void uploadLocalFolders()
         break
       }
       case 'new-folder':
@@ -1074,7 +1163,6 @@ export function useFilesPage() {
     detailLoading,
     detailOpen,
     downloadStartError,
-    downloadableSelected,
     dropActive,
     files,
     filesError,
@@ -1107,6 +1195,7 @@ export function useFilesPage() {
     planningFolderId,
     playingFile,
     reloadFirstPage,
+    retryFiles,
     renameDraft,
     requestDeleteCurrent,
     requestDeleteSelected,
@@ -1126,9 +1215,10 @@ export function useFilesPage() {
     submitSearch,
     toggleOrder,
     toggleSelected,
-    toggleStarFlow,
+    toggleStarFile,
     typeLabel,
     uploadLocalFiles,
+    uploadLocalFolders,
     uploadRunning,
     uploadStartError,
     writeError,

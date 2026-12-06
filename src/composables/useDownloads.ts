@@ -2,14 +2,18 @@ import { onUnmounted, ref, watch } from 'vue'
 import {
   appBootstrap,
   cancelDownload,
+  clearCompletedDownloads,
   fetchDownloadSnapshot,
   listenDownloadProgress,
   openLocalPath,
+  pauseAllDownloads,
   pauseDownload,
+  removeDownloadTasks,
   revealLocalPath,
   resumeDownload,
   retryDownload,
   saveDownloadSettings,
+  startAllDownloads,
   toDesktopError,
   type DesktopError,
   type DownloadTaskView,
@@ -195,12 +199,78 @@ export function useDownloads() {
     }
   }
 
-  async function openDownloadedFile(task: DownloadTaskView) {
+  async function removeDownloadTasksFlow(
+    taskIds: string[],
+    deleteFile: boolean
+  ): Promise<string[]> {
+    if (taskIds.length === 0) return []
+    const accountId = currentAccountId.value
+    if (!accountId) return []
+    downloadError.value = null
+    try {
+      const removed = await removeDownloadTasks(taskIds, deleteFile, accountId)
+      if (accountId !== currentAccountId.value) return []
+      downloads.value = downloads.value.filter((item) => !removed.includes(item.id))
+      return removed
+    } catch (error) {
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
+      return []
+    }
+  }
+
+  async function clearCompletedDownloadsFlow(): Promise<string[]> {
+    const accountId = currentAccountId.value
+    if (!accountId) return []
+    downloadError.value = null
+    try {
+      const removed = await clearCompletedDownloads(accountId)
+      if (accountId !== currentAccountId.value) return []
+      downloads.value = downloads.value.filter((item) => !removed.includes(item.id))
+      return removed
+    } catch (error) {
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
+      return []
+    }
+  }
+
+  async function pauseAllDownloadsFlow() {
+    const accountId = currentAccountId.value
+    if (!accountId) return
+    downloadError.value = null
+    try {
+      const items = await pauseAllDownloads(accountId)
+      if (accountId !== currentAccountId.value) return
+      for (const item of items) mergeDownloadView(item, accountId)
+    } catch (error) {
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
+    }
+  }
+
+  async function startAllDownloadsFlow() {
+    const accountId = currentAccountId.value
+    if (!accountId) return
+    downloadError.value = null
+    try {
+      const items = await startAllDownloads(accountId)
+      if (accountId !== currentAccountId.value) return
+      for (const item of items) mergeDownloadView(item, accountId)
+    } catch (error) {
+      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
+    }
+  }
+
+  function clearDownloadError() {
+    downloadError.value = null
+  }
+
+  async function openDownloadedFile(task: DownloadTaskView): Promise<boolean> {
     downloadError.value = null
     try {
       await openLocalPath(task.destination)
+      return true
     } catch (error) {
       downloadError.value = toDesktopError(error)
+      return false
     }
   }
 
@@ -259,6 +329,11 @@ export function useDownloads() {
     pauseDownloadFlow,
     resumeDownloadFlow,
     retryDownloadFlow,
+    removeDownloadTasksFlow,
+    clearCompletedDownloadsFlow,
+    pauseAllDownloadsFlow,
+    startAllDownloadsFlow,
+    clearDownloadError,
     openDownloadedFile,
     revealDownloadedFile,
     downloadStatusText,

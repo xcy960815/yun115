@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -87,6 +87,8 @@ pub struct UploadTaskView {
     pub status: UploadStatus,
     pub bytes_done: u64,
     pub bytes_total: u64,
+    pub speed_bps: u64,
+    pub created_at: i64,
     /// 秒传成功时为 true。
     pub instant: bool,
     pub error: Option<CoreError>,
@@ -188,8 +190,13 @@ struct UploadTask {
 
 struct UploadTaskState {
     status: UploadStatus,
+    /// 已移出队列；在途回调不再发事件，避免任务在界面上复活。
+    removed: bool,
     worker_running: bool,
     bytes_done: u64,
+    speed_bps: u64,
+    last_speed_at: Option<Instant>,
+    last_speed_bytes: u64,
     instant: bool,
     error: Option<CoreError>,
     /// 非秒传 init 返回的 pick_code；重试时可先 resume。
@@ -258,6 +265,8 @@ impl UploadTask {
                 status: state.status,
                 bytes_done: state.bytes_done,
                 bytes_total: self.bytes_total,
+                speed_bps: state.speed_bps,
+                created_at: self.created_at,
                 instant: state.instant,
                 error: state.error,
             },
@@ -270,6 +279,8 @@ impl UploadTask {
                 status: UploadStatus::Uploading,
                 bytes_done: 0,
                 bytes_total: self.bytes_total,
+                speed_bps: 0,
+                created_at: self.created_at,
                 instant: false,
                 error: None,
             },
@@ -287,6 +298,8 @@ impl UploadTask {
             status: state.status,
             bytes_done: state.bytes_done,
             bytes_total: self.bytes_total,
+            speed_bps: state.speed_bps,
+            created_at: self.created_at,
             instant: state.instant,
             error: state.error,
         }
@@ -303,11 +316,24 @@ impl UploadTask {
                 return;
             }
             state.status = status;
+            if status != UploadStatus::Uploading {
+                state.speed_bps = 0;
+                state.last_speed_at = None;
+                state.last_speed_bytes = 0;
+            }
+            if status == UploadStatus::Uploading && state.last_speed_at.is_none() {
+                state.last_speed_at = Some(Instant::now());
+                state.last_speed_bytes = state.bytes_done;
+            }
             if !matches!(status, UploadStatus::Failed) {
                 state.error = None;
             }
         }
-        self.emit(sink, self.view_async().await);
+        let view = self.view_async().await;
+        let removed = self.state.lock().await.removed;
+        if !removed {
+            self.emit(sink, view);
+        }
     }
 
     async fn set_progress(&self, sink: &UploadSink, bytes_done: u64, status: UploadStatus) {
@@ -316,10 +342,37 @@ impl UploadTask {
             if !state.status.is_running() {
                 return;
             }
-            state.bytes_done = bytes_done.min(self.bytes_total);
+            let bytes_done = bytes_done.min(self.bytes_total);
+            if status == UploadStatus::Uploading && bytes_done > state.last_speed_bytes {
+                let now = Instant::now();
+                match state.last_speed_at {
+                    Some(last) => {
+                        let elapsed = now.saturating_duration_since(last).as_secs_f64();
+                        if elapsed > 0.05 {
+                            let delta = bytes_done - state.last_speed_bytes;
+                            state.speed_bps = (delta as f64 / elapsed).round() as u64;
+                            state.last_speed_at = Some(now);
+                            state.last_speed_bytes = bytes_done;
+                        }
+                    }
+                    None => {
+                        state.last_speed_at = Some(now);
+                        state.last_speed_bytes = bytes_done;
+                    }
+                }
+            } else if status != UploadStatus::Uploading {
+                state.speed_bps = 0;
+                state.last_speed_at = None;
+                state.last_speed_bytes = 0;
+            }
+            state.bytes_done = bytes_done;
             state.status = status;
         }
-        self.emit(sink, self.view_async().await);
+        let view = self.view_async().await;
+        let removed = self.state.lock().await.removed;
+        if !removed {
+            self.emit(sink, view);
+        }
     }
 
     async fn set_failed(&self, sink: &UploadSink, error: CoreError) {
@@ -329,9 +382,16 @@ impl UploadTask {
                 return;
             }
             state.status = UploadStatus::Failed;
+            state.speed_bps = 0;
+            state.last_speed_at = None;
+            state.last_speed_bytes = 0;
             state.error = Some(error);
         }
-        self.emit(sink, self.view_async().await);
+        let view = self.view_async().await;
+        let removed = self.state.lock().await.removed;
+        if !removed {
+            self.emit(sink, view);
+        }
     }
 
     async fn set_completed(&self, sink: &UploadSink, instant: bool) {
@@ -342,6 +402,9 @@ impl UploadTask {
             }
             state.status = UploadStatus::Completed;
             state.bytes_done = self.bytes_total;
+            state.speed_bps = 0;
+            state.last_speed_at = None;
+            state.last_speed_bytes = 0;
             state.instant = instant;
             state.error = None;
             // 上传已确认，分片续传态作废。
@@ -349,7 +412,11 @@ impl UploadTask {
             state.uploaded_parts.clear();
             state.part_size = None;
         }
-        self.emit(sink, self.view_async().await);
+        let view = self.view_async().await;
+        let removed = self.state.lock().await.removed;
+        if !removed {
+            self.emit(sink, view);
+        }
     }
 
     fn is_stopped(&self) -> bool {
@@ -444,7 +511,11 @@ impl UploadManager {
             loop {
                 inner.wake.notified().await;
                 while let Some(task) = inner.claim_next_task().await {
-                    task.emit(&inner.sink, task.view_async().await);
+                    let view = task.view_async().await;
+                    let removed = task.state.lock().await.removed;
+                    if !removed {
+                        task.emit(&inner.sink, view);
+                    }
                     let worker_inner = inner.clone();
                     tauri::async_runtime::spawn(async move {
                         run_upload_task(&worker_inner, task).await;
@@ -476,21 +547,26 @@ impl UploadManager {
         let mut resolved: HashMap<String, String> = HashMap::new();
         resolved.insert(String::new(), folder_id.clone());
 
-        let mut outcomes = Vec::with_capacity(items.len());
+        // 目录解析会打列表/创建接口，不能占着任务锁。
+        let mut planned = Vec::with_capacity(items.len());
+        for item in items {
+            let folder = ensure_relative_dir(
+                http,
+                access_token,
+                &folder_id,
+                &item.relative_dir,
+                &mut resolved,
+            )
+            .await;
+            planned.push((item, folder));
+        }
+
+        let mut outcomes = Vec::with_capacity(planned.len());
         let mut inserted = Vec::new();
         {
             let mut tasks = self.inner.tasks.write().await;
-            for item in items {
-                // 先解析云端目录（批内缓存），成功后再构造任务入队。
-                let outcome = match ensure_relative_dir(
-                    http,
-                    access_token,
-                    &folder_id,
-                    &item.relative_dir,
-                    &mut resolved,
-                )
-                .await
-                {
+            for (item, folder) in planned {
+                let outcome = match folder {
                     Ok(folder) => {
                         let conflict = tasks.values().any(|task| {
                             !task.is_state_terminal()
@@ -548,7 +624,7 @@ impl UploadManager {
         for task in tasks.values() {
             views.push(task.view_async().await);
         }
-        views.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+        views.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
         views
     }
 
@@ -558,6 +634,9 @@ impl UploadManager {
             let mut state = task.state.lock().await;
             if !state.status.is_terminal() {
                 state.status = UploadStatus::Cancelled;
+                state.speed_bps = 0;
+                state.last_speed_at = None;
+                state.last_speed_bytes = 0;
                 state.error = Some(CoreError::UPLOAD_CANCELLED);
                 task.stop.send_replace(true);
             }
@@ -575,6 +654,9 @@ impl UploadManager {
             let mut state = task.state.lock().await;
             if state.status == UploadStatus::Queued || state.status.is_running() {
                 state.status = UploadStatus::Paused;
+                state.speed_bps = 0;
+                state.last_speed_at = None;
+                state.last_speed_bytes = 0;
                 state.error = None;
                 task.stop.send_replace(true);
             } else if state.status != UploadStatus::Paused {
@@ -614,6 +696,9 @@ impl UploadManager {
             }
             state.status = UploadStatus::Queued;
             state.bytes_done = 0;
+            state.speed_bps = 0;
+            state.last_speed_at = None;
+            state.last_speed_bytes = 0;
             state.instant = false;
             state.error = None;
         }
@@ -622,6 +707,131 @@ impl UploadManager {
         self.inner.wake.notify_one();
         self.schedule_persist();
         Ok(view)
+    }
+
+    pub async fn remove_tasks(&self, task_ids: &[String]) -> Result<Vec<String>, CoreError> {
+        if task_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let removed = {
+            let mut tasks = self.inner.tasks.write().await;
+            let mut removed = Vec::new();
+            for id in task_ids {
+                if let Some(task) = tasks.remove(id) {
+                    removed.push(task);
+                }
+            }
+            removed
+        };
+        let mut removed_ids = Vec::with_capacity(removed.len());
+        for task in &removed {
+            removed_ids.push(task.id.clone());
+            let mut state = task.state.lock().await;
+            state.removed = true;
+            if !state.status.is_terminal() {
+                state.status = UploadStatus::Cancelled;
+                state.speed_bps = 0;
+                state.error = Some(CoreError::UPLOAD_CANCELLED);
+                task.stop.send_replace(true);
+            }
+        }
+        if !removed_ids.is_empty() {
+            self.inner.wake.notify_one();
+            self.inner.persist().await?;
+        }
+        Ok(removed_ids)
+    }
+
+    pub async fn clear_completed(&self) -> Result<Vec<String>, CoreError> {
+        let tasks: Vec<Arc<UploadTask>> = self.inner.tasks.read().await.values().cloned().collect();
+        let mut removed_ids = Vec::new();
+        for task in tasks {
+            if task.state.lock().await.status == UploadStatus::Completed {
+                removed_ids.push(task.id.clone());
+            }
+        }
+        if removed_ids.is_empty() {
+            return Ok(removed_ids);
+        }
+        {
+            let mut tasks = self.inner.tasks.write().await;
+            for id in &removed_ids {
+                tasks.remove(id);
+            }
+        }
+        self.inner.persist().await?;
+        Ok(removed_ids)
+    }
+
+    pub async fn pause_all(&self) -> Result<Vec<UploadTaskView>, CoreError> {
+        let mut tasks: Vec<Arc<UploadTask>> =
+            self.inner.tasks.read().await.values().cloned().collect();
+        tasks.sort_by_key(|task| task.created_at);
+        let mut views = Vec::new();
+        for task in tasks {
+            let paused = {
+                let mut state = task.state.lock().await;
+                if state.status == UploadStatus::Queued || state.status.is_running() {
+                    state.status = UploadStatus::Paused;
+                    state.speed_bps = 0;
+                    state.last_speed_at = None;
+                    state.last_speed_bytes = 0;
+                    state.error = None;
+                    task.stop.send_replace(true);
+                    true
+                } else {
+                    false
+                }
+            };
+            if paused {
+                let view = task.view_async().await;
+                task.emit(&self.inner.sink, view.clone());
+                views.push(view);
+            }
+        }
+        if !views.is_empty() {
+            self.inner.persist().await?;
+        }
+        Ok(views)
+    }
+
+    pub async fn start_all(&self) -> Result<Vec<UploadTaskView>, CoreError> {
+        let mut tasks: Vec<Arc<UploadTask>> =
+            self.inner.tasks.read().await.values().cloned().collect();
+        tasks.sort_by_key(|task| task.created_at);
+        let mut views = Vec::new();
+        for task in tasks {
+            let started = {
+                let mut state = task.state.lock().await;
+                if matches!(
+                    state.status,
+                    UploadStatus::Paused | UploadStatus::Failed | UploadStatus::Cancelled
+                ) {
+                    if matches!(state.status, UploadStatus::Failed | UploadStatus::Cancelled) {
+                        state.bytes_done = 0;
+                        state.instant = false;
+                    }
+                    state.status = UploadStatus::Queued;
+                    state.speed_bps = 0;
+                    state.last_speed_at = None;
+                    state.last_speed_bytes = 0;
+                    state.error = None;
+                    true
+                } else {
+                    false
+                }
+            };
+            if started {
+                let view = task.view_async().await;
+                task.emit(&self.inner.sink, view.clone());
+                views.push(view);
+            }
+        }
+        if !views.is_empty() {
+            self.inner.wake.notify_one();
+            self.schedule_persist();
+        }
+        Ok(views)
     }
 
     async fn get_task(&self, task_id: &str) -> Result<Arc<UploadTask>, CoreError> {
@@ -636,7 +846,7 @@ impl UploadManager {
 /// 将拖放路径展开为结构化上传计划：文件带相对目录、目录按深度排序。
 /// 跳过符号链接与隐藏文件（`.` 开头，对齐 115-Desktop FolderUploadPlanner）；
 /// 单次最多 [`MAX_UPLOAD_BATCH`] 个文件，超出 `truncated=true`。
-/// 多个拖放根都含子目录时，用根目录名作前缀避免相对路径冲突。
+/// 目录根以自身名称作前缀，使云端保留顶层文件夹；多个目录根也因此不会撞名。
 pub fn expand_local_paths(raw_paths: Vec<String>) -> Result<ExpandLocalPathsResult, CoreError> {
     if raw_paths.is_empty() {
         return Err(CoreError::INVALID_QUERY);
@@ -666,8 +876,6 @@ pub fn expand_local_paths(raw_paths: Vec<String>) -> Result<ExpandLocalPathsResu
             skipped: raw_paths.len() as u32,
         });
     }
-    let multi_dir_roots = roots.iter().filter(|(path, _)| path.is_dir()).count() > 1;
-
     let mut files = Vec::new();
     let mut folders: Vec<String> = Vec::new();
     let mut seen_folders = std::collections::HashSet::new();
@@ -676,8 +884,8 @@ pub fn expand_local_paths(raw_paths: Vec<String>) -> Result<ExpandLocalPathsResu
     let mut skipped = 0u32;
 
     for (root, display_root) in &roots {
-        // 每个拖放根独立展开；prefix 把该根下的相对路径命名空间隔离。
-        let prefix = if multi_dir_roots && root.is_dir() {
+        // 目录根保留自身名称；单文件直接落在目标目录。
+        let prefix = if root.is_dir() {
             display_root.clone()
         } else {
             String::new()
@@ -742,7 +950,7 @@ pub fn expand_local_paths(raw_paths: Vec<String>) -> Result<ExpandLocalPathsResu
                 break;
             }
             scanned_dirs += 1;
-            if depth > 0 && seen_folders.insert(own_relative.clone()) {
+            if !own_relative.is_empty() && seen_folders.insert(own_relative.clone()) {
                 folders.push(own_relative.clone());
             }
             let entries = match std::fs::read_dir(&path) {
@@ -927,8 +1135,12 @@ fn restore_task(record: TaskRecord) -> Arc<UploadTask> {
                     )
                 })
             },
+            speed_bps: 0,
+            last_speed_at: None,
+            last_speed_bytes: 0,
             instant: false,
             error: interrupted.then_some(CoreError::UPLOAD_INTERRUPTED),
+            removed: false,
             pick_code: None,
             file_sha1: None,
             upload_id: record.upload_id,
@@ -1082,8 +1294,12 @@ fn prepare_local_file(
             status: UploadStatus::Queued,
             worker_running: false,
             bytes_done: 0,
+            speed_bps: 0,
+            last_speed_at: None,
+            last_speed_bytes: 0,
             instant: false,
             error: None,
+            removed: false,
             pick_code: None,
             file_sha1: None,
             upload_id: None,
@@ -2286,7 +2502,10 @@ async fn oss_list_parts(
         let url = format!("https://{host}/{}?{query}", session.object);
         let date = gmt_now();
         let canonical_headers = format!("x-oss-security-token:{}\n", token.security_token);
-        let resource = format!("/{}/{}?uploadId", session.bucket, session.object);
+        let resource = format!(
+            "/{}/{}?uploadId={upload_id}",
+            session.bucket, session.object
+        );
         let signature = oss_sign(
             &token.access_key_secret,
             "GET",
@@ -2504,6 +2723,27 @@ mod tests {
     }
 
     #[test]
+    fn list_parts_signature_includes_upload_id() {
+        let upload_id = "upid-1";
+        let resource = format!("/{}/{}?uploadId={upload_id}", "bkt", "obj");
+        assert!(resource.contains("?uploadId=upid-1"));
+        let headers = "x-oss-security-token:tok\n";
+        let date = "Mon, 01 Jan 2024 00:00:00 GMT";
+        let signed = oss_sign("secret", "GET", "", "", date, headers, &resource).unwrap();
+        let legacy = format!("/{}/{}?uploadId", "bkt", "obj");
+        let legacy_signed = oss_sign("secret", "GET", "", "", date, headers, &legacy).unwrap();
+        assert_ne!(signed, legacy_signed);
+
+        let source = include_str!("upload.rs");
+        let start = source.find("async fn oss_list_parts(").unwrap();
+        let body = &source[start..];
+        let end = body.find("\nasync fn ").unwrap();
+        let body = &body[..end];
+        assert!(body.contains("?uploadId={upload_id}"));
+        assert!(!body.contains("?uploadId\""));
+    }
+
+    #[test]
     fn target_and_part_size_helpers() {
         assert_eq!(target_param("0"), "U_1_0");
         assert_eq!(cal_part_size(1024), DEFAULT_PART_SIZE);
@@ -2568,24 +2808,29 @@ mod tests {
         std::fs::write(root.join("sub/inner/deep.txt"), b"3").unwrap();
         std::fs::write(root.join("sub/.secret"), b"4").unwrap();
         std::fs::write(root.join(".hidden/ignored.txt"), b"5").unwrap();
+        let root_name = root.file_name().unwrap().to_str().unwrap();
         let result = expand_local_paths(vec![root.to_string_lossy().into_owned()]).unwrap();
         assert_eq!(result.files.len(), 3);
         assert_eq!(
             result.folders,
-            vec!["sub".to_owned(), "sub/inner".to_owned()]
+            vec![
+                root_name.to_owned(),
+                format!("{root_name}/sub"),
+                format!("{root_name}/sub/inner"),
+            ]
         );
         let top = result
             .files
             .iter()
-            .find(|file| file.relative_path == "top.txt")
+            .find(|file| file.relative_path == format!("{root_name}/top.txt"))
             .unwrap();
-        assert_eq!(top.relative_dir, "");
+        assert_eq!(top.relative_dir, root_name);
         let deep = result
             .files
             .iter()
-            .find(|file| file.relative_path == "sub/inner/deep.txt")
+            .find(|file| file.relative_path == format!("{root_name}/sub/inner/deep.txt"))
             .unwrap();
-        assert_eq!(deep.relative_dir, "sub/inner");
+        assert_eq!(deep.relative_dir, format!("{root_name}/sub/inner"));
         assert!(result.skipped >= 2);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3188,5 +3433,150 @@ mod tests {
         assert_eq!(result.files.len(), MAX_UPLOAD_BATCH);
         assert!(result.truncated);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn insert_upload(
+        manager: &UploadManager,
+        name: &str,
+        created_at: i64,
+    ) -> Arc<UploadTask> {
+        let local = manager.inner.task_directory.parent().unwrap().join(name);
+        std::fs::write(&local, b"synthetic upload").unwrap();
+        let mut task = prepare_local_file(local.to_str().unwrap(), "0", "").unwrap();
+        Arc::get_mut(&mut task).unwrap().created_at = created_at;
+        manager
+            .inner
+            .tasks
+            .write()
+            .await
+            .insert(task.id.clone(), task.clone());
+        task
+    }
+
+    #[tokio::test]
+    async fn remove_tasks_drops_records_without_deleting_sources() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-uprm-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let queued = insert_upload(&manager, "queued.txt", 1).await;
+        let done = insert_upload(&manager, "done.txt", 2).await;
+        {
+            let mut state = done.state.lock().await;
+            state.status = UploadStatus::Completed;
+        }
+        let queued_path = queued.local_path.clone();
+        let done_path = done.local_path.clone();
+
+        assert!(manager.remove_tasks(&[]).await.unwrap().is_empty());
+        assert_eq!(
+            manager
+                .remove_tasks(&[queued.id.clone(), done.id.clone(), "missing".to_owned()])
+                .await
+                .unwrap(),
+            vec![queued.id.clone(), done.id.clone()]
+        );
+        assert_eq!(queued.state.lock().await.status, UploadStatus::Cancelled);
+        assert!(queued.state.lock().await.removed);
+        assert_eq!(done.state.lock().await.status, UploadStatus::Completed);
+        assert!(done.state.lock().await.removed);
+        assert!(queued_path.is_file());
+        assert!(done_path.is_file());
+        assert!(manager.snapshot().await.is_empty());
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn clear_completed_removes_only_completed() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-upclr-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let done = insert_upload(&manager, "done.txt", 1).await;
+        let queued = insert_upload(&manager, "queued.txt", 2).await;
+        done.state.lock().await.status = UploadStatus::Completed;
+        let done_path = done.local_path.clone();
+
+        let mut removed = manager.clear_completed().await.unwrap();
+        removed.sort();
+        assert_eq!(removed, vec![done.id.clone()]);
+        assert!(done_path.is_file());
+        let snapshot = manager.snapshot().await;
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].id, queued.id);
+        assert_eq!(snapshot[0].status, UploadStatus::Queued);
+        assert!(manager.clear_completed().await.unwrap().is_empty());
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pause_all_and_start_all_transition_upload_tasks() {
+        let data_dir = std::env::temp_dir().join(format!("yun115-upall-{}", Uuid::new_v4()));
+        let manager = sample_upload_manager(data_dir.clone());
+        let queued = insert_upload(&manager, "queued.txt", 1).await;
+        let uploading = insert_upload(&manager, "uploading.txt", 2).await;
+        let paused = insert_upload(&manager, "paused.txt", 3).await;
+        let failed = insert_upload(&manager, "failed.txt", 4).await;
+        let completed = insert_upload(&manager, "completed.txt", 5).await;
+        {
+            let mut state = uploading.state.lock().await;
+            state.status = UploadStatus::Uploading;
+            state.speed_bps = 2048;
+            state.bytes_done = 4;
+        }
+        paused.state.lock().await.status = UploadStatus::Paused;
+        {
+            let mut state = failed.state.lock().await;
+            state.status = UploadStatus::Failed;
+            state.bytes_done = 9;
+            state.instant = true;
+        }
+        completed.state.lock().await.status = UploadStatus::Completed;
+
+        let paused_views = manager.pause_all().await.unwrap();
+        assert_eq!(
+            paused_views
+                .iter()
+                .map(|view| view.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![queued.id.as_str(), uploading.id.as_str()]
+        );
+        assert!(
+            paused_views
+                .iter()
+                .all(|view| view.status == UploadStatus::Paused && view.speed_bps == 0)
+        );
+        assert_eq!(paused_views[0].created_at, 1);
+        assert_eq!(paused_views[1].created_at, 2);
+
+        let started = manager.start_all().await.unwrap();
+        assert_eq!(
+            started
+                .iter()
+                .map(|view| (view.id.as_str(), view.bytes_done, view.instant))
+                .collect::<Vec<_>>(),
+            vec![
+                (queued.id.as_str(), 0, false),
+                (uploading.id.as_str(), 4, false),
+                (paused.id.as_str(), 0, false),
+                (failed.id.as_str(), 0, false),
+            ]
+        );
+        assert!(
+            started
+                .iter()
+                .all(|view| view.status == UploadStatus::Queued && view.speed_bps == 0)
+        );
+        let snapshot = manager.snapshot().await;
+        assert_eq!(snapshot.len(), 5);
+        assert!(
+            snapshot
+                .iter()
+                .any(|view| view.id == completed.id && view.status == UploadStatus::Completed)
+        );
+        assert_eq!(
+            snapshot
+                .iter()
+                .map(|view| view.created_at)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5]
+        );
+        std::fs::remove_dir_all(data_dir).unwrap();
     }
 }

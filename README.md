@@ -58,6 +58,6 @@ pnpm tauri icon assets/app-icon.png
 
 凭证在 Rust 与系统钥匙串管理，前端不接收 token、pick_code 或真实签名地址。控制请求使用官方开放平台；上传 OSS、下载数据流与视频本地代理的边界见对应模块。破坏性操作保留确认，本地下载不覆盖既有文件。
 
-当前分享功能未接入。自动更新已接入 `tauri-plugin-updater` 与配置占位（`src-tauri/tauri.conf.json` → `plugins.updater`），但**尚未配置可用的更新端点与签名私钥**：发布前需用 `pnpm tauri signer generate` 重新生成密钥对、替换 `pubkey`、填写 `endpoints`，构建时设置 `TAURI_SIGNING_PRIVATE_KEY`，并将 `bundle.createUpdaterArtifacts` 设为 `true`；占位公钥对应的私钥未保留，不能用于正式签名。上传已接通暂停/继续与跨重启分片恢复：暂停在重启后保留，活动上传重启后标为可重试中断，继续/重试时核对本地与远端分片补传；真实 OSS 行为、视频实际播放与账号链路仍待验收。开放平台服务状态需实际确认，不以历史公告作当前结论。
+当前分享功能未接入。自动更新已接入 `tauri-plugin-updater`、`tauri-plugin-process`、GitHub Releases 更新端点（`src-tauri/tauri.conf.json` → `plugins.updater`）与 `.github/workflows/release.yml` 发布工作流，并已开启 `bundle.createUpdaterArtifacts`；发布 Tag 前需在仓库 Secrets 中配置 `TAURI_SIGNING_PRIVATE_KEY`（对应本地 `~/.tauri/yun115.key`）。上传已接通暂停/继续与跨重启分片恢复：暂停在重启后保留，活动上传重启后标为可重试中断，继续/重试时核对本地与远端分片补传；真实 OSS 行为、视频实际播放与账号链路仍待验收。开放平台服务状态需实际确认，不以历史公告作当前结论。
 
 参考基线包括 115-plus-desktop、115-free 与 115-Desktop 1.5.6 的架构/行为观察。参考项目只读，不是运行时依赖；使用用户明确指定的固定 app_id，不自行提取其他身份、凭证或复制专有代码/素材，复用开源代码需保留相应许可。

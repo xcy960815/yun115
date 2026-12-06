@@ -108,12 +108,14 @@ impl HttpClient {
         query: &[(&str, String)],
         token: &str,
     ) -> Result<Value, CoreError> {
-        self.with_rate_limit_retry(token, |token| {
-            self.client
+        Self::with_rate_limit_retry(|| async {
+            let request = self
+                .client
                 .get(url)
                 .query(query)
                 .bearer_auth(token)
-                .timeout(REQUEST_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT);
+            check_read_rate_limit(self.send(request).await?)
         })
         .await
     }
@@ -124,25 +126,25 @@ impl HttpClient {
         fields: &[(&str, &str)],
         token: &str,
     ) -> Result<Value, CoreError> {
-        self.with_rate_limit_retry(token, |token| {
-            self.client
+        Self::with_rate_limit_retry(|| async {
+            let request = self
+                .client
                 .post(url)
                 .form(fields)
                 .bearer_auth(token)
-                .timeout(REQUEST_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT);
+            self.send(request).await
         })
         .await
     }
 
-    async fn with_rate_limit_retry(
-        &self,
-        token: &str,
-        build: impl Fn(&str) -> RequestBuilder,
+    async fn with_rate_limit_retry<F: Future<Output = Result<Value, CoreError>>>(
+        send: impl Fn() -> F,
     ) -> Result<Value, CoreError> {
         let mut retries = 0;
         let mut delay = Duration::from_secs(1);
         loop {
-            match self.send(build(token)).await {
+            match send().await {
                 Err(CoreError::RATE_LIMITED) if retries < 2 => {
                     tokio::time::sleep(delay).await;
                     retries += 1;
@@ -170,6 +172,10 @@ impl HttpClient {
     /// 供 OSS 直传等非 115 Bearer 请求复用同一连接池。
     pub(crate) fn raw_client(&self) -> &Client {
         &self.client
+    }
+
+    pub(crate) fn stream_client(&self) -> &Client {
+        &self.stream_client
     }
 
     async fn send(&self, request: RequestBuilder) -> Result<Value, CoreError> {
@@ -202,6 +208,15 @@ impl HttpClient {
             _ => Err(CoreError::UPSTREAM_REJECTED),
         }
     }
+}
+
+// 列表等读取接口也会通过 HTTP 200 返回业务限流。只重试明确拒绝的读取，
+// 避免把写请求或正文格式异常的响应当作可安全重放。
+fn check_read_rate_limit(value: Value) -> Result<Value, CoreError> {
+    if value.get("code").and_then(Value::as_i64) == Some(406) && !read_envelope(&value)?.state {
+        return Err(CoreError::RATE_LIMITED);
+    }
+    Ok(value)
 }
 
 pub fn read_envelope(value: &Value) -> Result<Envelope, CoreError> {
@@ -262,6 +277,27 @@ mod tests {
         assert_eq!(error_for_code(Some(40140117)), CoreError::RATE_LIMITED);
         assert_eq!(error_for_code(Some(20018)), CoreError::UPSTREAM_REJECTED);
         assert_eq!(error_for_code(Some(999)), CoreError::UPSTREAM_REJECTED);
+    }
+
+    #[tokio::test]
+    async fn retries_read_after_http_success_with_business_406() {
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let result = HttpClient::with_rate_limit_retry(|| async {
+            let response = if attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                json!({"state": false, "code": 406, "data": []})
+            } else {
+                json!({"state": true, "code": 0, "data": []})
+            };
+            check_read_rate_limit(response)
+        })
+        .await
+        .unwrap();
+        assert_eq!(attempts.into_inner(), 2);
+        assert_eq!(result["state"], true);
+        assert_eq!(
+            check_read_rate_limit(json!({"code":406})),
+            Err(CoreError::INVALID_RESPONSE)
+        );
     }
 
     #[test]

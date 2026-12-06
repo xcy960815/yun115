@@ -239,6 +239,29 @@
   font-size: 13px;
 }
 
+.cloud-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cloud-add-label :deep(.n-radio-group) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.cloud-add-label :deep(.n-select),
+.cloud-add-label :deep(.n-input-number) {
+  width: 220px;
+}
+
 .folder-picker-dialog {
   display: flex;
   flex-direction: column;

@@ -82,6 +82,7 @@ pub struct OfflineTask {
     pub last_update: Option<i64>,
     pub file_id: Option<String>,
     pub wp_path_id: Option<String>,
+    pub is_directory: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -801,6 +802,14 @@ fn parse_task(value: &Value) -> Result<OfflineTask, CoreError> {
     let last_update = json::optional_i64(object.get("last_update"))?;
     let file_id = optional_folder_id(object.get("file_id"))?;
     let wp_path_id = optional_folder_id(object.get("wp_path_id"))?;
+    let is_directory = match object.get("file_category") {
+        None | Some(Value::Null) => None,
+        Some(v) => match json::u64(v)? {
+            0 => Some(true),
+            1 => Some(false),
+            _ => return Err(CoreError::INVALID_RESPONSE),
+        },
+    };
 
     Ok(OfflineTask {
         info_hash,
@@ -813,6 +822,7 @@ fn parse_task(value: &Value) -> Result<OfflineTask, CoreError> {
         last_update,
         file_id,
         wp_path_id,
+        is_directory,
     })
 }
 
@@ -957,6 +967,44 @@ pub async fn read_local_text_file(path: &str) -> Result<String, CoreError> {
         .await
         .map_err(|_| CoreError::UPLOAD_PATH_INVALID)?;
     String::from_utf8(bytes).map_err(|_| CoreError::INVALID_QUERY)
+}
+
+/// 将导出文本写入本地 `.csv` / `.txt` 文件（上限 10 MiB）。
+pub async fn write_local_text_file(path: &str, content: &str) -> Result<(), CoreError> {
+    let trimmed = path.trim();
+    let target = std::path::Path::new(trimmed);
+    if trimmed.is_empty() || trimmed.contains('\0') || !target.is_absolute() {
+        return Err(CoreError::SAVE_PATH_INVALID);
+    }
+    let extension = target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+    if extension != "csv" && extension != "txt" {
+        return Err(CoreError::SAVE_PATH_INVALID);
+    }
+    if content.len() > 10 * 1024 * 1024 {
+        return Err(CoreError::INVALID_QUERY);
+    }
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or(CoreError::SAVE_PATH_INVALID)?;
+    let parent_meta = tokio::fs::symlink_metadata(parent)
+        .await
+        .map_err(|_| CoreError::SAVE_PATH_INVALID)?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+        return Err(CoreError::SAVE_PATH_INVALID);
+    }
+    if let Ok(meta) = tokio::fs::symlink_metadata(target).await
+        && (meta.file_type().is_symlink() || meta.is_dir())
+    {
+        return Err(CoreError::SAVE_PATH_INVALID);
+    }
+    tokio::fs::write(target, content.as_bytes())
+        .await
+        .map_err(|_| CoreError::LOCAL_FILE)
 }
 
 #[cfg(test)]
@@ -1433,5 +1481,84 @@ mod tests {
         assert_eq!(info.files.len(), 3);
         assert_eq!(info.files[0].path, "文件 1");
         assert_eq!(build_wanted(None, &info).unwrap(), "0,1,2");
+    }
+
+    fn sample_offline_task(file_category: Option<i64>) -> Value {
+        let mut value = json!({
+            "info_hash": "abcdef1234567890abcdef1234567890abcdef12",
+            "name": "n",
+            "size": 1,
+            "percentDone": 0,
+            "status": 1
+        });
+        if let Some(category) = file_category {
+            value["file_category"] = json!(category);
+        }
+        value
+    }
+
+    #[test]
+    fn parses_task_file_category() {
+        assert_eq!(
+            parse_task(&sample_offline_task(Some(0)))
+                .unwrap()
+                .is_directory,
+            Some(true)
+        );
+        assert_eq!(
+            parse_task(&sample_offline_task(Some(1)))
+                .unwrap()
+                .is_directory,
+            Some(false)
+        );
+        assert_eq!(
+            parse_task(&sample_offline_task(None)).unwrap().is_directory,
+            None
+        );
+        let mut absent = sample_offline_task(None);
+        absent["file_category"] = json!(null);
+        assert_eq!(parse_task(&absent).unwrap().is_directory, None);
+        assert_eq!(
+            parse_task(&sample_offline_task(Some(2))).unwrap_err(),
+            CoreError::INVALID_RESPONSE
+        );
+    }
+
+    #[tokio::test]
+    async fn write_local_text_file_writes_csv_and_rejects_invalid_targets() {
+        let dir = std::env::temp_dir().join(format!("yun115-export-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let csv = dir.join("out.csv");
+        write_local_text_file(csv.to_str().unwrap(), "a,b\n1,2\n")
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&csv).unwrap(), "a,b\n1,2\n");
+
+        assert_eq!(
+            write_local_text_file(dir.join("out.sh").to_str().unwrap(), "echo")
+                .await
+                .unwrap_err(),
+            CoreError::SAVE_PATH_INVALID
+        );
+        assert_eq!(
+            write_local_text_file(dir.join("out").to_str().unwrap(), "x")
+                .await
+                .unwrap_err(),
+            CoreError::SAVE_PATH_INVALID
+        );
+        assert_eq!(
+            write_local_text_file("relative.csv", "x")
+                .await
+                .unwrap_err(),
+            CoreError::SAVE_PATH_INVALID
+        );
+        let huge = "x".repeat(10 * 1024 * 1024 + 1);
+        assert_eq!(
+            write_local_text_file(csv.to_str().unwrap(), &huge)
+                .await
+                .unwrap_err(),
+            CoreError::INVALID_QUERY
+        );
+        let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 }

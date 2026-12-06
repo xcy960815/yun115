@@ -51,6 +51,7 @@ export interface FileDetail {
   id: string
   name: string
   size: number | null
+  isDirectory: boolean | null
 }
 
 /** 下载 URL query 解析后的限速数字；不含 URL / pick_code。 */

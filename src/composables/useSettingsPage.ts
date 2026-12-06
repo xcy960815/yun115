@@ -64,7 +64,16 @@ export function useSettingsPage() {
 
   const appVersionLabel = computed(() => bootstrap.value?.appVersion ?? '—')
 
-  const { checkingUpdate, updateCheckNote, checkForUpdates } = useUpdaterCheck(appVersionLabel)
+  const {
+    checkingUpdate,
+    updateCheckNote,
+    updateInfo,
+    updateInstalling,
+    checkUpdatesOnStartup,
+    checkForUpdates,
+    setUpdateModalOpen,
+    setCheckUpdatesOnStartup
+  } = useUpdaterCheck(appVersionLabel)
 
   // 搜索索引与下方实际渲染的设置行一一对应；新增、删除或改文案时同步维护。
   interface SettingsSearchEntry {
@@ -168,13 +177,22 @@ export function useSettingsPage() {
     return entries
   })
 
-  const updateSearchEntry: SettingsSearchEntry = {
-    id: 'account-update',
-    tab: 'account',
-    title: '检查更新',
-    description: '使用内置更新器检查是否有新版本；未配置更新端点或签名公钥时会给出说明。',
-    keywords: ['更新', '检查更新', '版本', '自动更新', 'updater', '升级', '应用更新']
-  }
+  const updateSearchEntries: SettingsSearchEntry[] = [
+    {
+      id: 'account-update',
+      tab: 'account',
+      title: '检查更新',
+      description: '通过 GitHub Releases 检查并安装经过签名的在线更新。',
+      keywords: ['更新', '检查更新', '版本', '自动更新', 'updater', '升级', '应用更新']
+    },
+    {
+      id: 'account-auto-update',
+      tab: 'account',
+      title: '启动时自动检查更新',
+      description: '启动客户端后在后台自动检查 GitHub Releases 是否有新版本。',
+      keywords: ['自动更新', '启动检查', '更新', '版本', '检查更新']
+    }
+  ]
 
   const accountSearchEntries = computed<SettingsSearchEntry[]>(() => {
     const status = accountStatusEntry.value
@@ -188,7 +206,7 @@ export function useSettingsPage() {
         description: '添加账号、查看登录状态和切换账号。',
         keywords: ['多账号', '列表', '切换', '添加', '保存', '登录']
       },
-      updateSearchEntry
+      ...updateSearchEntries
     ]
   })
 
@@ -309,7 +327,12 @@ export function useSettingsPage() {
     clearSettingsSearch,
     checkingUpdate,
     updateCheckNote,
+    updateInfo,
+    updateInstalling,
+    checkUpdatesOnStartup,
     checkForUpdates,
+    setUpdateModalOpen,
+    setCheckUpdatesOnStartup,
     router,
     activeTab,
     searching,

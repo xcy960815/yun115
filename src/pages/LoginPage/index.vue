@@ -22,6 +22,11 @@ async function refreshQr() {
   await startLoginFlow()
 }
 
+function cancelLoginAndLeave() {
+  cancelLoginFlow()
+  if (authenticated.value) void router.replace({ name: 'settings' })
+}
+
 onMounted(() => {
   void startLoginFlow()
 })
@@ -82,7 +87,7 @@ onUnmounted(() => {
               />
               <path d="M42 42h12v12H42z" fill="currentColor" />
             </svg>
-            <p aria-live="polite">{{ loginStarting ? '正在生成二维码…' : '正在准备二维码…' }}</p>
+            <p aria-live="polite">{{ loginStarting ? '正在生成二维码…' : '暂未获取二维码' }}</p>
           </template>
         </div>
 
@@ -93,7 +98,7 @@ onUnmounted(() => {
             <n-button secondary block :disabled="loginStarting" @click="refreshQr">
               刷新二维码
             </n-button>
-            <n-button quaternary block @click="cancelLoginFlow">取消登录</n-button>
+            <n-button quaternary block @click="cancelLoginAndLeave">取消登录</n-button>
           </template>
           <n-button
             v-else-if="!loginStarting"

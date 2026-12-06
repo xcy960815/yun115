@@ -14,6 +14,8 @@ export interface DownloadTaskView {
   status: DownloadStatus
   bytesDone: number
   bytesTotal: number
+  speedBps: number
+  createdAt: number
   error: DesktopError | null
 }
 
@@ -78,6 +80,26 @@ export function retryDownload(taskId: string, accountId: string): Promise<Downlo
 
 export function fetchDownloadSnapshot(accountId: string): Promise<DownloadTaskView[]> {
   return invoke<DownloadTaskView[]>('download_snapshot', { accountId })
+}
+
+export function removeDownloadTasks(
+  taskIds: string[],
+  deleteFile: boolean,
+  accountId: string
+): Promise<string[]> {
+  return invoke<string[]>('download_remove_tasks', { taskIds, deleteFile, accountId })
+}
+
+export function clearCompletedDownloads(accountId: string): Promise<string[]> {
+  return invoke<string[]>('download_clear_completed', { accountId })
+}
+
+export function pauseAllDownloads(accountId: string): Promise<DownloadTaskView[]> {
+  return invoke<DownloadTaskView[]>('download_pause_all', { accountId })
+}
+
+export function startAllDownloads(accountId: string): Promise<DownloadTaskView[]> {
+  return invoke<DownloadTaskView[]>('download_start_all', { accountId })
 }
 
 export function listenDownloadProgress(

@@ -36,6 +36,7 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
+    "createUpdaterArtifacts": true,
     "category": "Productivity",
     "shortDescription": "基于 115 开放平台的第三方桌面客户端",
     "longDescription": "Yun115 是独立实现的第三方 115 网盘桌面客户端，仅使用官方开放平台接口。",
@@ -54,8 +55,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY5RjVGMzRBRTBCQ0FEMkIKUldRcnJiemdTdlAxYWY0cExGOG9ab3ZhWWYzSmFrUnRKZzdUc3EyRW92d04wcXBleXJiZ0tCRWUK",
-      "endpoints": []
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ2QkYzQUJBN0I1MkMwMDIKUldRQ3dGSjd1anEvUnFjM3hXWEduVzNNY2xpSkRNK2xGdXhIemp5dk9mbzhPckNoUGQ2L3pBWksK",
+      "endpoints": ["https://github.com/xcy960815/yun115/releases/latest/download/latest.json"]
     },
     "deep-link": {
       "desktop": {

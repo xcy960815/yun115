@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useConfirm } from '../../composables/useConfirm'
 import { useOfflineActiveCount } from '../../composables/useOfflineActiveCount'
 import { useSession } from '../../composables/useSession'
 import { message, useAppTheme } from '../../ui/naive'
@@ -15,6 +16,7 @@ const {
   accountsError,
   bootstrap
 } = useSession()
+const { askConfirm } = useConfirm()
 const { activeCount: offlineActiveCount } = useOfflineActiveCount()
 const { appearance, setAppearance } = useAppTheme()
 
@@ -134,8 +136,15 @@ function onSelect(key: string) {
   }
   if (key === 'logout') {
     if (authenticated.value && !signingOut.value && !switchingAccountId.value) {
-      void signOut().then(() => {
-        if (accountsError.value) message.error(accountsError.value.message)
+      askConfirm({
+        title: '退出登录',
+        body: '确认退出当前账号？正在进行的上传和下载任务将会暂停。',
+        confirmLabel: '退出登录',
+        danger: false,
+        run: async () => {
+          await signOut()
+          if (accountsError.value) message.error(accountsError.value.message)
+        }
       })
     } else if (!authenticated.value) void router.push({ name: 'login' })
     return

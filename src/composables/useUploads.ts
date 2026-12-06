@@ -1,11 +1,16 @@
 import { onUnmounted, ref, watch } from 'vue'
 import {
   cancelUpload,
+  clearCompletedUploads,
   fetchUploadSnapshot,
   listenUploadProgress,
+  pauseAllUploads,
   pauseUpload,
+  removeUploadTasks,
+  revealLocalPath,
   resumeUpload,
   retryUpload,
+  startAllUploads,
   toDesktopError,
   type DesktopError,
   type UploadTaskView,
@@ -109,6 +114,72 @@ export function useUploads() {
     }
   }
 
+  async function revealUploadedFile(task: UploadTaskView) {
+    uploadError.value = null
+    try {
+      await revealLocalPath(task.localPath)
+    } catch (error) {
+      uploadError.value = toDesktopError(error)
+    }
+  }
+
+  async function removeUploadTasksFlow(taskIds: string[]): Promise<string[]> {
+    if (taskIds.length === 0) return []
+    const accountId = currentAccountId.value
+    if (!accountId) return []
+    uploadError.value = null
+    try {
+      const removed = await removeUploadTasks(taskIds, accountId)
+      if (accountId !== currentAccountId.value) return []
+      uploads.value = uploads.value.filter((item) => !removed.includes(item.id))
+      return removed
+    } catch (error) {
+      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
+      return []
+    }
+  }
+
+  async function clearCompletedUploadsFlow(): Promise<string[]> {
+    const accountId = currentAccountId.value
+    if (!accountId) return []
+    uploadError.value = null
+    try {
+      const removed = await clearCompletedUploads(accountId)
+      if (accountId !== currentAccountId.value) return []
+      uploads.value = uploads.value.filter((item) => !removed.includes(item.id))
+      return removed
+    } catch (error) {
+      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
+      return []
+    }
+  }
+
+  async function pauseAllUploadsFlow() {
+    const accountId = currentAccountId.value
+    if (!accountId) return
+    uploadError.value = null
+    try {
+      const items = await pauseAllUploads(accountId)
+      if (accountId !== currentAccountId.value) return
+      for (const item of items) mergeUploadView(item, accountId)
+    } catch (error) {
+      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
+    }
+  }
+
+  async function startAllUploadsFlow() {
+    const accountId = currentAccountId.value
+    if (!accountId) return
+    uploadError.value = null
+    try {
+      const items = await startAllUploads(accountId)
+      if (accountId !== currentAccountId.value) return
+      for (const item of items) mergeUploadView(item, accountId)
+    } catch (error) {
+      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
+    }
+  }
+
   function uploadStatusText(task: UploadTaskView) {
     switch (task.status) {
       case 'queued':
@@ -145,6 +216,11 @@ export function useUploads() {
     pauseUploadFlow,
     resumeUploadFlow,
     retryUploadFlow,
+    revealUploadedFile,
+    removeUploadTasksFlow,
+    clearCompletedUploadsFlow,
+    pauseAllUploadsFlow,
+    startAllUploadsFlow,
     uploadStatusText,
     uploadPercent
   }
