@@ -28,14 +28,6 @@ pub fn save_auth_session(value: &str) -> Result<(), KeychainError> {
     Ok(())
 }
 
-pub fn delete_auth_session() -> Result<(), KeychainError> {
-    let entry = Entry::new(KEYCHAIN_SERVICE, AUTH_ACCOUNT)?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(KeychainError::Keyring(error)),
-    }
-}
-
 pub fn smoke_test() -> Result<(), KeychainError> {
     let entry = Entry::new(KEYCHAIN_SERVICE, SMOKE_ACCOUNT)?;
     let marker = Uuid::new_v4().to_string();

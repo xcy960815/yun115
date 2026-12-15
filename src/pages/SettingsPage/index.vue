@@ -1,29 +1,74 @@
 <script setup lang="ts">
 import { NButton, NInputNumber, NSpin, NSwitch } from 'naive-ui'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { fetchUserInfo, toDesktopError, type DesktopError, type UserInfo } from '../../api'
+import AppIcon from '../../components/AppIcon.vue'
 import { useConfirm } from '../../composables/useConfirm'
+import { useDownloads } from '../../composables/useDownloads'
 import { useSession } from '../../composables/useSession'
-import { useSettingsPage } from '../../composables/useSettingsPage'
+import { useSettingsSearch } from '../../composables/useSettingsSearch'
+import { useUpdaterCheck } from '../../composables/useUpdaterCheck'
 import { message } from '../../ui/naive'
+import { formatBytes } from '../../utils/format'
 
-const { signOut, signingOut } = useSession()
+type SettingsTab = 'account' | 'transfer'
+interface SettingsSearchEntry {
+  id: string
+  tab: SettingsTab
+  title: string
+  description: string
+  keywords: string[]
+}
+
+const router = useRouter()
 const { askConfirm } = useConfirm()
 const {
-  openSearchResult,
+  bootstrap,
   savedAccounts,
   accountsLoading,
   accountsError,
   switchingAccountId,
   loadSavedAccounts,
   switchSavedAccount,
-  loadUserInfo,
   authenticated,
+  liveAccessError,
+  handleAuthError,
+  signOut,
+  signingOut
+} = useSession()
+
+const {
   downloadConcurrencyInput,
   downloadRateLimitInput,
   closeToTrayInput,
   savingDownloadSettings,
   downloadSettingsError,
-  saveDownloadSettingsFlow,
-  clearSettingsSearch,
+  loadDownloadSettings,
+  saveDownloadSettingsFlow
+} = useDownloads()
+
+const activeTab = ref<SettingsTab>('account')
+const { settingsSearchQuery, clearSettingsSearch } = useSettingsSearch()
+const searching = computed(() => settingsSearchQuery.value.trim().length > 0)
+const tabTitle = computed(() =>
+  searching.value ? '搜索结果' : activeTab.value === 'transfer' ? '传输设置' : '账号'
+)
+
+const userInfo = ref<UserInfo | null>(null)
+const userInfoLoading = ref(false)
+const userInfoError = ref<DesktopError | null>(null)
+let userInfoRequest = 0
+
+const spaceLabel = computed(() => {
+  const info = userInfo.value
+  if (!info || info.spaceUsed === null || info.spaceTotal === null) return null
+  return `${formatBytes(info.spaceUsed)} / ${formatBytes(info.spaceTotal)}`
+})
+const displayName = computed(() => userInfo.value?.userName || null)
+const appVersionLabel = computed(() => bootstrap.value?.appVersion ?? '—')
+
+const {
   checkingUpdate,
   updateCheckNote,
   updateInfo,
@@ -31,20 +76,182 @@ const {
   checkUpdatesOnStartup,
   checkForUpdates,
   setUpdateModalOpen,
-  setCheckUpdatesOnStartup,
-  router,
-  activeTab,
-  searching,
-  tabTitle,
-  userInfo,
-  userInfoLoading,
-  userInfoError,
-  spaceLabel,
-  displayName,
-  appVersionLabel,
-  categoryLabels,
-  searchResults
-} = useSettingsPage()
+  setCheckUpdatesOnStartup
+} = useUpdaterCheck(appVersionLabel)
+
+const categoryLabels: Record<SettingsTab, string> = { account: '账号', transfer: '传输设置' }
+
+const STATIC_SEARCH_ENTRIES: SettingsSearchEntry[] = [
+  {
+    id: 'saved-accounts',
+    tab: 'account',
+    title: '已保存账号',
+    description: '添加账号、查看登录状态和切换账号。',
+    keywords: ['多账号', '列表', '切换', '添加', '保存', '登录']
+  },
+  {
+    id: 'account-update',
+    tab: 'account',
+    title: '检查更新',
+    description: '通过 GitHub Releases 检查并安装经过签名的在线更新。',
+    keywords: ['更新', '检查更新', '版本', '自动更新', 'updater', '升级', '应用更新']
+  },
+  {
+    id: 'account-auto-update',
+    tab: 'account',
+    title: '启动时自动检查更新',
+    description: '启动客户端后在后台自动检查 GitHub Releases 是否有新版本。',
+    keywords: ['自动更新', '启动检查', '更新', '版本', '检查更新']
+  },
+  {
+    id: 'transfer-concurrency',
+    tab: 'transfer',
+    title: '同时下载任务数',
+    description: '并发范围 1–5，调整后立即生效。',
+    keywords: ['下载', '上传', '并发', '任务', '同时', '传输']
+  },
+  {
+    id: 'transfer-rate-limit',
+    tab: 'transfer',
+    title: '下载速度限制',
+    description: '填 0 表示不限速，否则范围 128–1,048,576 KiB/s。',
+    keywords: ['下载', '上传', '限速', '速度', '带宽', '传输']
+  },
+  {
+    id: 'transfer-tray',
+    tab: 'transfer',
+    title: '关闭时最小化到托盘',
+    description: '开启后点窗口关闭会隐藏到菜单栏托盘，可再次打开；关闭该选项则退出应用。',
+    keywords: ['关闭', '托盘', '菜单栏', '退出', '窗口', '传输']
+  },
+  {
+    id: 'transfer-save',
+    tab: 'transfer',
+    title: '保存设置',
+    description: '设置立即生效并保存到本机。',
+    keywords: ['保存', '设置', '应用', '传输']
+  }
+]
+
+const allSearchEntries = computed<SettingsSearchEntry[]>(() => {
+  const dynamic: SettingsSearchEntry[] = []
+  if (!authenticated.value) {
+    dynamic.push({
+      id: 'account-login',
+      tab: 'account',
+      title: '未登录',
+      description: '登录后可查看昵称、用户 ID、空间用量与会员等级。',
+      keywords: ['账号', '登录', '未登录', '昵称', '用户 ID', '空间', '会员', '用户信息', '配置']
+    })
+  } else if (userInfoError.value) {
+    dynamic.push({
+      id: 'account-error',
+      tab: 'account',
+      title: '无法读取账号信息',
+      description: '账号信息读取失败，可在账号页重试。',
+      keywords: ['账号', '错误', '失败', '重试', '刷新', '用户信息']
+    })
+  } else if (userInfoLoading.value && !userInfo.value) {
+    dynamic.push({
+      id: 'account-loading',
+      tab: 'account',
+      title: '正在读取账号信息',
+      description: '来自官方 Open API /open/user/info。',
+      keywords: ['账号', '加载', '读取', '用户信息', 'open']
+    })
+  } else if (!userInfo.value) {
+    dynamic.push({
+      id: 'account-empty',
+      tab: 'account',
+      title: '暂无账号信息',
+      description: '可以刷新后重试，或确认当前登录状态。',
+      keywords: ['账号', '刷新', '用户信息', '登录']
+    })
+  } else {
+    if (displayName.value) {
+      dynamic.push({
+        id: 'account-name',
+        tab: 'account',
+        title: '昵称',
+        description: '账号显示名称。',
+        keywords: ['昵称', '用户名', '名称', '账号']
+      })
+    }
+    dynamic.push({
+      id: 'account-user-id',
+      tab: 'account',
+      title: '用户 ID',
+      description: '115 账号的唯一标识。',
+      keywords: ['用户 ID', '用户ID', 'uid', '账号', 'id']
+    })
+    if (spaceLabel.value) {
+      dynamic.push({
+        id: 'account-space',
+        tab: 'account',
+        title: '已用 / 总空间',
+        description: '官方接口返回的空间用量。',
+        keywords: ['空间', '容量', '已用', '总空间', '存储']
+      })
+    }
+    if (userInfo.value.vipLevelName) {
+      dynamic.push({
+        id: 'account-vip',
+        tab: 'account',
+        title: '会员',
+        description: '当前账号的会员等级。',
+        keywords: ['会员', 'VIP', '等级']
+      })
+    }
+    dynamic.push({
+      id: 'account-source',
+      tab: 'account',
+      title: '数据来源',
+      description: '官方 Open API /open/user/info，只读展示；未登录时不请求、不填充假数据。',
+      keywords: ['数据来源', '接口', 'Open API', 'user info', '账号']
+    })
+  }
+  return [...dynamic, ...STATIC_SEARCH_ENTRIES]
+})
+
+const searchResults = computed<SettingsSearchEntry[]>(() => {
+  const terms = settingsSearchQuery.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!terms.length) return []
+  return allSearchEntries.value.filter((entry) => {
+    const text = [entry.title, entry.description, ...entry.keywords].join(' ').toLowerCase()
+    return terms.every((term) => text.includes(term))
+  })
+})
+
+function openSearchResult(result: SettingsSearchEntry) {
+  activeTab.value = result.tab
+  clearSettingsSearch()
+}
+
+async function loadUserInfo() {
+  const gate = liveAccessError()
+  if (gate) {
+    userInfo.value = null
+    userInfoError.value = gate
+    return
+  }
+  const request = ++userInfoRequest
+  userInfoLoading.value = true
+  userInfoError.value = null
+  try {
+    const next = await fetchUserInfo()
+    if (request !== userInfoRequest) return
+    userInfo.value = next
+    void loadSavedAccounts()
+  } catch (error) {
+    if (request !== userInfoRequest) return
+    const normalized = toDesktopError(error)
+    userInfo.value = null
+    userInfoError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    if (request === userInfoRequest) userInfoLoading.value = false
+  }
+}
 
 function requestSignOut() {
   askConfirm({
@@ -58,46 +265,47 @@ function requestSignOut() {
     }
   })
 }
+
+onBeforeUnmount(() => {
+  userInfoRequest += 1
+  clearSettingsSearch()
+})
+
+onMounted(() => {
+  void loadDownloadSettings()
+  void loadSavedAccounts()
+  if (authenticated.value) void loadUserInfo()
+})
+
+watch(authenticated, (value) => {
+  if (value) {
+    void loadUserInfo()
+  } else {
+    userInfoRequest += 1
+    userInfo.value = null
+    userInfoError.value = null
+    userInfoLoading.value = false
+  }
+})
 </script>
 
 <template>
   <main :class="['files-page', 'settings-page', searching ? 'is-searching' : undefined]">
     <header v-if="!searching" role="tablist" aria-label="设置分类" class="settings-tabs">
       <button
+        v-for="tab in [
+          ['account', 'user', '账号'],
+          ['transfer', 'transfer', '传输设置']
+        ] as const"
+        :key="tab[0]"
         type="button"
         role="tab"
-        :aria-selected="activeTab === 'account'"
-        @click="activeTab = 'account'"
-        :class="['settings-tab', activeTab === 'account' ? 'is-active' : undefined]"
+        :aria-selected="activeTab === tab[0]"
+        @click="activeTab = tab[0]"
+        :class="['settings-tab', activeTab === tab[0] ? 'is-active' : undefined]"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
-          <path
-            d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-          />
-        </svg>
-        账号
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === 'transfer'"
-        @click="activeTab = 'transfer'"
-        :class="['settings-tab', activeTab === 'transfer' ? 'is-active' : undefined]"
-      >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        传输设置
+        <AppIcon :name="tab[1]" />
+        {{ tab[2] }}
       </button>
     </header>
 
@@ -133,31 +341,13 @@ function requestSignOut() {
             <strong>{{ result.title }}</strong>
             <span class="settings-search-description">{{ result.description }}</span>
           </span>
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="settings-search-chevron">
-            <path
-              d="m9 6 6 6-6 6"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="chevron-right-sm" class="settings-search-chevron" />
         </button>
       </div>
 
       <div v-else class="settings-list">
         <div :class="['settings-row', 'settings-search-empty']">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="10.5" cy="10.5" r="5.5" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="m15 15 4 4"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="search" /></span>
           <div class="settings-row-copy">
             <strong>没有找到匹配的设置</strong>
             <p>试试「下载」「托盘」或「账号」。</p>
@@ -243,17 +433,7 @@ function requestSignOut() {
           </div>
         </div>
         <div v-if="!authenticated" class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="user" /></span>
           <div class="settings-row-copy">
             <strong>未登录</strong>
             <p>登录后可查看昵称、用户 ID、空间用量与会员等级。</p>
@@ -266,17 +446,7 @@ function requestSignOut() {
         </div>
 
         <div v-else-if="userInfoError" class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M12 7.5v5M12 16h.01"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="warn" /></span>
           <div class="settings-row-copy">
             <strong>无法读取账号信息</strong>
             <p>{{ userInfoError.message }}</p>
@@ -287,17 +457,7 @@ function requestSignOut() {
         </div>
 
         <div v-else-if="userInfoLoading && !userInfo" class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="user" /></span>
           <div class="settings-row-copy">
             <strong>正在读取账号信息…</strong>
             <p>来自官方 Open API /open/user/info。</p>
@@ -309,17 +469,7 @@ function requestSignOut() {
 
         <template v-else-if="userInfo">
           <div v-if="displayName" class="settings-row">
-            <span aria-hidden="true" class="settings-row-icon">
-              <svg viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7" />
-                <path
-                  d="M5.5 19c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </span>
+            <span aria-hidden="true" class="settings-row-icon"><AppIcon name="user" /></span>
             <div class="settings-row-copy">
               <strong>昵称</strong>
               <p>账号显示名称。</p>
@@ -380,16 +530,7 @@ function requestSignOut() {
           </div>
 
           <div v-if="userInfo.vipLevelName" class="settings-row">
-            <span aria-hidden="true" class="settings-row-icon">
-              <svg viewBox="0 0 24 24" fill="none">
-                <path
-                  d="m4 7 4 4 4-6 4 6 4-4-1.5 11h-13L4 7Z"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
+            <span aria-hidden="true" class="settings-row-icon"><AppIcon name="crown" /></span>
             <div class="settings-row-copy">
               <strong>会员</strong>
               <p>当前账号的会员等级。</p>
@@ -400,17 +541,7 @@ function requestSignOut() {
           </div>
 
           <div class="settings-row">
-            <span aria-hidden="true" class="settings-row-icon">
-              <svg viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
-                <path
-                  d="M12 11v5M12 8h.01"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </span>
+            <span aria-hidden="true" class="settings-row-icon"><AppIcon name="info" /></span>
             <div class="settings-row-copy">
               <strong>数据来源</strong>
               <p>
@@ -421,17 +552,7 @@ function requestSignOut() {
         </template>
 
         <div v-else class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M12 11v5M12 8h.01"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="info" /></span>
           <div class="settings-row-copy">
             <strong>暂无账号信息</strong>
             <p>可以刷新后重试，或确认当前登录状态。</p>
@@ -442,17 +563,7 @@ function requestSignOut() {
         </div>
 
         <div v-if="authenticated" class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="M14 4h4a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 18 20h-4M10 8l-4 4 4 4M6 12h9"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="logout" /></span>
           <div class="settings-row-copy">
             <strong>退出登录</strong>
             <p>退出当前账号。正在进行的上传和下载任务将会暂停。</p>
@@ -470,17 +581,7 @@ function requestSignOut() {
         </div>
 
         <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 4v4m0 8v4M4 12h4m8 0h4"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-              <circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.7" />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="gear" /></span>
           <div class="settings-row-copy">
             <strong>应用更新</strong>
             <p>
@@ -511,18 +612,7 @@ function requestSignOut() {
         </div>
 
         <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7" />
-              <path
-                d="M12 8v4l2.8 1.8"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="clock" /></span>
           <div class="settings-row-copy">
             <strong>启动时自动检查更新</strong>
             <p>启动客户端后在后台静默检查是否有新版本；已忽略的版本不会再次弹出提醒。</p>
@@ -537,23 +627,7 @@ function requestSignOut() {
     <template v-else-if="activeTab === 'transfer'">
       <form @submit.prevent="saveDownloadSettingsFlow" class="settings-list">
         <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-              />
-              <path
-                d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="layers" /></span>
           <div class="settings-row-copy">
             <strong>同时下载任务数</strong>
             <p>并发范围 1–5，调整后立即生效。</p>
@@ -571,23 +645,7 @@ function requestSignOut() {
         </div>
 
         <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="M5 18a8 8 0 1 1 14 0"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-              <path
-                d="m12 14 4-4"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-              />
-              <circle cx="12" cy="14" r="1" fill="currentColor" />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="speed" /></span>
           <div class="settings-row-copy">
             <strong>下载速度限制</strong>
             <p>填 0 表示不限速，否则范围 128–1,048,576 KiB/s。</p>
@@ -606,23 +664,7 @@ function requestSignOut() {
         </div>
 
         <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="M4 13h4l1.5 3h5L16 13h4"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M6 5h12l2 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l2-8Z"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="tray" /></span>
           <div class="settings-row-copy">
             <strong>关闭时最小化到托盘</strong>
             <p>开启后点窗口关闭会隐藏到菜单栏托盘，可再次打开；关闭该选项则退出应用。</p>
@@ -633,22 +675,7 @@ function requestSignOut() {
         </div>
 
         <div class="settings-row">
-          <span aria-hidden="true" class="settings-row-icon">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path
-                d="M5 4h11l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M8 4v5h7V4M8 20v-6h8v6"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
+          <span aria-hidden="true" class="settings-row-icon"><AppIcon name="save" /></span>
           <div class="settings-row-copy">
             <strong>保存设置</strong>
             <p>设置立即生效并保存到本机。</p>

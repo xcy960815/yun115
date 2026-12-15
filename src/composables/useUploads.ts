@@ -1,4 +1,3 @@
-import { onUnmounted, ref, watch } from 'vue'
 import {
   cancelUpload,
   clearCompletedUploads,
@@ -11,173 +10,28 @@ import {
   resumeUpload,
   retryUpload,
   startAllUploads,
-  toDesktopError,
-  type DesktopError,
-  type UploadTaskView,
-  type UnlistenFn
+  type UploadTaskView
 } from '../api'
+import { createTransferStore, taskPercent } from './createTransferStore'
 
-import { useSession } from './useSession'
-
-const uploads = ref<UploadTaskView[]>([])
-const uploadError = ref<DesktopError | null>(null)
-const uploadStartError = ref<DesktopError | null>(null)
-
-let stopListening: UnlistenFn | null = null
-let listenerStarted = false
-let snapshotRequest = 0
+const store = createTransferStore<UploadTaskView>({
+  fetchSnapshot: fetchUploadSnapshot,
+  listenProgress: listenUploadProgress,
+  cancelTask: cancelUpload,
+  pauseTask: pauseUpload,
+  resumeTask: resumeUpload,
+  retryTask: retryUpload,
+  clearCompleted: clearCompletedUploads,
+  pauseAll: pauseAllUploads,
+  startAll: startAllUploads
+})
 
 export function useUploads() {
-  const { currentAccountId } = useSession()
-  function mergeUploadView(task: UploadTaskView, accountId: string | null) {
-    if (!accountId || accountId !== currentAccountId.value) return
-    const index = uploads.value.findIndex((item) => item.id === task.id)
-    if (index >= 0) {
-      uploads.value.splice(index, 1, task)
-    } else {
-      uploads.value.push(task)
-    }
-  }
+  const base = store.useStore()
 
-  async function initUploads() {
-    if (listenerStarted) return
-    listenerStarted = true
-    stopListening = await listenUploadProgress(mergeUploadView)
-    await syncUploadSnapshot()
-  }
-
-  function disposeUploads() {
-    stopListening?.()
-    stopListening = null
-    listenerStarted = false
-  }
-
-  async function syncUploadSnapshot() {
-    const accountId = currentAccountId.value
-    const request = ++snapshotRequest
-    uploadError.value = null
-    if (!accountId) {
-      uploads.value = []
-      return
-    }
-    try {
-      const snapshot = await fetchUploadSnapshot(accountId)
-      if (request === snapshotRequest && accountId === currentAccountId.value)
-        uploads.value = snapshot
-    } catch (error) {
-      if (request === snapshotRequest && accountId === currentAccountId.value)
-        uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function cancelUploadFlow(task: UploadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    uploadError.value = null
-    try {
-      mergeUploadView(await cancelUpload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function retryUploadFlow(task: UploadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    uploadError.value = null
-    try {
-      mergeUploadView(await retryUpload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function pauseUploadFlow(task: UploadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    uploadError.value = null
-    try {
-      mergeUploadView(await pauseUpload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function resumeUploadFlow(task: UploadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    uploadError.value = null
-    try {
-      mergeUploadView(await resumeUpload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function revealUploadedFile(task: UploadTaskView) {
-    uploadError.value = null
-    try {
-      await revealLocalPath(task.localPath)
-    } catch (error) {
-      uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function removeUploadTasksFlow(taskIds: string[]): Promise<string[]> {
-    if (taskIds.length === 0) return []
-    const accountId = currentAccountId.value
-    if (!accountId) return []
-    uploadError.value = null
-    try {
-      const removed = await removeUploadTasks(taskIds, accountId)
-      if (accountId !== currentAccountId.value) return []
-      uploads.value = uploads.value.filter((item) => !removed.includes(item.id))
-      return removed
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-      return []
-    }
-  }
-
-  async function clearCompletedUploadsFlow(): Promise<string[]> {
-    const accountId = currentAccountId.value
-    if (!accountId) return []
-    uploadError.value = null
-    try {
-      const removed = await clearCompletedUploads(accountId)
-      if (accountId !== currentAccountId.value) return []
-      uploads.value = uploads.value.filter((item) => !removed.includes(item.id))
-      return removed
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-      return []
-    }
-  }
-
-  async function pauseAllUploadsFlow() {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    uploadError.value = null
-    try {
-      const items = await pauseAllUploads(accountId)
-      if (accountId !== currentAccountId.value) return
-      for (const item of items) mergeUploadView(item, accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-    }
-  }
-
-  async function startAllUploadsFlow() {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    uploadError.value = null
-    try {
-      const items = await startAllUploads(accountId)
-      if (accountId !== currentAccountId.value) return
-      for (const item of items) mergeUploadView(item, accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) uploadError.value = toDesktopError(error)
-    }
+  function removeUploadTasksFlow(taskIds: string[]): Promise<string[]> {
+    if (taskIds.length === 0) return Promise.resolve([])
+    return base.runRemove((accountId) => removeUploadTasks(taskIds, accountId))
   }
 
   function uploadStatusText(task: UploadTaskView) {
@@ -199,50 +53,31 @@ export function useUploads() {
     }
   }
 
-  function uploadPercent(task: UploadTaskView) {
-    if (task.bytesTotal === 0) return 0
-    return Math.min(100, Math.round((task.bytesDone / task.bytesTotal) * 100))
-  }
-
   return {
-    uploads,
-    uploadError,
-    uploadStartError,
-    mergeUploadView,
-    initUploads,
-    disposeUploads,
-    syncUploadSnapshot,
-    cancelUploadFlow,
-    pauseUploadFlow,
-    resumeUploadFlow,
-    retryUploadFlow,
-    revealUploadedFile,
+    uploads: base.tasks,
+    uploadError: base.error,
+    uploadStartError: base.startError,
+    mergeUploadView: base.mergeView,
+    initUploads: base.init,
+    disposeUploads: base.dispose,
+    syncUploadSnapshot: base.syncSnapshot,
+    cancelUploadFlow: base.cancelFlow,
+    pauseUploadFlow: base.pauseFlow,
+    resumeUploadFlow: base.resumeFlow,
+    retryUploadFlow: base.retryFlow,
+    revealUploadedFile: (task: UploadTaskView) =>
+      base.runLocalAction(() => revealLocalPath(task.localPath)),
     removeUploadTasksFlow,
-    clearCompletedUploadsFlow,
-    pauseAllUploadsFlow,
-    startAllUploadsFlow,
+    clearCompletedUploadsFlow: base.clearCompletedFlow,
+    pauseAllUploadsFlow: base.pauseAllFlow,
+    startAllUploadsFlow: base.startAllFlow,
     uploadStatusText,
-    uploadPercent
+    uploadPercent: taskPercent
   }
 }
 
 /** Call once from App shell so the progress listener outlives route changes. */
 export function useUploadListenerLifecycle() {
-  const { initUploads, disposeUploads, syncUploadSnapshot } = useUploads()
-  const { currentAccountId } = useSession()
-  watch(
-    currentAccountId,
-    () => {
-      snapshotRequest += 1
-      uploads.value = []
-      uploadError.value = null
-      uploadStartError.value = null
-      void syncUploadSnapshot()
-    },
-    { flush: 'sync' }
-  )
-  onUnmounted(() => {
-    disposeUploads()
-  })
-  return { initUploads }
+  const { init } = store.useListenerLifecycle()
+  return { initUploads: init }
 }

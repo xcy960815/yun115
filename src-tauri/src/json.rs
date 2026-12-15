@@ -81,3 +81,48 @@ pub fn optional_text(value: Option<&Value>) -> Result<String, CoreError> {
         Some(_) => Err(CoreError::INVALID_RESPONSE),
     }
 }
+
+pub fn req_str<'a>(map: &'a Map<String, Value>, key: &str) -> Result<&'a str, CoreError> {
+    string(map.get(key).ok_or(CoreError::INVALID_RESPONSE)?)
+}
+
+pub fn req_id(map: &Map<String, Value>, key: &str) -> Result<String, CoreError> {
+    id(map.get(key).ok_or(CoreError::INVALID_RESPONSE)?)
+}
+
+pub fn req_u64(map: &Map<String, Value>, key: &str) -> Result<u64, CoreError> {
+    u64(map.get(key).ok_or(CoreError::INVALID_RESPONSE)?)
+}
+
+pub fn req_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CoreError> {
+    i64(map.get(key).ok_or(CoreError::INVALID_RESPONSE)?)
+}
+
+pub fn opt_str(map: &Map<String, Value>, key: &str) -> Option<String> {
+    map.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn is_numeric_id(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+pub fn validate_https_url(raw: &str, err: CoreError) -> Result<String, CoreError> {
+    let url = reqwest::Url::parse(raw.trim()).map_err(|_| err)?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        return Err(err);
+    }
+    Ok(url.into())
+}
+
+pub fn hex_upper(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}

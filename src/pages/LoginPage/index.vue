@@ -2,6 +2,7 @@
 import { NButton } from 'naive-ui'
 import { onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import AppIcon from '../../components/AppIcon.vue'
 import { useSession } from '../../composables/useSession'
 
 const router = useRouter()
@@ -53,15 +54,7 @@ onUnmounted(() => {
           <img v-if="login" :src="login.qrDataUrl" alt="登录二维码" class="qr-image" />
           <div v-else-if="loginError" role="alert" class="login-qr-error">
             <span class="login-error-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" />
-                <path
-                  d="M12 7.5v5M12 16h.01"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                />
-              </svg>
+              <AppIcon name="warn" />
             </span>
             <strong>{{
               loginError.code === 'AUTH_EXPIRED' ? '二维码已过期' : '暂时无法获取二维码'

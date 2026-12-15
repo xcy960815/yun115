@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NConfigProvider, NDialogProvider, NMessageProvider, darkTheme } from 'naive-ui'
+import { NConfigProvider, darkTheme } from 'naive-ui'
 import { dateZhCN, useAppTheme, zhCN } from './ui/naive'
 
 const { isDark, themeOverrides: activeThemeOverrides } = useAppTheme()
@@ -12,10 +12,6 @@ const { isDark, themeOverrides: activeThemeOverrides } = useAppTheme()
     :theme="isDark ? darkTheme : undefined"
     :theme-overrides="activeThemeOverrides"
   >
-    <n-message-provider>
-      <n-dialog-provider>
-        <router-view />
-      </n-dialog-provider>
-    </n-message-provider>
+    <router-view />
   </n-config-provider>
 </template>

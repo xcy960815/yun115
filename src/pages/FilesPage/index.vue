@@ -11,7 +11,10 @@ import {
   type InputInst
 } from 'naive-ui'
 import { nextTick, ref, watch } from 'vue'
+import AppIcon from '../../components/AppIcon.vue'
+import ListBottomBar from '../../components/ListBottomBar.vue'
 import ListEmptyState from '../../components/ListEmptyState/index.vue'
+import MutationNoticePanel from '../../components/MutationNoticePanel.vue'
 import VideoPlayerModal from '../../components/VideoPlayerModal/index.vue'
 import { useFilesPage } from '../../composables/useFilesPage'
 
@@ -135,15 +138,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="uploadLocalFiles"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="upload" />
         {{ uploadRunning ? '加入上传…' : '上传文件' }}
       </button>
       <button
@@ -152,21 +147,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="uploadLocalFolders"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M3 7.2A1.7 1.7 0 0 1 4.7 5.5h4l2 2.2h8.6A1.7 1.7 0 0 1 21 9.4v8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 17.4V7.2Z"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M12 17V10m0 0-2.5 2.5M12 10l2.5 2.5"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="folder-upload" />
         上传文件夹
       </button>
       <button
@@ -175,20 +156,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="openNewFolderForm"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M3 7.2A1.7 1.7 0 0 1 4.7 5.5h4l2 2.2h8.6A1.7 1.7 0 0 1 21 9.4v8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 17.4V7.2Z"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M12 11v5m-2.5-2.5h5"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-          />
-        </svg>
+        <AppIcon name="folder-plus" />
         新建文件夹
       </button>
 
@@ -202,15 +170,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="startBatchDownloadFlow"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 5v11m0 0 4-4m-4 4-4-4M5 19h14"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="download" />
         {{ batchRunning ? '正在加入…' : '下载所选' }}
       </button>
       <button
@@ -219,15 +179,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="beginTransfer('move')"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="m9 5-4 4 4 4M5 9h10m-4 6 4 4 4-4m-4 4V9"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="move" />
         移动
       </button>
       <button
@@ -236,23 +188,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="beginTransfer('copy')"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect
-            x="8.5"
-            y="8.5"
-            width="11"
-            height="11"
-            rx="1.6"
-            stroke="currentColor"
-            stroke-width="1.7"
-          />
-          <path
-            d="M15.5 5.5v-.4A1.6 1.6 0 0 0 13.9 3.5H5.6A1.6 1.6 0 0 0 4 5.1v8.3a1.6 1.6 0 0 0 1.6 1.6h.4"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-          />
-        </svg>
+        <AppIcon name="copy" />
         复制
       </button>
       <button
@@ -261,15 +197,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="requestDeleteSelected"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M9 4h6m-8 3h10m-1.2 0-.8 12.2a1.5 1.5 0 0 1-1.5 1.4H9.5a1.5 1.5 0 0 1-1.5-1.4L7.2 7"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="trash" />
         删除
       </button>
     </section>
@@ -277,14 +205,7 @@ function onRenameCtxSelect(key: string | number) {
     <div class="files-crumbs-row">
       <div class="files-crumbs">
         <button type="button" title="全部文件" @click="goRoot" class="files-crumbs-root">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="home" />
         </button>
         <template v-if="!searchActive">
           <template v-for="(item, index) in path" :key="item.id">
@@ -348,24 +269,7 @@ function onRenameCtxSelect(key: string | number) {
           @click="toggleOrder"
           :class="['files-tool-btn', 'is-icon']"
         >
-          <svg v-if="ascending" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M12 19V5m0 0-4 4m4-4 4 4"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M12 5v14m0 0-4-4m4 4 4-4"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon :name="ascending ? 'arrow-up' : 'arrow-down'" />
         </button>
         <n-select
           v-model:value="filter"
@@ -382,15 +286,7 @@ function onRenameCtxSelect(key: string | number) {
           @click="goUp"
           :class="['files-tool-btn', 'is-icon']"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="m14 6-6 6 6 6"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="chevron-left" />
         </button>
       </div>
     </div>
@@ -451,15 +347,7 @@ function onRenameCtxSelect(key: string | number) {
         @click="reloadFirstPage"
         class="files-fab"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M19 12a7 7 0 1 1-2.05-4.95M19 4v3.5h-3.5"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="refresh" />
       </button>
 
       <n-spin :show="filesLoading">
@@ -503,52 +391,12 @@ function onRenameCtxSelect(key: string | number) {
                 </td>
                 <td>
                   <span class="files-name-cell">
-                    <svg
-                      v-if="file.isDirectory"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                      class="files-folder-icon"
-                    >
-                      <path
-                        d="M3 6.9c0-.9.7-1.6 1.6-1.6h4.2c.5 0 1 .23 1.3.63l1 1.27h8.3c.9 0 1.6.7 1.6 1.6v1.3H3V6.9Z"
-                        fill="#f0a53a"
-                      />
-                      <path
-                        d="M3 9.8h18v7.6c0 .9-.7 1.6-1.6 1.6H4.6c-.9 0-1.6-.7-1.6-1.6V9.8Z"
-                        fill="#ffcd4d"
-                      />
-                    </svg>
-                    <svg
-                      v-else-if="file.isVideo"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      aria-hidden="true"
-                      class="files-file-icon"
-                    >
-                      <path
-                        d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
-                        stroke="currentColor"
-                        stroke-width="1.6"
-                        stroke-linejoin="round"
-                      />
-                      <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
-                      <path d="M10.2 10.6v4.8l4.3-2.4-4.3-2.4Z" fill="currentColor" />
-                    </svg>
-                    <svg
-                      v-else
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      aria-hidden="true"
-                      class="files-file-icon"
-                    >
-                      <path
-                        d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
-                        stroke="currentColor"
-                        stroke-width="1.6"
-                        stroke-linejoin="round"
-                      />
-                      <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
-                    </svg>
+                    <AppIcon
+                      :name="
+                        file.isDirectory ? 'folder-filled' : file.isVideo ? 'file-video' : 'file'
+                      "
+                      :class="file.isDirectory ? 'files-folder-icon' : 'files-file-icon'"
+                    />
                     <span :title="file.name" class="item-name">{{ file.name }}</span>
                     <span v-if="file.starred" title="已星标" class="files-star">★</span>
                   </span>
@@ -601,80 +449,31 @@ function onRenameCtxSelect(key: string | number) {
         </ListEmptyState>
       </n-spin>
 
-      <footer v-if="files.length || (!filesError && !filesLoading)" class="files-bottom-bar">
-        <button
-          type="button"
-          :disabled="filesLoading || files.length === 0"
-          @click="selectAllPage"
-          class="files-link-btn"
-        >
-          全选
-        </button>
-        <button
-          type="button"
-          :disabled="filesLoading || files.length === 0"
-          @click="invertSelection"
-          class="files-link-btn"
-        >
-          反选
-        </button>
-        <span class="files-count">{{ bottomSummary }}</span>
-        <button
-          v-if="selectedItems.length > 0"
-          type="button"
-          :disabled="filesLoading"
-          @click="clearFileSelection"
-          class="files-link-btn"
-        >
-          清除
-        </button>
-        <div class="files-bottom-right">
-          <button
-            type="button"
-            :disabled="offset === 0 || filesLoading"
-            title="上一页"
-            @click="loadFiles(Math.max(0, offset - pageSize))"
-            class="page-step"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m14 6-6 6 6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            :disabled="!hasMore || filesLoading"
-            title="下一页"
-            @click="loadFiles(offset + pageSize)"
-            class="page-step"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m10 6 6 6-6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-          <span class="files-page-size">
-            每页显示
-            <n-select
-              v-model:value="pageSize"
-              :options="pageSizeOptions"
-              size="small"
-              style="width: 78px"
-              @update:value="reloadFirstPage"
-            />
-          </span>
-        </div>
-      </footer>
+      <ListBottomBar
+        v-if="files.length || (!filesError && !filesLoading)"
+        :select-disabled="filesLoading || files.length === 0"
+        :summary="bottomSummary"
+        :show-clear="selectedItems.length > 0"
+        :clear-disabled="filesLoading"
+        :prev-disabled="offset === 0 || filesLoading"
+        :next-disabled="!hasMore || filesLoading"
+        @select-all="selectAllPage"
+        @invert="invertSelection"
+        @clear="clearFileSelection"
+        @prev="loadFiles(Math.max(0, offset - pageSize))"
+        @next="loadFiles(offset + pageSize)"
+      >
+        <span class="files-page-size">
+          每页显示
+          <n-select
+            v-model:value="pageSize"
+            :options="pageSizeOptions"
+            size="small"
+            style="width: 78px"
+            @update:value="reloadFirstPage"
+          />
+        </span>
+      </ListBottomBar>
     </section>
 
     <n-drawer v-model:show="detailOpen" :width="340" placement="right">
@@ -782,26 +581,11 @@ function onRenameCtxSelect(key: string | number) {
       </n-drawer-content>
     </n-drawer>
 
-    <section v-if="mutationNotice" aria-label="写操作结果" :class="['panel', 'batch-panel']">
-      <header class="download-head">
-        <p class="eyebrow">{{ mutationNotice.title }}结果</p>
-        <n-button text type="primary" @click="closeMutationNotice">关闭</n-button>
-      </header>
-      <p :class="['muted', 'batch-summary']">
-        成功 {{ mutationNotice.succeeded }} 项<template v-if="mutationNotice.failures.length"
-          >，失败 {{ mutationNotice.failures.length }} 项</template
-        ><template v-if="mutationNotice.unverified"
-          >，待核对 {{ mutationNotice.unverified }} 项</template
-        >。
-      </p>
-      <p v-if="mutationNotice.note" class="hint">{{ mutationNotice.note }}</p>
-      <ul v-if="mutationNotice.failures.length" class="batch-failure-list">
-        <li v-for="(failure, index) in mutationNotice.failures" :key="`${failure.name}-${index}`">
-          <span class="batch-failure-name">{{ failure.name }}</span>
-          <span class="muted">{{ failure.message }}</span>
-        </li>
-      </ul>
-    </section>
+    <MutationNoticePanel
+      v-if="mutationNotice"
+      :notice="mutationNotice"
+      @close="closeMutationNotice"
+    />
 
     <section
       v-if="batchNotice || batchError"

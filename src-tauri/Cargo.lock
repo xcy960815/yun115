@@ -5635,7 +5635,6 @@ dependencies = [
  "base64 0.22.1",
  "futures-core",
  "hmac",
- "http-body-util",
  "httpdate",
  "hyper",
  "hyper-util",

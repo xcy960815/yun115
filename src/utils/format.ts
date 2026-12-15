@@ -18,6 +18,12 @@ export function formatDate(seconds: number | null): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+export function formatRangeLabel(offset: number, shown: number, total: number): string {
+  if (total === 0) return '共 0 项'
+  if (shown === 0) return `共 ${total} 项`
+  return `第 ${offset + 1}–${offset + shown} 项，共 ${total} 项`
+}
+
 export function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
 }

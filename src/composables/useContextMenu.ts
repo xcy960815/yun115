@@ -49,7 +49,6 @@ export function useContextMenu<T>() {
     ctxMenuX,
     ctxMenuY,
     ctxTarget,
-    openCtxMenu,
     closeCtxMenu,
     onCtxMenuShowUpdate,
     onEmptyContextMenu,

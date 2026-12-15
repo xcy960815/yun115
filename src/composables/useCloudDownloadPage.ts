@@ -113,13 +113,14 @@ export function useCloudDownloadPage() {
   } = useContextMenu<OfflineTask>()
 
   const {
-    selectedIds: selectedHashes,
     selectedItems: selectedTasks,
     rowChecked,
     toggleSelected,
     selectAllPage,
     invertSelection,
-    clearSelection
+    clearSelection,
+    isSelected,
+    selectOnly
   } = useRowSelection(tasks, (task) => task.infoHash)
 
   const quotaLabel = computed(() => {
@@ -275,11 +276,6 @@ export function useCloudDownloadPage() {
 
   async function loadQuota() {
     if (!accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      quotaError.value = gate
-      return
-    }
     quotaError.value = null
     try {
       quota.value = await fetchOfflineQuota()
@@ -292,11 +288,6 @@ export function useCloudDownloadPage() {
 
   async function loadTasks(nextPage: number) {
     if (!accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      listError.value = gate
-      return
-    }
     const request = ++listRequest
     loading.value = true
     listError.value = null
@@ -440,11 +431,6 @@ export function useCloudDownloadPage() {
 
   async function previewBtFromCloud() {
     if (!accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      writeError.value = gate
-      return
-    }
     const fileId = torrentFileId.value.trim()
     if (!fileId) {
       writeError.value = { code: 'INVALID_QUERY', message: '请填写网盘中的种子文件 ID' }
@@ -471,43 +457,18 @@ export function useCloudDownloadPage() {
   async function previewBtFromLocal() {
     if (!accountIsCurrent()) return
     addMode.value = 'bt'
-    const gate = liveAccessError()
-    if (gate) {
-      writeError.value = gate
-      return
-    }
-    previewingTorrent.value = true
-    writeError.value = null
-    btResult.value = null
-    torrentLocalOutcomes.value = null
-    await clearTorrentPreview()
-    if (!accountIsCurrent()) return
-    try {
-      const paths = await pickTorrentFiles()
-      const localPath = paths?.[0]
-      if (!localPath || !accountIsCurrent()) return
-      const result = await previewOfflineTorrentLocal(localPath, wpPathId.value.trim() || '0')
-      applyTorrentPreview(result.preview, {
-        kind: 'local',
-        sessionId: result.sessionId,
-        path: result.path
-      })
-    } catch (error) {
+    const paths = await pickTorrentFiles().catch(async (error) => {
       const normalized = toDesktopError(error)
       writeError.value = normalized
       await handleAuthError(normalized)
-    } finally {
-      previewingTorrent.value = false
-    }
+      return null
+    })
+    const localPath = paths?.[0]
+    if (localPath && accountIsCurrent()) await previewBtFromPath(localPath)
   }
 
   async function confirmTorrentAdd() {
     if (!accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      writeError.value = gate
-      return
-    }
     const preview = torrentPreview.value
     const source = torrentPreviewSource.value
     if (!preview || !source) {
@@ -615,11 +576,6 @@ export function useCloudDownloadPage() {
 
   async function previewBtFromPath(localPath: string) {
     if (!accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      writeError.value = gate
-      return
-    }
     previewingTorrent.value = true
     writeError.value = null
     btResult.value = null
@@ -644,11 +600,6 @@ export function useCloudDownloadPage() {
 
   async function loadTxtLinks(localPath: string) {
     if (!accountIsCurrent()) return
-    const gate = liveAccessError()
-    if (gate) {
-      writeError.value = gate
-      return
-    }
     writeError.value = null
     try {
       const content = await readLocalTextFile(localPath)
@@ -684,14 +635,6 @@ export function useCloudDownloadPage() {
     const request = ++folderPickerRequest
     folderPickerRetryId.value = folderId
     folderPickerRetryOffset.value = offset
-    const gate = liveAccessError()
-    if (gate) {
-      folderPickerError.value = gate
-      folderPickerDirs.value = []
-      folderPickerHasMore.value = false
-      folderPickerLoading.value = false
-      return
-    }
     folderPickerLoading.value = true
     folderPickerError.value = null
     if (offset === 0) {
@@ -1256,12 +1199,7 @@ export function useCloudDownloadPage() {
   }
 
   function onRowContextMenu(event: MouseEvent, task: OfflineTask) {
-    openRowCtxMenu(event, task, {
-      isSelected: (entry) => selectedHashes.value.has(entry.infoHash),
-      selectOnly: (entry) => {
-        selectedHashes.value = new Set([entry.infoHash])
-      }
-    })
+    openRowCtxMenu(event, task, { isSelected, selectOnly })
   }
 
   const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
@@ -1315,70 +1253,33 @@ export function useCloudDownloadPage() {
     ]
   })
 
+  const ctxHandlers: Record<string, () => void> = {
+    view: () => {
+      const only = selectedTasks.value[0]
+      if (selectedTasks.value.length === 1 && only) void viewTask(only)
+    },
+    download: () => void downloadSelectedTasks(),
+    star: () => void starSelectedTasks(),
+    'copy-link': () => void copySelectedLinks(),
+    retry: requestRetrySelected,
+    filter: openFilterModal,
+    export: openExportModal,
+    'add-urls': () => openAddModal('urls'),
+    'add-bt': () => openAddModal('bt'),
+    delete: () => requestDeleteSelected(false),
+    'delete-with-file': () => requestDeleteSelected(true),
+    'clear-done': () => requestClear('done'),
+    'clear-failed': () => requestClear('failed'),
+    'clear-in-progress': () => requestClear('inProgress'),
+    'clear-all': () => requestClear('all'),
+    'clear-done-with-file': () => requestClear('doneWithFile'),
+    'clear-all-with-file': () => requestClear('allWithFile'),
+    refresh: () => void refreshAll()
+  }
+
   function onCtxMenuSelect(key: string | number) {
     closeCtxMenu()
-    const action = String(key)
-
-    switch (action) {
-      case 'view': {
-        const only = selectedTasks.value[0]
-        if (selectedTasks.value.length === 1 && only) void viewTask(only)
-        break
-      }
-      case 'download':
-        void downloadSelectedTasks()
-        break
-      case 'star':
-        void starSelectedTasks()
-        break
-      case 'copy-link':
-        void copySelectedLinks()
-        break
-      case 'retry':
-        requestRetrySelected()
-        break
-      case 'filter':
-        openFilterModal()
-        break
-      case 'export':
-        openExportModal()
-        break
-      case 'add-urls':
-        openAddModal('urls')
-        break
-      case 'add-bt':
-        openAddModal('bt')
-        break
-      case 'delete':
-        requestDeleteSelected(false)
-        break
-      case 'delete-with-file':
-        requestDeleteSelected(true)
-        break
-      case 'clear-done':
-        requestClear('done')
-        break
-      case 'clear-failed':
-        requestClear('failed')
-        break
-      case 'clear-in-progress':
-        requestClear('inProgress')
-        break
-      case 'clear-all':
-        requestClear('all')
-        break
-      case 'clear-done-with-file':
-        requestClear('doneWithFile')
-        break
-      case 'clear-all-with-file':
-        requestClear('allWithFile')
-        break
-      case 'refresh':
-        void refreshAll()
-        break
-      default:
-        break
-    }
+    ctxHandlers[String(key)]?.()
   }
   return {
     openAddModal,

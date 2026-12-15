@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { pickDialogPaths } from './local'
 import type { DesktopError } from './errors'
 
 export type OfflineClearFlag =
@@ -161,42 +162,23 @@ export function cancelOfflineTorrentPreview(): Promise<void> {
   return invoke<void>('cancel_offline_torrent_preview')
 }
 
-export function addOfflineTorrentLocal(
-  localPath: string,
-  wpPathId?: string,
-  wanted?: number[]
-): Promise<AddOfflineTorrentLocalOutcome> {
-  return invoke<AddOfflineTorrentLocalOutcome>('add_offline_torrent_local', {
-    request: {
-      localPath,
-      wpPathId: wpPathId ?? null,
-      wanted: wanted ?? null
-    }
-  })
-}
-
 export function pickTorrentFiles(): Promise<string[] | null> {
-  return openDialog({
+  return pickDialogPaths({
     multiple: false,
     directory: false,
     title: '选择种子文件',
     filters: [{ name: 'Torrent', extensions: ['torrent'] }]
-  }).then((result) => {
-    if (result === null) return null
-    return Array.isArray(result) ? result : [result]
   })
 }
 
-export function pickOfflineLinkFile(): Promise<string | null> {
-  return openDialog({
+export async function pickOfflineLinkFile(): Promise<string | null> {
+  const paths = await pickDialogPaths({
     multiple: false,
     directory: false,
     title: '选择链接列表 TXT',
     filters: [{ name: 'Text', extensions: ['txt'] }]
-  }).then((result) => {
-    if (result === null) return null
-    return Array.isArray(result) ? (result[0] ?? null) : result
   })
+  return paths?.[0] ?? null
 }
 
 export function readLocalTextFile(path: string): Promise<string> {

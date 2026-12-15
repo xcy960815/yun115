@@ -179,6 +179,78 @@ pub(crate) fn write_json_atomic<T: Serialize>(
     result
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct VersionedTaskFile<T> {
+    pub version: u32,
+    pub tasks: Vec<T>,
+}
+
+pub(crate) fn load_task_records<T: serde::de::DeserializeOwned>(
+    directory: &Path,
+    file_name: &str,
+    expected_version: u32,
+) -> Vec<T> {
+    if ensure_private_directory(directory).is_err() {
+        return Vec::new();
+    }
+    let path = directory.join(file_name);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(_) => return Vec::new(),
+    };
+    match serde_json::from_slice::<VersionedTaskFile<T>>(&bytes) {
+        Ok(file) if file.version == expected_version => file.tasks,
+        _ => {
+            // 历史记录损坏时保留原文件，避免下次写入静默覆盖证据。
+            let _ = fs::rename(
+                &path,
+                directory.join(format!("tasks.corrupt-{}.json", crate::clock::now_ms())),
+            );
+            Vec::new()
+        }
+    }
+}
+
+pub(crate) fn save_task_records<T: Serialize>(
+    directory: &Path,
+    file_name: &str,
+    temporary_name: &str,
+    version: u32,
+    records: Vec<T>,
+) -> Result<(), CoreError> {
+    write_json_atomic(
+        directory,
+        file_name,
+        temporary_name,
+        &VersionedTaskFile {
+            version,
+            tasks: records,
+        },
+    )
+    .map_err(|_| CoreError::TASK_STORAGE)
+}
+
+pub(crate) fn prune_task_records<T>(
+    records: &mut Vec<T>,
+    max_records: usize,
+    is_terminal: impl Fn(&T) -> bool,
+) {
+    if records.len() <= max_records {
+        return;
+    }
+    let mut remaining = records.len();
+    records.retain(|record| {
+        if remaining > max_records && is_terminal(record) {
+            remaining -= 1;
+            false
+        } else {
+            true
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;

@@ -20,7 +20,8 @@ use crate::clock::now_ms;
 use crate::error::CoreError;
 use crate::files::{get_download_source, get_download_url};
 use crate::http::HttpClient;
-use crate::storage::{ensure_private_directory, write_json_atomic};
+use crate::json::is_numeric_id;
+use crate::storage;
 
 /// 单块读停滞上限；超过视为断流，失败后可从已落盘数据断点续传。
 const CHUNK_STALL_LIMIT: Duration = Duration::from_secs(30);
@@ -543,15 +544,8 @@ struct TaskRecord {
     created_at: i64,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TaskFile {
-    version: u32,
-    tasks: Vec<TaskRecord>,
-}
-
 fn restore_task(record: TaskRecord, scope: Option<&str>) -> Option<Arc<DownloadTask>> {
-    if !valid_file_id(&record.file_id) {
+    if !is_numeric_id(&record.file_id) {
         return None;
     }
     let (destination_name, temp_dir, temp_path) = task_layout(&record.destination, scope).ok()?;
@@ -598,57 +592,6 @@ fn restore_task(record: TaskRecord, scope: Option<&str>) -> Option<Arc<DownloadT
     Some(Arc::new(task))
 }
 
-fn load_task_records(directory: &Path) -> Vec<TaskRecord> {
-    if ensure_private_directory(directory).is_err() {
-        return Vec::new();
-    }
-    let path = directory.join(TASKS_FILE);
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(_) => return Vec::new(),
-    };
-    match serde_json::from_slice::<TaskFile>(&bytes) {
-        Ok(file) if file.version == TASKS_VERSION => file.tasks,
-        _ => {
-            // 历史记录损坏时保留原文件，避免下次写入静默覆盖证据。
-            let _ = std::fs::rename(
-                &path,
-                directory.join(format!("tasks.corrupt-{}.json", now_ms())),
-            );
-            Vec::new()
-        }
-    }
-}
-
-fn save_task_records(directory: &Path, records: Vec<TaskRecord>) -> Result<(), CoreError> {
-    write_json_atomic(
-        directory,
-        TASKS_FILE,
-        TASKS_TEMP_FILE,
-        &TaskFile {
-            version: TASKS_VERSION,
-            tasks: records,
-        },
-    )
-    .map_err(|_| CoreError::TASK_STORAGE)
-}
-
-fn prune_task_records(records: &mut Vec<TaskRecord>) {
-    if records.len() <= MAX_TASK_RECORDS {
-        return;
-    }
-    let mut remaining = records.len();
-    records.retain(|record| {
-        if remaining > MAX_TASK_RECORDS && record.status.is_terminal() {
-            remaining -= 1;
-            false
-        } else {
-            true
-        }
-    });
-}
-
 struct ManagerInner {
     auth: Arc<AuthManager>,
     http: HttpClient,
@@ -669,8 +612,16 @@ impl ManagerInner {
             tasks.values().map(|task| task.record()).collect()
         };
         records.sort_by_key(|record| record.created_at);
-        prune_task_records(&mut records);
-        save_task_records(&self.task_directory, records)
+        storage::prune_task_records(&mut records, MAX_TASK_RECORDS, |record| {
+            record.status.is_terminal()
+        });
+        storage::save_task_records(
+            &self.task_directory,
+            TASKS_FILE,
+            TASKS_TEMP_FILE,
+            TASKS_VERSION,
+            records,
+        )
     }
 }
 
@@ -690,7 +641,9 @@ impl DownloadManager {
         let task_directory = data_directory.join(TASKS_DIRECTORY);
         let mut tasks: HashMap<String, Arc<DownloadTask>> = HashMap::new();
         let mut reserved_destinations = HashSet::new();
-        for record in load_task_records(&task_directory) {
+        for record in
+            storage::load_task_records::<TaskRecord>(&task_directory, TASKS_FILE, TASKS_VERSION)
+        {
             if tasks.contains_key(&record.id) {
                 continue;
             }
@@ -1063,10 +1016,6 @@ impl DownloadManager {
     }
 }
 
-fn valid_file_id(file_id: &str) -> bool {
-    !file_id.is_empty() && file_id.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 fn task_layout(
     destination: &str,
     scope: Option<&str>,
@@ -1099,7 +1048,7 @@ fn validate_inputs(
     destination: &str,
     scope: Option<&str>,
 ) -> Result<Arc<DownloadTask>, CoreError> {
-    if !valid_file_id(file_id) {
+    if !is_numeric_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let (file_name, temp_dir, temp_path) = task_layout(destination, scope)?;
@@ -1348,27 +1297,10 @@ async fn run_download_task(
         loop {
             tokio::select! {
                 changed = control_rx.changed() => {
-                    if changed.is_err() {
+                    if handle_stream_control(changed, &mut control_rx, task, &mut file, sink).await {
+                        drop(response);
+                        drop(file);
                         return Ok(());
-                    }
-                    let control = *control_rx.borrow_and_update();
-                    match control {
-                        TaskControl::Pause => {
-                            let _ = flush_and_sync(&mut file).await;
-                            drop(response);
-                            return Ok(());
-                        }
-                        TaskControl::Cancel => {
-                            drop(response);
-                            drop(file);
-                            remove_temp_file(task).await;
-                            return Ok(());
-                        }
-                        TaskControl::Run => {
-                            if task.status() == DownloadStatus::Queued {
-                                task.set_downloading(sink);
-                            }
-                        }
                     }
                 }
                 chunk = timeout(CHUNK_STALL_LIMIT, response.chunk()) => {
@@ -1407,27 +1339,10 @@ async fn run_download_task(
                     tokio::select! {
                         _ = rate.wait(bytes.len()) => {}
                         changed = control_rx.changed() => {
-                            if changed.is_err() {
+                            if handle_stream_control(changed, &mut control_rx, task, &mut file, sink).await {
+                                drop(response);
+                                drop(file);
                                 return Ok(());
-                            }
-                            let control = *control_rx.borrow_and_update();
-                            match control {
-                                TaskControl::Pause => {
-                                    let _ = flush_and_sync(&mut file).await;
-                                    drop(response);
-                                    return Ok(());
-                                }
-                                TaskControl::Cancel => {
-                                    drop(response);
-                                    drop(file);
-                                    remove_temp_file(task).await;
-                                    return Ok(());
-                                }
-                                TaskControl::Run => {
-                                    if task.status() == DownloadStatus::Queued {
-                                        task.set_downloading(sink);
-                                    }
-                                }
                             }
                         }
                     }
@@ -1487,6 +1402,43 @@ async fn ensure_target_dir(task: &DownloadTask, destination: &Path) -> Result<()
         .map_err(|_| CoreError::LOCAL_FILE)
 }
 
+async fn handle_stream_control(
+    changed: Result<(), watch::error::RecvError>,
+    control_rx: &mut watch::Receiver<TaskControl>,
+    task: &DownloadTask,
+    file: &mut fs::File,
+    sink: &DownloadSink,
+) -> bool {
+    if changed.is_err() {
+        return true;
+    }
+    let control = *control_rx.borrow_and_update();
+    match control {
+        TaskControl::Pause => {
+            let _ = flush_and_sync(file).await;
+            true
+        }
+        TaskControl::Cancel => {
+            remove_temp_file(task).await;
+            true
+        }
+        TaskControl::Run => {
+            if task.status() == DownloadStatus::Queued {
+                task.set_downloading(sink);
+            }
+            false
+        }
+    }
+}
+
+async fn open_write(path: &Path) -> Result<fs::File, CoreError> {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .await
+        .map_err(|_| CoreError::LOCAL_FILE)
+}
+
 /// 打开临时文件并给出起始偏移；存在旧分片时把已落盘字节重建进 SHA-1。
 /// 续传不持久化中间摘要：重读分片的一次本地读，换取不落任何中间状态。
 async fn open_target(
@@ -1508,19 +1460,10 @@ async fn open_target(
         .map_err(|_| CoreError::LOCAL_FILE)?
         .len();
     if part_len == 0 {
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .open(temp_path)
-            .await
-            .map_err(|_| CoreError::LOCAL_FILE)?;
-        return Ok((file, Sha1::new(), 0));
+        return Ok((open_write(temp_path).await?, Sha1::new(), 0));
     }
     if part_len > expected_size {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .open(temp_path)
-            .await
-            .map_err(|_| CoreError::LOCAL_FILE)?;
+        let mut file = open_write(temp_path).await?;
         file.set_len(0).await.map_err(|_| CoreError::LOCAL_FILE)?;
         file.seek(std::io::SeekFrom::Start(0))
             .await
@@ -1553,11 +1496,7 @@ async fn open_target(
             hasher.update(&buffer[..read]);
         }
     }
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .open(temp_path)
-        .await
-        .map_err(|_| CoreError::LOCAL_FILE)?;
+    let mut file = open_write(temp_path).await?;
     file.seek(std::io::SeekFrom::Start(part_len))
         .await
         .map_err(|_| CoreError::LOCAL_FILE)?;
@@ -1746,7 +1685,14 @@ mod tests {
             sample_record("first", DownloadStatus::Completed),
             sample_record("second", DownloadStatus::Failed),
         ];
-        save_task_records(&directory, records.clone()).unwrap();
+        storage::save_task_records(
+            &directory,
+            TASKS_FILE,
+            TASKS_TEMP_FILE,
+            TASKS_VERSION,
+            records.clone(),
+        )
+        .unwrap();
 
         assert_eq!(
             std::fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
@@ -1760,7 +1706,10 @@ mod tests {
                 & 0o777,
             0o600
         );
-        assert_eq!(load_task_records(&directory), records);
+        assert_eq!(
+            storage::load_task_records::<TaskRecord>(&directory, TASKS_FILE, TASKS_VERSION),
+            records
+        );
         let _ = std::fs::remove_dir_all(directory);
     }
 
@@ -1805,7 +1754,10 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join(TASKS_FILE), b"{not json").unwrap();
 
-        assert!(load_task_records(&directory).is_empty());
+        assert!(
+            storage::load_task_records::<TaskRecord>(&directory, TASKS_FILE, TASKS_VERSION)
+                .is_empty()
+        );
         assert!(!directory.join(TASKS_FILE).exists());
         let preserved: Vec<String> = std::fs::read_dir(&directory)
             .unwrap()
@@ -1875,7 +1827,14 @@ mod tests {
         let mut second = sample_record("second", DownloadStatus::Queued);
         second.destination = first.destination.clone();
         second.created_at = 2;
-        save_task_records(&directory.join(TASKS_DIRECTORY), vec![first, second]).unwrap();
+        storage::save_task_records(
+            &directory.join(TASKS_DIRECTORY),
+            TASKS_FILE,
+            TASKS_TEMP_FILE,
+            TASKS_VERSION,
+            vec![first, second],
+        )
+        .unwrap();
 
         let manager = sample_manager(directory.clone());
         let views = manager.snapshot().await;
@@ -1951,7 +1910,14 @@ mod tests {
             destination: destination.to_str().unwrap().to_owned(),
             ..sample_record("paused", DownloadStatus::Paused)
         };
-        save_task_records(&directory.join(TASKS_DIRECTORY), vec![record]).unwrap();
+        storage::save_task_records(
+            &directory.join(TASKS_DIRECTORY),
+            TASKS_FILE,
+            TASKS_TEMP_FILE,
+            TASKS_VERSION,
+            vec![record],
+        )
+        .unwrap();
 
         let manager = sample_manager(directory.clone());
         let views = manager.snapshot().await;

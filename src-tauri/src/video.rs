@@ -13,7 +13,6 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use url::Url;
 
 use crate::error::CoreError;
 use crate::http::{
@@ -164,7 +163,7 @@ fn parse_play_info(value: &Value) -> Result<VideoPlayInfo, CoreError> {
             return Err(CoreError::INVALID_RESPONSE);
         }
         let url = json::string(url_value)?;
-        validate_https_url(url)?;
+        json::validate_https_url(url, CoreError::INVALID_RESPONSE)?;
         sources.push(VideoPlaySource {
             definition: definition.clone(),
             url: url.to_owned(),
@@ -195,14 +194,8 @@ fn parse_subtitle_list(value: &Value) -> Result<Vec<VideoSubtitle>, CoreError> {
             Some(Value::String(text)) if !text.is_empty() => text.clone(),
             _ => return Err(CoreError::INVALID_RESPONSE),
         };
-        let url = match entry.get("url") {
-            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
-            _ => None,
-        };
-        let language = match entry.get("language") {
-            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
-            _ => None,
-        };
+        let url = json::opt_str(entry, "url");
+        let language = json::opt_str(entry, "language");
         out.push(VideoSubtitle {
             sid,
             name,
@@ -211,14 +204,6 @@ fn parse_subtitle_list(value: &Value) -> Result<Vec<VideoSubtitle>, CoreError> {
         });
     }
     Ok(out)
-}
-
-fn validate_https_url(url_text: &str) -> Result<(), CoreError> {
-    let url = Url::parse(url_text).map_err(|_| CoreError::INVALID_RESPONSE)?;
-    match url.scheme() == "https" && url.host_str().is_some_and(|host| !host.is_empty()) {
-        true => Ok(()),
-        false => Err(CoreError::INVALID_RESPONSE),
-    }
 }
 
 #[cfg(test)]

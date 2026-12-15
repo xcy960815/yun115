@@ -2,6 +2,7 @@
 import { NButton } from 'naive-ui'
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
+import AppIcon from '../../components/AppIcon.vue'
 import AppSidebar from '../../components/AppSidebar/index.vue'
 import AppTitlebar from '../../components/AppTitlebar/index.vue'
 import UpdateModal from '../../components/UpdateModal/index.vue'
@@ -107,17 +108,7 @@ onUnmounted(() => {
     <div class="app-frame">
       <header :class="['topbar', 'topbar--solo']">
         <div class="brand">
-          <svg viewBox="0 0 40 40" aria-hidden="true" class="brand-mark">
-            <rect width="40" height="40" rx="11" fill="currentColor" />
-            <path
-              d="M20 10v12m0 0 5-5m-5 5-5-5M12 26v3h16v-3"
-              fill="none"
-              stroke="white"
-              stroke-width="2.4"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="brand-mark" class="brand-mark" />
           <div>
             <h1>Yun115</h1>
             <p>macOS 桌面客户端 · 独立实现</p>
@@ -140,10 +131,6 @@ onUnmounted(() => {
       <main v-else-if="bootstrapping || !bootstrap" class="state-page">
         <p class="muted">正在启动…</p>
       </main>
-
-      <div v-else class="app-content">
-        <RouterView :key="route.name === 'login' ? 'login' : (currentAccountId ?? 'signed-out')" />
-      </div>
 
       <footer class="app-footer">
         <span v-if="bootstrap">

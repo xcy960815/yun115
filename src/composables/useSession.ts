@@ -277,8 +277,6 @@ export function useSession() {
     liveAccessError,
     startLoginFlow,
     cancelLoginFlow,
-    refreshAuthentication,
-    refreshAuthenticationOnly,
     signOut,
     handleAuthError
   }

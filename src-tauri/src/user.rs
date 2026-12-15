@@ -32,18 +32,24 @@ pub async fn get_user_info(http: &HttpClient, access_token: &str) -> Result<User
     parse_user_info(&response)
 }
 
+fn opt_nonempty_str(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<String>, CoreError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(CoreError::INVALID_RESPONSE),
+    }
+}
+
 fn parse_user_info(value: &Value) -> Result<UserInfo, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = json::object(&data)?;
 
-    let user_id = json::id(object.get("user_id").ok_or(CoreError::INVALID_RESPONSE)?)?;
-
-    let user_name = match object.get("user_name") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) if text.is_empty() => None,
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(_) => return Err(CoreError::INVALID_RESPONSE),
-    };
+    let user_id = json::req_id(object, "user_id")?;
+    let user_name = opt_nonempty_str(object, "user_name")?;
 
     let (space_used, space_total) = match object.get("rt_space_info") {
         None | Some(Value::Null) => (None, None),
@@ -57,15 +63,7 @@ fn parse_user_info(value: &Value) -> Result<UserInfo, CoreError> {
 
     let vip_level_name = match object.get("vip_info") {
         None | Some(Value::Null) => None,
-        Some(vip) => {
-            let vip_object = json::object(vip)?;
-            match vip_object.get("level_name") {
-                None | Some(Value::Null) => None,
-                Some(Value::String(text)) if text.is_empty() => None,
-                Some(Value::String(text)) => Some(text.clone()),
-                Some(_) => return Err(CoreError::INVALID_RESPONSE),
-            }
-        }
+        Some(vip) => opt_nonempty_str(json::object(vip)?, "level_name")?,
     };
 
     Ok(UserInfo {

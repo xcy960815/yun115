@@ -95,7 +95,3 @@ withDefaults(
     </p>
   </div>
 </template>
-
-<style lang="less" scoped>
-@import './ListEmptyState.less';
-</style>

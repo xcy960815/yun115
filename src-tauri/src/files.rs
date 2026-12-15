@@ -55,7 +55,7 @@ pub struct FilesQuery {
 
 impl FilesQuery {
     fn validate(&self) -> Result<(), CoreError> {
-        if !is_id(&self.folder_id) || self.limit == 0 || self.limit > MAX_PAGE_SIZE {
+        if !json::is_numeric_id(&self.folder_id) || self.limit == 0 || self.limit > MAX_PAGE_SIZE {
             return Err(CoreError::INVALID_QUERY);
         }
         Ok(())
@@ -115,7 +115,7 @@ impl SearchQuery {
         {
             return Err(CoreError::INVALID_QUERY);
         }
-        if !self.folder_id.is_empty() && !is_id(&self.folder_id) {
+        if !self.folder_id.is_empty() && !json::is_numeric_id(&self.folder_id) {
             return Err(CoreError::INVALID_QUERY);
         }
         Ok(())
@@ -211,7 +211,7 @@ pub async fn get_file_detail(
     access_token: &str,
     file_id: &str,
 ) -> Result<FileDetail, CoreError> {
-    if !is_id(file_id) {
+    if !json::is_numeric_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let response = http
@@ -241,7 +241,7 @@ pub async fn get_download_source(
     access_token: &str,
     file_id: &str,
 ) -> Result<DownloadSource, CoreError> {
-    if !is_id(file_id) {
+    if !json::is_numeric_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let response = http
@@ -255,14 +255,17 @@ pub async fn get_download_source(
 }
 
 fn parse_download_source(value: &Value, requested_id: &str) -> Result<DownloadSource, CoreError> {
-    let detail = parse_detail_shape(value, requested_id)?;
     let data = unwrap_envelope(read_envelope(value)?)?;
-    let object = json::object(&data)?;
-    let pick_code =
-        json::string(object.get("pick_code").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
-    let sha1 = parse_sha1(json::string(
-        object.get("sha1").ok_or(CoreError::INVALID_RESPONSE)?,
-    )?)?;
+    parse_download_source_object(json::object(&data)?, requested_id)
+}
+
+fn parse_download_source_object(
+    object: &serde_json::Map<String, Value>,
+    requested_id: &str,
+) -> Result<DownloadSource, CoreError> {
+    let detail = parse_detail_object(object, requested_id)?;
+    let pick_code = json::req_str(object, "pick_code")?.to_owned();
+    let sha1 = parse_sha1(json::req_str(object, "sha1")?)?;
     let size = detail.size.ok_or(CoreError::INVALID_RESPONSE)?;
     Ok(DownloadSource {
         id: detail.id,
@@ -303,19 +306,11 @@ fn parse_download_url(value: &Value, pick_code: &str) -> Result<String, CoreErro
             continue;
         }
         let url_object = json::object(entry.get("url").ok_or(CoreError::INVALID_RESPONSE)?)?;
-        let url_text = json::string(url_object.get("url").ok_or(CoreError::INVALID_RESPONSE)?)?;
-        validate_https_url(url_text)?;
+        let url_text = json::req_str(url_object, "url")?;
+        json::validate_https_url(url_text, CoreError::INVALID_RESPONSE)?;
         return Ok(url_text.to_owned());
     }
     Err(CoreError::INVALID_RESPONSE)
-}
-
-fn validate_https_url(url_text: &str) -> Result<Url, CoreError> {
-    let url = Url::parse(url_text).map_err(|_| CoreError::INVALID_RESPONSE)?;
-    match url.scheme() == "https" && url.host_str().is_some_and(|host| !host.is_empty()) {
-        true => Ok(url),
-        false => Err(CoreError::INVALID_RESPONSE),
-    }
 }
 
 /// 从一次性下载 URL 的 query 解析出的限速信息；不含 URL 本身。
@@ -338,18 +333,10 @@ pub fn parse_download_speed_info(url: &str) -> Result<DownloadSpeedInfo, CoreErr
     let mut total_threads: Option<u32> = None;
     for (key, value) in parsed.query_pairs() {
         match key.as_ref() {
-            "s" if single_speed.is_none() => {
-                single_speed = Some(parse_decimal_u64(&value)?);
-            }
-            "c" if task_threads.is_none() => {
-                task_threads = Some(parse_decimal_u32(&value)?);
-            }
-            "us" if total_speed.is_none() => {
-                total_speed = Some(parse_decimal_u64(&value)?);
-            }
-            "uc" if total_threads.is_none() => {
-                total_threads = Some(parse_decimal_u32(&value)?);
-            }
+            "s" if single_speed.is_none() => single_speed = Some(parse_decimal(&value)?),
+            "c" if task_threads.is_none() => task_threads = Some(parse_decimal(&value)?),
+            "us" if total_speed.is_none() => total_speed = Some(parse_decimal(&value)?),
+            "uc" if total_threads.is_none() => total_threads = Some(parse_decimal(&value)?),
             _ => {}
         }
     }
@@ -361,20 +348,11 @@ pub fn parse_download_speed_info(url: &str) -> Result<DownloadSpeedInfo, CoreErr
     })
 }
 
-fn parse_decimal_u64(text: &str) -> Result<u64, CoreError> {
+fn parse_decimal<T: std::str::FromStr>(text: &str) -> Result<T, CoreError> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(CoreError::SPEED_INFO_MISSING);
     }
-    text.parse::<u64>()
-        .map_err(|_| CoreError::SPEED_INFO_MISSING)
-}
-
-fn parse_decimal_u32(text: &str) -> Result<u32, CoreError> {
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(CoreError::SPEED_INFO_MISSING);
-    }
-    text.parse::<u32>()
-        .map_err(|_| CoreError::SPEED_INFO_MISSING)
+    text.parse::<T>().map_err(|_| CoreError::SPEED_INFO_MISSING)
 }
 
 fn require_pick_code(value: &Value) -> Result<(), CoreError> {
@@ -392,7 +370,7 @@ pub async fn analyze_download_speed(
     access_token: &str,
     file_id: &str,
 ) -> Result<DownloadSpeedInfo, CoreError> {
-    if !is_id(file_id) {
+    if !json::is_numeric_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let info_response = http
@@ -433,20 +411,24 @@ fn parse_sha1(value: &str) -> Result<[u8; SHA1_LEN], CoreError> {
     Ok(digest)
 }
 
-fn parse_page(value: &Value, query: &FilesQuery) -> Result<CloudPage, CoreError> {
+fn parse_page_common(
+    value: &Value,
+    expected_offset: u64,
+    parse_item: fn(&Value) -> Result<CloudFile, CoreError>,
+) -> Result<(&serde_json::Map<String, Value>, CloudPage), CoreError> {
     let object = json::object(value)?;
     let files_value = unwrap_envelope(read_envelope(value)?)?;
     let files = files_value
         .as_array()
         .ok_or(CoreError::INVALID_RESPONSE)?
         .iter()
-        .map(parse_file)
+        .map(parse_item)
         .collect::<Result<Vec<_>, _>>()?;
 
-    let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let offset = json::u64(object.get("offset").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let limit = json::u64(object.get("limit").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    if offset != query.offset
+    let count = json::req_u64(object, "count")?;
+    let offset = json::req_u64(object, "offset")?;
+    let limit = json::req_u64(object, "limit")?;
+    if offset != expected_offset
         || limit == 0
         || limit > u64::from(MAX_PAGE_SIZE)
         || files.len() as u64 > limit
@@ -454,8 +436,23 @@ fn parse_page(value: &Value, query: &FilesQuery) -> Result<CloudPage, CoreError>
     {
         return Err(CoreError::INVALID_RESPONSE);
     }
+    let has_more = offset.saturating_add(files.len() as u64) < count;
+    Ok((
+        object,
+        CloudPage {
+            files,
+            path: Vec::new(),
+            count,
+            offset,
+            limit,
+            has_more,
+        },
+    ))
+}
 
-    let path = object
+fn parse_page(value: &Value, query: &FilesQuery) -> Result<CloudPage, CoreError> {
+    let (object, mut page) = parse_page_common(value, query.offset, parse_file)?;
+    page.path = object
         .get("path")
         .ok_or(CoreError::INVALID_RESPONSE)?
         .as_array()
@@ -463,69 +460,54 @@ fn parse_page(value: &Value, query: &FilesQuery) -> Result<CloudPage, CoreError>
         .iter()
         .map(parse_path)
         .collect::<Result<Vec<_>, _>>()?;
-
-    let has_more = offset.saturating_add(files.len() as u64) < count;
-    Ok(CloudPage {
-        files,
-        path,
-        count,
-        offset,
-        limit,
-        has_more,
-    })
+    Ok(page)
 }
 
 fn parse_search_page(value: &Value, query: &SearchQuery) -> Result<CloudPage, CoreError> {
-    let object = json::object(value)?;
-    let files_value = unwrap_envelope(read_envelope(value)?)?;
-    let files = files_value
-        .as_array()
-        .ok_or(CoreError::INVALID_RESPONSE)?
-        .iter()
-        .map(parse_search_file)
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let offset = json::u64(object.get("offset").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let limit = json::u64(object.get("limit").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    if offset != query.offset
-        || limit == 0
-        || limit > u64::from(MAX_PAGE_SIZE)
-        || files.len() as u64 > limit
-        || offset.saturating_add(files.len() as u64) > count
-    {
-        return Err(CoreError::INVALID_RESPONSE);
-    }
-
+    let (_, mut page) = parse_page_common(value, query.offset, parse_search_file)?;
     // 搜索接口不返回面包屑 path；前端在搜索态自行展示。
     // 下一页会越过官方 offset+limit 上限时不再续页。
-    let next_offset = offset.saturating_add(files.len() as u64);
-    let has_more = next_offset < count
-        && next_offset.saturating_add(limit) <= SearchQuery::MAX_OFFSET_PLUS_LIMIT;
-    Ok(CloudPage {
-        files,
-        path: Vec::new(),
-        count,
-        offset,
-        limit,
-        has_more,
-    })
+    let next_offset = page.offset.saturating_add(page.files.len() as u64);
+    page.has_more &= next_offset.saturating_add(page.limit) <= SearchQuery::MAX_OFFSET_PLUS_LIMIT;
+    Ok(page)
 }
 
-/// 搜索条目字段名与列表不同：`file_id`/`file_name`/`file_category`/…
-/// 官方文档未给出星标与视频标记；缺失时按 false 处理。
-fn parse_search_file(value: &Value) -> Result<CloudFile, CoreError> {
+struct CloudFileKeys {
+    id: &'static str,
+    parent_id: &'static str,
+    name: &'static str,
+    category: &'static str,
+    size: &'static str,
+    modified_at: &'static str,
+    has_flags: bool,
+}
+
+const LIST_FILE_KEYS: CloudFileKeys = CloudFileKeys {
+    id: "fid",
+    parent_id: "pid",
+    name: "fn",
+    category: "fc",
+    size: "fs",
+    modified_at: "upt",
+    has_flags: true,
+};
+
+const SEARCH_FILE_KEYS: CloudFileKeys = CloudFileKeys {
+    id: "file_id",
+    parent_id: "parent_id",
+    name: "file_name",
+    category: "file_category",
+    size: "file_size",
+    modified_at: "user_utime",
+    has_flags: false,
+};
+
+fn parse_cloud_file(value: &Value, keys: &CloudFileKeys) -> Result<CloudFile, CoreError> {
     let object = json::object(value)?;
-    let id = json::id(object.get("file_id").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    json::id(object.get("parent_id").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let name =
-        json::string(object.get("file_name").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
-    let category = json::u64(
-        object
-            .get("file_category")
-            .ok_or(CoreError::INVALID_RESPONSE)?,
-    )?;
-    let is_directory = match category {
+    let id = json::req_id(object, keys.id)?;
+    json::req_id(object, keys.parent_id)?;
+    let name = json::req_str(object, keys.name)?.to_owned();
+    let is_directory = match json::req_u64(object, keys.category)? {
         0 => true,
         1 => false,
         _ => return Err(CoreError::INVALID_RESPONSE),
@@ -533,50 +515,21 @@ fn parse_search_file(value: &Value) -> Result<CloudFile, CoreError> {
     let size = if is_directory {
         0
     } else {
-        json::u64(object.get("file_size").ok_or(CoreError::INVALID_RESPONSE)?)?
+        json::req_u64(object, keys.size)?
     };
-    let modified_at = json::optional_i64(object.get("user_utime"))?;
+    let modified_at = json::optional_i64(object.get(keys.modified_at))?;
     if modified_at.is_some_and(|value| value < 0) {
         return Err(CoreError::INVALID_RESPONSE);
     }
     let suffix = json::optional_text(object.get("ico"))?;
-    // pick_code / sha1 / user_id 等敏感或无关字段故意不读入展示模型。
-
-    Ok(CloudFile {
-        id,
-        name,
-        is_directory,
-        size,
-        modified_at,
-        starred: false,
-        suffix,
-        is_video: false,
-    })
-}
-
-fn parse_file(value: &Value) -> Result<CloudFile, CoreError> {
-    let object = json::object(value)?;
-    let id = json::id(object.get("fid").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    json::id(object.get("pid").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let name = json::string(object.get("fn").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
-    let category = json::u64(object.get("fc").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let is_directory = match category {
-        0 => true,
-        1 => false,
-        _ => return Err(CoreError::INVALID_RESPONSE),
-    };
-    let size = if is_directory {
-        0
+    let (starred, is_video) = if keys.has_flags {
+        (
+            json::flag(object.get("ism"))?,
+            json::flag(object.get("isv"))?,
+        )
     } else {
-        json::u64(object.get("fs").ok_or(CoreError::INVALID_RESPONSE)?)?
+        (false, false)
     };
-    let modified_at = json::optional_i64(object.get("upt"))?;
-    if modified_at.is_some_and(|value| value < 0) {
-        return Err(CoreError::INVALID_RESPONSE);
-    }
-    let starred = json::flag(object.get("ism"))?;
-    let suffix = json::optional_text(object.get("ico"))?;
-    let is_video = json::flag(object.get("isv"))?;
 
     Ok(CloudFile {
         id,
@@ -590,41 +543,38 @@ fn parse_file(value: &Value) -> Result<CloudFile, CoreError> {
     })
 }
 
+/// 搜索条目字段名与列表不同：`file_id`/`file_name`/`file_category`/…
+/// 官方文档未给出星标与视频标记；缺失时按 false 处理。
+fn parse_search_file(value: &Value) -> Result<CloudFile, CoreError> {
+    parse_cloud_file(value, &SEARCH_FILE_KEYS)
+}
+
+fn parse_file(value: &Value) -> Result<CloudFile, CoreError> {
+    parse_cloud_file(value, &LIST_FILE_KEYS)
+}
+
 fn parse_path(value: &Value) -> Result<CloudPath, CoreError> {
     let object = json::object(value)?;
     Ok(CloudPath {
-        id: json::id(object.get("cid").ok_or(CoreError::INVALID_RESPONSE)?)?,
-        name: json::string(object.get("name").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned(),
+        id: json::req_id(object, "cid")?,
+        name: json::req_str(object, "name")?.to_owned(),
     })
 }
 
 fn parse_detail(value: &Value, requested_id: &str) -> Result<FileDetail, CoreError> {
-    let detail = parse_detail_shape(value, requested_id)?;
-    Ok(FileDetail {
-        id: detail.id,
-        name: detail.name,
-        size: detail.size,
-        is_directory: detail.is_directory,
-    })
-}
-
-/// get_info 响应中的通用字段；下载信息在此基础上补充 pick_code 与 SHA-1。
-struct DetailShape {
-    id: String,
-    name: String,
-    size: Option<u64>,
-    is_directory: Option<bool>,
-}
-
-fn parse_detail_shape(value: &Value, requested_id: &str) -> Result<DetailShape, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
-    let object = json::object(&data)?;
-    let id = json::id(object.get("file_id").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    parse_detail_object(json::object(&data)?, requested_id)
+}
+
+fn parse_detail_object(
+    object: &serde_json::Map<String, Value>,
+    requested_id: &str,
+) -> Result<FileDetail, CoreError> {
+    let id = json::req_id(object, "file_id")?;
     if id != requested_id {
         return Err(CoreError::INVALID_RESPONSE);
     }
-    let name =
-        json::string(object.get("file_name").ok_or(CoreError::INVALID_RESPONSE)?)?.to_owned();
+    let name = json::req_str(object, "file_name")?.to_owned();
     let size = if let Some(size) = object.get("file_size") {
         Some(json::u64(size)?)
     } else {
@@ -638,7 +588,7 @@ fn parse_detail_shape(value: &Value, requested_id: &str) -> Result<DetailShape, 
             _ => return Err(CoreError::INVALID_RESPONSE),
         },
     };
-    Ok(DetailShape {
+    Ok(FileDetail {
         id,
         name,
         size,
@@ -736,7 +686,7 @@ pub async fn create_folder(
     parent_id: &str,
     name: &str,
 ) -> Result<CreatedFolder, CoreError> {
-    if !is_id(parent_id) {
+    if !json::is_numeric_id(parent_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let name = validate_name(name)?;
@@ -756,7 +706,7 @@ pub async fn rename_file(
     file_id: &str,
     name: &str,
 ) -> Result<UpdatedFile, CoreError> {
-    if !is_id(file_id) {
+    if !json::is_numeric_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let name = validate_name(name)?;
@@ -839,7 +789,7 @@ async fn download_range_sha1(
         return Err(CoreError::INVALID_RESPONSE);
     }
     use sha1::{Digest, Sha1};
-    Ok(crate::upload::hex_upper(&Sha1::digest(&body)))
+    Ok(crate::json::hex_upper(&Sha1::digest(&body)))
 }
 
 pub async fn set_star(
@@ -848,7 +798,7 @@ pub async fn set_star(
     file_id: &str,
     starred: bool,
 ) -> Result<UpdatedFile, CoreError> {
-    if !is_id(file_id) {
+    if !json::is_numeric_id(file_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let star = if starred { "1" } else { "0" };
@@ -862,6 +812,30 @@ pub async fn set_star(
     parse_updated_file(&response)
 }
 
+async fn run_chunked_batch_mutation(
+    http: &HttpClient,
+    access_token: &str,
+    url: &'static str,
+    ids: &[String],
+    chunk_size: usize,
+    ids_key: &str,
+    extra_params: &[(&str, &str)],
+) -> Result<BatchMutationResult, CoreError> {
+    let mut outcomes = Vec::with_capacity(ids.len());
+    let mut itemized = true;
+    for chunk in ids.chunks(chunk_size) {
+        let joined = chunk.join(",");
+        let mut form = Vec::with_capacity(extra_params.len() + 1);
+        form.push((ids_key, joined.as_str()));
+        form.extend_from_slice(extra_params);
+        let response = http.post_form_authorized(url, &form, access_token).await?;
+        let result = parse_batch_mutation(&response, chunk)?;
+        itemized &= result.itemized;
+        outcomes.extend(result.outcomes);
+    }
+    Ok(BatchMutationResult { outcomes, itemized })
+}
+
 pub async fn move_files(
     http: &HttpClient,
     access_token: &str,
@@ -869,28 +843,22 @@ pub async fn move_files(
     target_folder_id: &str,
 ) -> Result<BatchMutationResult, CoreError> {
     let ids = validate_id_batch(file_ids)?;
-    if !is_id(target_folder_id) {
+    if !json::is_numeric_id(target_folder_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     if ids.iter().any(|id| id == target_folder_id) {
         return Err(CoreError::INVALID_TARGET);
     }
-    let mut outcomes = Vec::with_capacity(ids.len());
-    let mut itemized = true;
-    for chunk in ids.chunks(MOVE_CHUNK) {
-        let joined = chunk.join(",");
-        let response = http
-            .post_form_authorized(
-                FILE_MOVE_URL,
-                &[("file_ids", joined.as_str()), ("to_cid", target_folder_id)],
-                access_token,
-            )
-            .await?;
-        let result = parse_batch_mutation(&response, chunk)?;
-        itemized &= result.itemized;
-        outcomes.extend(result.outcomes);
-    }
-    Ok(BatchMutationResult { outcomes, itemized })
+    run_chunked_batch_mutation(
+        http,
+        access_token,
+        FILE_MOVE_URL,
+        &ids,
+        MOVE_CHUNK,
+        "file_ids",
+        &[("to_cid", target_folder_id)],
+    )
+    .await
 }
 
 pub async fn copy_files(
@@ -901,30 +869,20 @@ pub async fn copy_files(
     deny_duplicate: bool,
 ) -> Result<BatchMutationResult, CoreError> {
     let ids = validate_id_batch(file_ids)?;
-    if !is_id(target_folder_id) {
+    if !json::is_numeric_id(target_folder_id) {
         return Err(CoreError::INVALID_QUERY);
     }
     let nodupli = if deny_duplicate { "1" } else { "0" };
-    let mut outcomes = Vec::with_capacity(ids.len());
-    let mut itemized = true;
-    for chunk in ids.chunks(COPY_CHUNK) {
-        let joined = chunk.join(",");
-        let response = http
-            .post_form_authorized(
-                FILE_COPY_URL,
-                &[
-                    ("pid", target_folder_id),
-                    ("file_id", joined.as_str()),
-                    ("nodupli", nodupli),
-                ],
-                access_token,
-            )
-            .await?;
-        let result = parse_batch_mutation(&response, chunk)?;
-        itemized &= result.itemized;
-        outcomes.extend(result.outcomes);
-    }
-    Ok(BatchMutationResult { outcomes, itemized })
+    run_chunked_batch_mutation(
+        http,
+        access_token,
+        FILE_COPY_URL,
+        &ids,
+        COPY_CHUNK,
+        "file_id",
+        &[("pid", target_folder_id), ("nodupli", nodupli)],
+    )
+    .await
 }
 
 /// ufile/copy 的单次请求分块上限：115-Desktop 1.5.6 对超过 100 个
@@ -945,25 +903,19 @@ pub async fn delete_files(
     parent_id: &str,
 ) -> Result<BatchMutationResult, CoreError> {
     let ids = validate_id_batch(file_ids)?;
-    if !is_id(parent_id) {
+    if !json::is_numeric_id(parent_id) {
         return Err(CoreError::INVALID_QUERY);
     }
-    let mut outcomes = Vec::with_capacity(ids.len());
-    let mut itemized = true;
-    for chunk in ids.chunks(DELETE_CHUNK) {
-        let joined = chunk.join(",");
-        let response = http
-            .post_form_authorized(
-                FILE_DELETE_URL,
-                &[("file_ids", joined.as_str()), ("parent_id", parent_id)],
-                access_token,
-            )
-            .await?;
-        let result = parse_batch_mutation(&response, chunk)?;
-        itemized &= result.itemized;
-        outcomes.extend(result.outcomes);
-    }
-    Ok(BatchMutationResult { outcomes, itemized })
+    run_chunked_batch_mutation(
+        http,
+        access_token,
+        FILE_DELETE_URL,
+        &ids,
+        DELETE_CHUNK,
+        "file_ids",
+        &[("parent_id", parent_id)],
+    )
+    .await
 }
 
 pub async fn list_recycle(
@@ -1107,7 +1059,7 @@ fn validate_id_batch(ids: &[String]) -> Result<Vec<String>, CoreError> {
     }
     let mut unique = Vec::with_capacity(ids.len());
     for id in ids {
-        if !is_id(id) {
+        if !json::is_numeric_id(id) {
             return Err(CoreError::INVALID_QUERY);
         }
         if !unique.iter().any(|seen| seen == id) {
@@ -1140,28 +1092,34 @@ fn parse_updated_file(value: &Value) -> Result<UpdatedFile, CoreError> {
     Ok(UpdatedFile { name, starred })
 }
 
+fn unitemized_mutation(requested: &[String]) -> BatchMutationResult {
+    BatchMutationResult {
+        outcomes: requested
+            .iter()
+            .map(|id| ItemOutcome {
+                id: id.clone(),
+                ok: false,
+                error: None,
+            })
+            .collect(),
+        itemized: false,
+    }
+}
+
 fn parse_batch_mutation(
     value: &Value,
     requested: &[String],
 ) -> Result<BatchMutationResult, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     match data {
-        Value::Array(items) if items.is_empty() => Ok(BatchMutationResult {
-            outcomes: requested
-                .iter()
-                .map(|id| ItemOutcome {
-                    id: id.clone(),
-                    ok: false,
-                    error: None,
-                })
-                .collect(),
-            itemized: false,
-        }),
+        Value::Array(items) if items.is_empty() => Ok(unitemized_mutation(requested)),
         Value::Array(items) => {
             let mut succeeded = Vec::new();
             for item in items {
                 match item {
-                    Value::String(text) if is_id(&text) => succeeded.push(text.clone()),
+                    Value::String(text) if json::is_numeric_id(&text) => {
+                        succeeded.push(text.clone())
+                    }
                     Value::Number(number) => {
                         let Some(id) = number.as_u64() else {
                             return Err(CoreError::INVALID_RESPONSE);
@@ -1183,17 +1141,7 @@ fn parse_batch_mutation(
             }
             Ok(itemized_from_success_ids(requested, &succeeded))
         }
-        Value::Null => Ok(BatchMutationResult {
-            outcomes: requested
-                .iter()
-                .map(|id| ItemOutcome {
-                    id: id.clone(),
-                    ok: false,
-                    error: None,
-                })
-                .collect(),
-            itemized: false,
-        }),
+        Value::Null => Ok(unitemized_mutation(requested)),
         _ => Err(CoreError::INVALID_RESPONSE),
     }
 }
@@ -1230,19 +1178,7 @@ fn parse_recycle_revert(
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = match data {
         Value::Object(object) => object,
-        Value::Null => {
-            return Ok(BatchMutationResult {
-                outcomes: requested
-                    .iter()
-                    .map(|id| ItemOutcome {
-                        id: id.clone(),
-                        ok: false,
-                        error: None,
-                    })
-                    .collect(),
-                itemized: false,
-            });
-        }
+        Value::Null => return Ok(unitemized_mutation(requested)),
         _ => return Err(CoreError::INVALID_RESPONSE),
     };
 
@@ -1300,7 +1236,7 @@ fn parse_recycle_page(value: &Value, query: &RecycleQuery) -> Result<RecyclePage
         if matches!(key.as_str(), "offset" | "limit" | "count" | "rb_pass") {
             continue;
         }
-        if !is_id(key) {
+        if !json::is_numeric_id(key) {
             return Err(CoreError::INVALID_RESPONSE);
         }
         items.push(parse_recycle_item(key, entry)?);
@@ -1374,10 +1310,6 @@ fn parse_recycle_item(key: &str, value: &Value) -> Result<RecycleItem, CoreError
         parent_id,
         status,
     })
-}
-
-fn is_id(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 #[cfg(test)]

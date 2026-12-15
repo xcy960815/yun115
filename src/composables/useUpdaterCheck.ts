@@ -44,7 +44,7 @@ function readErrorMessage(error: unknown): string {
 }
 
 /** Map updater plugin failures to a stable user-facing note. */
-export function updaterUnavailableMessage(error: unknown): string {
+function updaterUnavailableMessage(error: unknown): string {
   const raw = readErrorMessage(error).trim()
   const lower = raw.toLowerCase()
   const looksUnconfigured =

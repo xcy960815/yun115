@@ -578,16 +578,7 @@ impl AuthManager {
             }
             response => response,
         };
-        let response = match response {
-            Ok(response) => response,
-            Err(error) => {
-                if error == CoreError::AUTH_EXPIRED {
-                    self.invalidate_token(&session.access_token)?;
-                }
-                return Err(error);
-            }
-        };
-        let token = match parse_token_pair(&response) {
+        let token = match response.and_then(|response| parse_token_pair(&response)) {
             Ok(token) => token,
             Err(error) => {
                 if error == CoreError::AUTH_EXPIRED {

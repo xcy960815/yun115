@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::CoreError;
-use crate::files::{self, DownloadSource};
+use crate::files;
 use crate::http::{
     HttpClient, OFFLINE_ADD_BT_URL, OFFLINE_ADD_URLS_URL, OFFLINE_CLEAR_URL, OFFLINE_DELETE_URL,
     OFFLINE_LIST_URL, OFFLINE_QUOTA_URL, OFFLINE_TORRENT_URL, read_envelope, unwrap_envelope,
@@ -304,16 +304,6 @@ pub struct AddOfflineBtResult {
     pub file_size: u64,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AddOfflineTorrentLocalRequest {
-    /// 本地 `.torrent` 绝对路径。
-    pub local_path: String,
-    pub wp_path_id: Option<String>,
-    /// 可选：要下载的种子内文件下标（0-based）。空则按解析默认勾选。
-    pub wanted: Option<Vec<u32>>,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddOfflineTorrentLocalOutcome {
@@ -404,10 +394,12 @@ pub async fn add_offline_bt(
     let file_id = normalize_torrent_file_id(&request.torrent_file_id)?;
     let wp_path_id = normalize_wp_path_id(request.wp_path_id.as_deref())?;
     let source = files::get_download_source(http, access_token, &file_id).await?;
-    add_offline_bt_from_source(
+    let torrent_sha1 = json::hex_upper(&source.sha1);
+    add_offline_bt_with_pick(
         http,
         access_token,
-        &source,
+        &source.pick_code,
+        &torrent_sha1,
         wp_path_id,
         request.wanted.as_deref(),
     )
@@ -422,7 +414,7 @@ pub async fn preview_offline_bt(
 ) -> Result<TorrentPreview, CoreError> {
     let file_id = normalize_torrent_file_id(&request.torrent_file_id)?;
     let source = files::get_download_source(http, access_token, &file_id).await?;
-    let torrent_sha1 = sha1_hex_upper(&source.sha1);
+    let torrent_sha1 = json::hex_upper(&source.sha1);
     let info = parse_torrent(http, access_token, &torrent_sha1, &source.pick_code).await?;
     Ok(info.into_preview())
 }
@@ -435,25 +427,6 @@ pub async fn preview_offline_bt_with_pick(
 ) -> Result<TorrentPreview, CoreError> {
     let info = parse_torrent(http, access_token, torrent_sha1, pick_code).await?;
     Ok(info.into_preview())
-}
-
-pub async fn add_offline_bt_from_source(
-    http: &HttpClient,
-    access_token: &str,
-    source: &DownloadSource,
-    wp_path_id: &str,
-    wanted: Option<&[u32]>,
-) -> Result<AddOfflineBtResult, CoreError> {
-    let torrent_sha1 = sha1_hex_upper(&source.sha1);
-    add_offline_bt_with_pick(
-        http,
-        access_token,
-        &source.pick_code,
-        &torrent_sha1,
-        wp_path_id,
-        wanted,
-    )
-    .await
 }
 
 pub async fn add_offline_bt_with_pick(
@@ -623,18 +596,10 @@ fn build_wanted(wanted: Option<&[u32]>, info: &TorrentInfo) -> Result<String, Co
 
 fn normalize_torrent_file_id(value: &str) -> Result<String, CoreError> {
     let trimmed = value.trim();
-    if trimmed.is_empty() || !is_folder_id(trimmed) {
+    if trimmed.is_empty() || !json::is_numeric_id(trimmed) {
         return Err(CoreError::INVALID_QUERY);
     }
     Ok(trimmed.to_owned())
-}
-
-fn sha1_hex_upper(sha1: &[u8; 20]) -> String {
-    let mut out = String::with_capacity(40);
-    for byte in sha1 {
-        out.push_str(&format!("{byte:02X}"));
-    }
-    out
 }
 
 fn normalize_urls(urls: &[String]) -> Result<Vec<String>, CoreError> {
@@ -722,13 +687,9 @@ fn parse_entity(tail: &str) -> Option<(String, usize)> {
 fn normalize_wp_path_id(value: Option<&str>) -> Result<&str, CoreError> {
     match value {
         None | Some("") => Ok("0"),
-        Some(id) if is_folder_id(id) => Ok(id),
+        Some(id) if json::is_numeric_id(id) => Ok(id),
         Some(_) => Err(CoreError::INVALID_TARGET),
     }
-}
-
-fn is_folder_id(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn normalize_info_hash(value: &str) -> Result<String, CoreError> {
@@ -746,13 +707,9 @@ fn parse_task_page(value: &Value, requested_page: u32) -> Result<OfflineTaskPage
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = json::object(&data)?;
 
-    let page = json::u64(object.get("page").ok_or(CoreError::INVALID_RESPONSE)?)? as u32;
-    let page_count = json::u64(
-        object
-            .get("page_count")
-            .ok_or(CoreError::INVALID_RESPONSE)?,
-    )? as u32;
-    let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    let page = json::req_u64(object, "page")? as u32;
+    let page_count = json::req_u64(object, "page_count")? as u32;
+    let count = json::req_u64(object, "count")?;
     if page != requested_page {
         return Err(CoreError::INVALID_RESPONSE);
     }
@@ -793,10 +750,7 @@ fn parse_task(value: &Value) -> Result<OfflineTask, CoreError> {
         Some(v) => json::u64(v)?,
     };
     let percent_done = parse_percent(object.get("percentDone"))?;
-    let status = match object.get("status") {
-        Some(v) => json::i64(v)? as i32,
-        None => return Err(CoreError::INVALID_RESPONSE),
-    };
+    let status = json::req_i64(object, "status")? as i32;
     let url = json::optional_text(object.get("url"))?;
     let add_time = json::optional_i64(object.get("add_time"))?;
     let last_update = json::optional_i64(object.get("last_update"))?;
@@ -858,31 +812,16 @@ fn optional_info_hash(value: Option<&Value>) -> Result<Option<String>, CoreError
 fn optional_folder_id(value: Option<&Value>) -> Result<Option<String>, CoreError> {
     match value {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) if text.is_empty() || text == "0" => {
-            if text.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(text.clone()))
-            }
-        }
-        Some(v) => match json::id(v) {
-            Ok(id) => Ok(Some(id)),
-            Err(_) => {
-                // 部分任务在未完成时 file_id 可能为空字符串以外的占位；拒绝非数字。
-                match v {
-                    Value::String(text) if text.is_empty() => Ok(None),
-                    _ => Err(CoreError::INVALID_RESPONSE),
-                }
-            }
-        },
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(v) => Ok(Some(json::id(v)?)),
     }
 }
 
 fn parse_quota(value: &Value) -> Result<OfflineQuota, CoreError> {
     let data = unwrap_envelope(read_envelope(value)?)?;
     let object = json::object(&data)?;
-    let count = json::u64(object.get("count").ok_or(CoreError::INVALID_RESPONSE)?)?;
-    let used = json::u64(object.get("used").ok_or(CoreError::INVALID_RESPONSE)?)?;
+    let count = json::req_u64(object, "count")?;
+    let used = json::req_u64(object, "used")?;
     let surplus = match object.get("surplus") {
         None | Some(Value::Null) => None,
         Some(v) => Some(json::u64(v)?),

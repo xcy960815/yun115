@@ -40,8 +40,8 @@ import { useUploads } from './useUploads'
 import { useSession } from './useSession'
 import { useMutationNotice } from './useMutationNotice'
 import { useRowSelection } from './useRowSelection'
-import { formatBytes, formatDate } from '../utils/format'
-import { isEditableKeyboardTarget } from '../utils/keyboard'
+import { formatBytes, formatDate, formatRangeLabel } from '../utils/format'
+import { createListKeydownHandler } from '../utils/keyboard'
 
 interface BatchFailure {
   name: string
@@ -172,11 +172,7 @@ export function useFilesPage() {
     return path.value[path.value.length - 1]?.name ?? '全部文件'
   })
   const canGoUp = computed(() => searchActive.value || path.value.length > 1)
-  const rangeLabel = computed(() => {
-    if (count.value === 0) return '共 0 项'
-    if (files.value.length === 0) return `共 ${count.value} 项`
-    return `第 ${offset.value + 1}–${offset.value + files.value.length} 项，共 ${count.value} 项`
-  })
+  const rangeLabel = computed(() => formatRangeLabel(offset.value, files.value.length, count.value))
   const bottomSummary = computed(() => {
     if (selectedItems.value.length > 0) {
       return `已选 ${selectedItems.value.length} 项`
@@ -199,33 +195,18 @@ export function useFilesPage() {
     return true
   }
 
-  function onFilesPageKeydown(event: KeyboardEvent) {
-    if (playingFile.value !== null) return
-    if (event.isComposing || event.defaultPrevented) return
-    if (isEditableKeyboardTarget(event.target)) return
-
-    const meta = event.metaKey || event.ctrlKey
-    const key = event.key
-
-    if (key === 'F5' || (meta && (key === 'r' || key === 'R'))) {
-      event.preventDefault()
+  const onFilesPageKeydown = createListKeydownHandler({
+    isBlocked: () => playingFile.value !== null,
+    onRefresh: () => {
       if (filesError.value) retryFiles()
       else if (!filesLoading.value) reloadFirstPage()
-      return
-    }
-
-    if (meta && (key === 'a' || key === 'A')) {
-      event.preventDefault()
+    },
+    onSelectAll: () => {
       if (!filesLoading.value) selectAllPage()
-      return
-    }
-
-    if (key === 'Delete' || key === 'Backspace') {
-      if (writing.value || searchActive.value || selectedItems.value.length === 0) return
-      event.preventDefault()
-      requestDeleteSelected()
-    }
-  }
+    },
+    canDelete: () => !writing.value && !searchActive.value && selectedItems.value.length > 0,
+    onDelete: requestDeleteSelected
+  })
 
   onMounted(() => {
     applyFolderQuery()
@@ -282,6 +263,26 @@ export function useFilesPage() {
     return { added, failures }
   }
 
+  async function enqueueBatchDownload(
+    items: { fileId: string; relativePath: string }[],
+    truncated: boolean,
+    clearAfter = false
+  ) {
+    if (!pageAccountId || !accountIsCurrent()) return
+    const directory = await pickDownloadDirectory()
+    if (!directory || !accountIsCurrent()) return
+    const outcomes = await startBatchDownload(directory, items, pageAccountId)
+    const result = applyBatchOutcomes(outcomes)
+    batchNotice.value = {
+      added: result.added,
+      failures: result.failures,
+      truncated,
+      note: null,
+      kind: 'download'
+    }
+    if (clearAfter) clearFileSelection()
+  }
+
   async function startBatchDownloadFlow() {
     if (!pageAccountId || !accountIsCurrent()) return
     if (batchRunning.value || planningFolderId.value || selectedItems.value.length === 0) {
@@ -299,10 +300,7 @@ export function useFilesPage() {
           if (!accountIsCurrent()) return
           truncated = truncated || plan.truncated
           for (const file of plan.files) {
-            items.push({
-              fileId: file.fileId,
-              relativePath: `${item.name}/${file.relativePath}`
-            })
+            items.push({ fileId: file.fileId, relativePath: `${item.name}/${file.relativePath}` })
           }
         } else {
           items.push({ fileId: item.id, relativePath: item.name })
@@ -316,18 +314,7 @@ export function useFilesPage() {
         message.error('单次最多下载 500 个文件，请分批选择')
         return
       }
-      const directory = await pickDownloadDirectory()
-      if (!directory || !accountIsCurrent()) return
-      const outcomes = await startBatchDownload(directory, items, pageAccountId)
-      const result = applyBatchOutcomes(outcomes)
-      batchNotice.value = {
-        added: result.added,
-        failures: result.failures,
-        truncated,
-        note: null,
-        kind: 'download'
-      }
-      clearFileSelection()
+      await enqueueBatchDownload(items, truncated, true)
     } catch (error) {
       const normalized = toDesktopError(error)
       batchError.value = normalized
@@ -356,24 +343,10 @@ export function useFilesPage() {
         }
         return
       }
-      const directory = await pickDownloadDirectory()
-      if (!directory || !accountIsCurrent()) return
-      const outcomes = await startBatchDownload(
-        directory,
-        plan.files.map((file) => ({
-          fileId: file.fileId,
-          relativePath: file.relativePath
-        })),
-        pageAccountId
+      await enqueueBatchDownload(
+        plan.files.map((file) => ({ fileId: file.fileId, relativePath: file.relativePath })),
+        plan.truncated
       )
-      const result = applyBatchOutcomes(outcomes)
-      batchNotice.value = {
-        added: result.added,
-        failures: result.failures,
-        truncated: plan.truncated,
-        note: null,
-        kind: 'download'
-      }
     } catch (error) {
       const normalized = toDesktopError(error)
       batchError.value = normalized
@@ -476,9 +449,9 @@ export function useFilesPage() {
     if (filesError.value && !filesLoading.value) void loadFiles(failedOffset)
   }
 
-  async function goRoot() {
+  async function navigateToFolder(targetId: string) {
     const previousFolderId = folderId.value
-    folderId.value = '0'
+    folderId.value = targetId
     newFolderOpen.value = false
     if (searchActive.value) {
       searchInput.value = ''
@@ -489,18 +462,8 @@ export function useFilesPage() {
     if ((await loadFiles(0)) === false) folderId.value = previousFolderId
   }
 
-  async function goToPath(item: CloudPath) {
-    const previousFolderId = folderId.value
-    folderId.value = item.id
-    newFolderOpen.value = false
-    if (searchActive.value) {
-      searchInput.value = ''
-      searchKeyword.value = ''
-      searchActive.value = false
-    }
-    if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
-    if ((await loadFiles(0)) === false) folderId.value = previousFolderId
-  }
+  const goRoot = () => navigateToFolder('0')
+  const goToPath = (item: CloudPath) => navigateToFolder(item.id)
 
   async function goUp() {
     if (searchActive.value) {
@@ -508,25 +471,12 @@ export function useFilesPage() {
       return
     }
     if (!canGoUp.value) return
-    const previousFolderId = folderId.value
-    folderId.value = path.value[path.value.length - 2]?.id ?? '0'
-    newFolderOpen.value = false
-    if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
-    if ((await loadFiles(0)) === false) folderId.value = previousFolderId
+    await navigateToFolder(path.value[path.value.length - 2]?.id ?? '0')
   }
 
   async function activateFile(file: CloudFile) {
     if (file.isDirectory) {
-      const previousFolderId = folderId.value
-      folderId.value = file.id
-      newFolderOpen.value = false
-      if (searchActive.value) {
-        searchInput.value = ''
-        searchKeyword.value = ''
-        searchActive.value = false
-      }
-      if (route.query.folderId !== undefined) void router.replace({ name: 'files' })
-      if ((await loadFiles(0)) === false) folderId.value = previousFolderId
+      await navigateToFolder(file.id)
       return
     }
     void selectFile(file)
@@ -1043,85 +993,50 @@ export function useFilesPage() {
     return options
   })
 
+  const LIVE_CTX_ACTIONS = new Set([
+    'download',
+    'download-folder',
+    'download-selected',
+    'rename',
+    'star',
+    'move',
+    'copy',
+    'delete',
+    'upload',
+    'upload-folder'
+  ])
+
   function onCtxMenuSelect(key: string | number) {
     closeCtxMenu()
     const action = String(key)
+    if (LIVE_CTX_ACTIONS.has(action) && !gateLiveOp()) return
     const single = selectedItems.value.length === 1 ? selectedItems.value[0] : null
-
-    switch (action) {
-      case 'play': {
+    const handlers: Record<string, () => void> = {
+      play: () => {
         if (single && !single.isDirectory && single.isVideo) playingFile.value = single
-        break
-      }
-      case 'open': {
+      },
+      open: () => {
         const file = single ?? ctxTarget.value
-        if (file?.isDirectory) activateFile(file)
-        break
-      }
-      case 'detail': {
+        if (file?.isDirectory) void activateFile(file)
+      },
+      detail: () => {
         const file = single ?? ctxTarget.value
         if (file && !file.isDirectory) void selectFile(file)
-        break
-      }
-      case 'download': {
-        if (!gateLiveOp()) return
-        if (single && !single.isDirectory) void startDownloadFlow(single)
-        break
-      }
-      case 'download-folder': {
-        if (!gateLiveOp()) return
-        if (single?.isDirectory) void startFolderDownloadFlow(single)
-        break
-      }
-      case 'download-selected': {
-        if (!gateLiveOp()) return
-        void startBatchDownloadFlow()
-        break
-      }
-      case 'rename': {
-        if (!gateLiveOp()) return
-        if (single) void selectFile(single)
-        break
-      }
-      case 'star': {
-        if (!gateLiveOp()) return
-        if (single) void toggleStarFile(single)
-        break
-      }
-      case 'move': {
-        if (!gateLiveOp()) return
-        beginTransfer('move')
-        break
-      }
-      case 'copy': {
-        if (!gateLiveOp()) return
-        beginTransfer('copy')
-        break
-      }
-      case 'delete': {
-        if (!gateLiveOp()) return
-        requestDeleteSelected()
-        break
-      }
-      case 'refresh':
-        reloadFirstPage()
-        break
-      case 'upload': {
-        if (!gateLiveOp()) return
-        void uploadLocalFiles()
-        break
-      }
-      case 'upload-folder': {
-        if (!gateLiveOp()) return
-        void uploadLocalFolders()
-        break
-      }
-      case 'new-folder':
-        openNewFolderForm()
-        break
-      default:
-        break
+      },
+      download: () => single && !single.isDirectory && void startDownloadFlow(single),
+      'download-folder': () => single?.isDirectory && void startFolderDownloadFlow(single),
+      'download-selected': () => void startBatchDownloadFlow(),
+      rename: () => single && void selectFile(single),
+      star: () => single && void toggleStarFile(single),
+      move: () => beginTransfer('move'),
+      copy: () => beginTransfer('copy'),
+      delete: requestDeleteSelected,
+      refresh: reloadFirstPage,
+      upload: () => void uploadLocalFiles(),
+      'upload-folder': () => void uploadLocalFolders(),
+      'new-folder': openNewFolderForm
     }
+    handlers[action]?.()
   }
 
   function formatSize(file: CloudFile) {
@@ -1152,7 +1067,6 @@ export function useFilesPage() {
     closeBatchNotice,
     closeMutationNotice,
     commitTransferHere,
-    count,
     ctxMenuOptions,
     ctxMenuShow,
     ctxMenuX,

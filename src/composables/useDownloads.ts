@@ -1,4 +1,4 @@
-import { onUnmounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import {
   appBootstrap,
   cancelDownload,
@@ -16,70 +16,36 @@ import {
   startAllDownloads,
   toDesktopError,
   type DesktopError,
-  type DownloadTaskView,
-  type UnlistenFn
+  type DownloadTaskView
 } from '../api'
+import { createTransferStore, taskPercent } from './createTransferStore'
 import { useSession } from './useSession'
 
-const downloads = ref<DownloadTaskView[]>([])
-const downloadError = ref<DesktopError | null>(null)
-const downloadStartError = ref<DesktopError | null>(null)
 const savingPath = ref(false)
-
-const downloadSettingsOpen = ref(false)
 const downloadConcurrencyInput = ref(3)
 const downloadRateLimitInput = ref(0)
 const closeToTrayInput = ref(true)
 const savingDownloadSettings = ref(false)
 const downloadSettingsError = ref<DesktopError | null>(null)
 
-let stopListening: UnlistenFn | null = null
-let listenerStarted = false
-let snapshotRequest = 0
+const store = createTransferStore<DownloadTaskView>({
+  fetchSnapshot: fetchDownloadSnapshot,
+  listenProgress: listenDownloadProgress,
+  cancelTask: cancelDownload,
+  pauseTask: pauseDownload,
+  resumeTask: resumeDownload,
+  retryTask: retryDownload,
+  clearCompleted: clearCompletedDownloads,
+  pauseAll: pauseAllDownloads,
+  startAll: startAllDownloads,
+  onAccountReset: () => {
+    savingPath.value = false
+  }
+})
 
 export function useDownloads() {
   const { bootstrap, applyBootstrap, currentAccountId } = useSession()
-
-  function mergeDownloadView(task: DownloadTaskView, accountId: string | null) {
-    if (!accountId || accountId !== currentAccountId.value) return
-    const index = downloads.value.findIndex((item) => item.id === task.id)
-    if (index >= 0) {
-      downloads.value.splice(index, 1, task)
-    } else {
-      downloads.value.push(task)
-    }
-  }
-
-  async function initDownloads() {
-    if (listenerStarted) return
-    listenerStarted = true
-    stopListening = await listenDownloadProgress(mergeDownloadView)
-    await syncDownloadSnapshot()
-  }
-
-  function disposeDownloads() {
-    stopListening?.()
-    stopListening = null
-    listenerStarted = false
-  }
-
-  async function syncDownloadSnapshot() {
-    const accountId = currentAccountId.value
-    const request = ++snapshotRequest
-    downloadError.value = null
-    if (!accountId) {
-      downloads.value = []
-      return
-    }
-    try {
-      const snapshot = await fetchDownloadSnapshot(accountId)
-      if (request === snapshotRequest && accountId === currentAccountId.value)
-        downloads.value = snapshot
-    } catch (error) {
-      if (request === snapshotRequest && accountId === currentAccountId.value)
-        downloadError.value = toDesktopError(error)
-    }
-  }
+  const base = store.useStore()
 
   function syncSettingsInputsFromBootstrap() {
     if (!bootstrap.value) return
@@ -101,19 +67,6 @@ export function useDownloads() {
       syncSettingsInputsFromBootstrap()
       downloadSettingsError.value = toDesktopError(error)
     }
-  }
-
-  async function toggleDownloadSettings() {
-    downloadSettingsError.value = null
-    const nextOpen = !downloadSettingsOpen.value
-    downloadSettingsOpen.value = nextOpen
-    if (!nextOpen) return
-    await loadDownloadSettings()
-  }
-
-  function closeDownloadSettings() {
-    downloadSettingsOpen.value = false
-    downloadSettingsError.value = null
   }
 
   async function saveDownloadSettingsFlow() {
@@ -147,7 +100,6 @@ export function useDownloads() {
       downloadConcurrencyInput.value = next.downloadConcurrency
       downloadRateLimitInput.value = next.downloadRateLimitKib
       closeToTrayInput.value = next.closeToTray
-      downloadSettingsOpen.value = false
     } catch (error) {
       downloadSettingsError.value = toDesktopError(error)
     } finally {
@@ -155,132 +107,9 @@ export function useDownloads() {
     }
   }
 
-  async function cancelDownloadFlow(task: DownloadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    downloadError.value = null
-    try {
-      mergeDownloadView(await cancelDownload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-    }
-  }
-
-  async function pauseDownloadFlow(task: DownloadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    downloadError.value = null
-    try {
-      mergeDownloadView(await pauseDownload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-    }
-  }
-
-  async function resumeDownloadFlow(task: DownloadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    downloadError.value = null
-    try {
-      mergeDownloadView(await resumeDownload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-    }
-  }
-
-  async function retryDownloadFlow(task: DownloadTaskView) {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    downloadError.value = null
-    try {
-      mergeDownloadView(await retryDownload(task.id, accountId), accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-    }
-  }
-
-  async function removeDownloadTasksFlow(
-    taskIds: string[],
-    deleteFile: boolean
-  ): Promise<string[]> {
-    if (taskIds.length === 0) return []
-    const accountId = currentAccountId.value
-    if (!accountId) return []
-    downloadError.value = null
-    try {
-      const removed = await removeDownloadTasks(taskIds, deleteFile, accountId)
-      if (accountId !== currentAccountId.value) return []
-      downloads.value = downloads.value.filter((item) => !removed.includes(item.id))
-      return removed
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-      return []
-    }
-  }
-
-  async function clearCompletedDownloadsFlow(): Promise<string[]> {
-    const accountId = currentAccountId.value
-    if (!accountId) return []
-    downloadError.value = null
-    try {
-      const removed = await clearCompletedDownloads(accountId)
-      if (accountId !== currentAccountId.value) return []
-      downloads.value = downloads.value.filter((item) => !removed.includes(item.id))
-      return removed
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-      return []
-    }
-  }
-
-  async function pauseAllDownloadsFlow() {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    downloadError.value = null
-    try {
-      const items = await pauseAllDownloads(accountId)
-      if (accountId !== currentAccountId.value) return
-      for (const item of items) mergeDownloadView(item, accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-    }
-  }
-
-  async function startAllDownloadsFlow() {
-    const accountId = currentAccountId.value
-    if (!accountId) return
-    downloadError.value = null
-    try {
-      const items = await startAllDownloads(accountId)
-      if (accountId !== currentAccountId.value) return
-      for (const item of items) mergeDownloadView(item, accountId)
-    } catch (error) {
-      if (accountId === currentAccountId.value) downloadError.value = toDesktopError(error)
-    }
-  }
-
-  function clearDownloadError() {
-    downloadError.value = null
-  }
-
-  async function openDownloadedFile(task: DownloadTaskView): Promise<boolean> {
-    downloadError.value = null
-    try {
-      await openLocalPath(task.destination)
-      return true
-    } catch (error) {
-      downloadError.value = toDesktopError(error)
-      return false
-    }
-  }
-
-  async function revealDownloadedFile(task: DownloadTaskView) {
-    downloadError.value = null
-    try {
-      await revealLocalPath(task.destination)
-    } catch (error) {
-      downloadError.value = toDesktopError(error)
-    }
+  function removeDownloadTasksFlow(taskIds: string[], deleteFile: boolean): Promise<string[]> {
+    if (taskIds.length === 0) return Promise.resolve([])
+    return base.runRemove((accountId) => removeDownloadTasks(taskIds, deleteFile, accountId))
   }
 
   function downloadStatusText(task: DownloadTaskView) {
@@ -300,65 +129,44 @@ export function useDownloads() {
     }
   }
 
-  function downloadPercent(task: DownloadTaskView) {
-    if (task.bytesTotal === 0) return 0
-    return Math.min(100, Math.round((task.bytesDone / task.bytesTotal) * 100))
-  }
-
   return {
-    downloads,
-    downloadError,
-    downloadStartError,
+    downloads: base.tasks,
+    downloadError: base.error,
+    downloadStartError: base.startError,
     savingPath,
-    downloadSettingsOpen,
     downloadConcurrencyInput,
     downloadRateLimitInput,
     closeToTrayInput,
     savingDownloadSettings,
     downloadSettingsError,
-    mergeDownloadView,
-    initDownloads,
-    disposeDownloads,
-    syncDownloadSnapshot,
-    syncSettingsInputsFromBootstrap,
+    mergeDownloadView: base.mergeView,
+    initDownloads: base.init,
+    disposeDownloads: base.dispose,
+    syncDownloadSnapshot: base.syncSnapshot,
     loadDownloadSettings,
-    toggleDownloadSettings,
-    closeDownloadSettings,
     saveDownloadSettingsFlow,
-    cancelDownloadFlow,
-    pauseDownloadFlow,
-    resumeDownloadFlow,
-    retryDownloadFlow,
+    cancelDownloadFlow: base.cancelFlow,
+    pauseDownloadFlow: base.pauseFlow,
+    resumeDownloadFlow: base.resumeFlow,
+    retryDownloadFlow: base.retryFlow,
     removeDownloadTasksFlow,
-    clearCompletedDownloadsFlow,
-    pauseAllDownloadsFlow,
-    startAllDownloadsFlow,
-    clearDownloadError,
-    openDownloadedFile,
-    revealDownloadedFile,
+    clearCompletedDownloadsFlow: base.clearCompletedFlow,
+    pauseAllDownloadsFlow: base.pauseAllFlow,
+    startAllDownloadsFlow: base.startAllFlow,
+    clearDownloadError: () => {
+      base.error.value = null
+    },
+    openDownloadedFile: (task: DownloadTaskView) =>
+      base.runLocalAction(() => openLocalPath(task.destination)),
+    revealDownloadedFile: (task: DownloadTaskView) =>
+      base.runLocalAction(() => revealLocalPath(task.destination)),
     downloadStatusText,
-    downloadPercent
+    downloadPercent: taskPercent
   }
 }
 
 /** Call once from App shell so the progress listener outlives route changes. */
 export function useDownloadListenerLifecycle() {
-  const { initDownloads, disposeDownloads, syncDownloadSnapshot } = useDownloads()
-  const { currentAccountId } = useSession()
-  watch(
-    currentAccountId,
-    () => {
-      snapshotRequest += 1
-      downloads.value = []
-      savingPath.value = false
-      downloadError.value = null
-      downloadStartError.value = null
-      void syncDownloadSnapshot()
-    },
-    { flush: 'sync' }
-  )
-  onUnmounted(() => {
-    disposeDownloads()
-  })
-  return { initDownloads }
+  const { init } = store.useListenerLifecycle()
+  return { initDownloads: init }
 }

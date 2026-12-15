@@ -2,18 +2,14 @@ import type { GlobalThemeOverrides } from 'naive-ui'
 import { createDiscreteApi, darkTheme, dateZhCN, zhCN } from 'naive-ui'
 import { computed, ref, watchEffect } from 'vue'
 
-/** Match reference-sampled --accent (#007aff) light theme. */
-export const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#007aff',
-    primaryColorHover: '#3b93ff',
-    primaryColorPressed: '#0069d9',
-    primaryColorSuppl: '#409cff',
-    borderRadius: '8px',
-    borderRadiusSmall: '6px',
-    fontFamily:
-      "'PingFang SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
-  },
+const sharedCommon = {
+  borderRadius: '8px',
+  borderRadiusSmall: '6px',
+  fontFamily:
+    "'PingFang SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
+}
+
+const sharedComponents: Omit<GlobalThemeOverrides, 'common' | 'DataTable'> = {
   Button: {
     fontWeight: '500',
     heightMedium: '34px',
@@ -27,39 +23,44 @@ export const themeOverrides: GlobalThemeOverrides = {
     color: 'transparent',
     siderColor: 'transparent'
   },
+  Drawer: { borderRadius: '16px' },
+  Card: { borderRadius: '16px' },
+  Modal: { borderRadius: '16px' },
+  Dialog: { borderRadius: '16px' },
+  Popover: { borderRadius: '12px' },
+  Dropdown: { borderRadius: '12px' }
+}
+
+const sharedDataTable = {
+  borderRadius: '12px',
+  thColor: 'transparent',
+  tdColor: 'transparent',
+  thFontWeight: '500',
+  fontSizeSmall: '13px',
+  fontSizeMedium: '13px'
+}
+
+/** Match reference-sampled --accent (#007aff) light theme. */
+const themeOverrides: GlobalThemeOverrides = {
+  common: {
+    ...sharedCommon,
+    primaryColor: '#007aff',
+    primaryColorHover: '#3b93ff',
+    primaryColorPressed: '#0069d9',
+    primaryColorSuppl: '#409cff'
+  },
+  ...sharedComponents,
   DataTable: {
-    borderRadius: '12px',
-    thColor: 'transparent',
+    ...sharedDataTable,
     thTextColor: '#8a919e',
-    tdColor: 'transparent',
     tdColorHover: '#f2f4f7',
-    borderColor: '#eef0f3',
-    thFontWeight: '500',
-    fontSizeSmall: '13px',
-    fontSizeMedium: '13px'
-  },
-  Drawer: {
-    borderRadius: '16px'
-  },
-  Card: {
-    borderRadius: '16px'
-  },
-  Modal: {
-    borderRadius: '16px'
-  },
-  Dialog: {
-    borderRadius: '16px'
-  },
-  Popover: {
-    borderRadius: '12px'
-  },
-  Dropdown: {
-    borderRadius: '12px'
+    borderColor: '#eef0f3'
   }
 }
 
-export const darkThemeOverrides: GlobalThemeOverrides = {
+const darkThemeOverrides: GlobalThemeOverrides = {
   common: {
+    ...sharedCommon,
     primaryColor: '#298fff',
     primaryColorHover: '#4aa3ff',
     primaryColorPressed: '#1f7fe6',
@@ -76,59 +77,20 @@ export const darkThemeOverrides: GlobalThemeOverrides = {
     textColorBase: '#ffffff',
     textColor1: '#ffffff',
     textColor2: '#cbcbcb',
-    textColor3: '#999999',
-    borderRadius: '8px',
-    borderRadiusSmall: '6px',
-    fontFamily:
-      "'PingFang SC', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
+    textColor3: '#999999'
   },
-  Button: {
-    fontWeight: '500',
-    heightMedium: '34px',
-    heightSmall: '30px',
-    paddingMedium: '0 14px',
-    paddingSmall: '0 12px',
-    borderRadius: '8px',
-    borderRadiusSmall: '8px'
-  },
-  Layout: {
-    color: 'transparent',
-    siderColor: 'transparent'
-  },
+  ...sharedComponents,
   DataTable: {
-    borderRadius: '12px',
-    thColor: 'transparent',
+    ...sharedDataTable,
     thTextColor: '#cbcbcb',
-    tdColor: 'transparent',
     tdColorHover: '#2a323b',
-    borderColor: '#323a42',
-    thFontWeight: '500',
-    fontSizeSmall: '13px',
-    fontSizeMedium: '13px'
-  },
-  Drawer: {
-    borderRadius: '16px'
-  },
-  Card: {
-    borderRadius: '16px'
-  },
-  Modal: {
-    borderRadius: '16px'
-  },
-  Dialog: {
-    borderRadius: '16px'
-  },
-  Popover: {
-    borderRadius: '12px'
-  },
-  Dropdown: {
-    borderRadius: '12px'
+    borderColor: '#323a42'
   }
 }
 
 export { zhCN, dateZhCN }
 
-export type Appearance = 'light' | 'dark' | 'system'
+type Appearance = 'light' | 'dark' | 'system'
 
 const APPEARANCE_KEY = 'yun115.appearance'
 

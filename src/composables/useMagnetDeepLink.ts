@@ -29,7 +29,7 @@ export function takePendingMagnetUrls(): string[] {
   return urls
 }
 
-export function queueMagnetUrls(urls: unknown): void {
+function queueMagnetUrls(urls: unknown): void {
   const magnets = normalizeMagnets(urls)
   if (magnets.length === 0) return
   pendingMagnetUrls.value = magnets

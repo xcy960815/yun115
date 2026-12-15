@@ -21,33 +21,24 @@ pub mod video;
 pub mod video_proxy;
 
 pub use app::{AppCore, AppSnapshot};
-pub use auth::{AccountView, AuthStatus, LoginChallenge, LoginStatus};
-pub use download::{
-    BatchDownloadItem, BatchDownloadOutcome, DownloadLimits, DownloadManager, DownloadSink,
-    DownloadStatus, DownloadTaskView,
-};
+pub use auth::{AccountView, LoginChallenge, LoginStatus};
+pub use download::{BatchDownloadItem, BatchDownloadOutcome, DownloadTaskView};
 pub use error::CoreError;
 pub use files::{
-    BatchMutationResult, CloudFile, CloudPage, CloudPath, CreatedFolder, DownloadSpeedInfo,
-    FileDetail, FileFilter, FileOrder, FilesQuery, ItemOutcome, RecycleItem, RecyclePage,
-    RecycleQuery, RestoreAllRecycleResult, SearchQuery, UpdatedFile,
+    BatchMutationResult, CloudPage, CreatedFolder, DownloadSpeedInfo, FileDetail, FilesQuery,
+    RecyclePage, RecycleQuery, RestoreAllRecycleResult, SearchQuery, UpdatedFile,
 };
 pub use offline::{
-    AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome,
-    AddOfflineTorrentLocalRequest, AddOfflineUrlOutcome, AddOfflineUrlStatus,
-    AddOfflineUrlsRequest, AddOfflineUrlsResult, ConfirmOfflineTorrentLocalRequest,
-    DeleteOfflineTaskRequest, OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTask,
-    OfflineTaskPage, PreviewOfflineBtRequest, PreviewOfflineTorrentLocalRequest,
-    PreviewOfflineTorrentLocalResult, TorrentFileEntry, TorrentPreview,
+    AddOfflineBtRequest, AddOfflineBtResult, AddOfflineTorrentLocalOutcome, AddOfflineUrlsRequest,
+    AddOfflineUrlsResult, ConfirmOfflineTorrentLocalRequest, DeleteOfflineTaskRequest,
+    OfflineClearFlag, OfflineListQuery, OfflineQuota, OfflineTaskPage, PreviewOfflineBtRequest,
+    PreviewOfflineTorrentLocalRequest, PreviewOfflineTorrentLocalResult, TorrentPreview,
 };
-pub use plan::{FolderDownloadPlan, FolderPlanFile};
+pub use plan::FolderDownloadPlan;
 pub use upload::{
-    ExpandLocalPathsResult, StagedCloudFile, UploadEnqueueOutcome, UploadItem, UploadManager,
-    UploadStatus, UploadTaskView, expand_local_paths,
+    ExpandLocalPathsResult, UploadEnqueueOutcome, UploadItem, UploadTaskView, expand_local_paths,
 };
 pub use user::UserInfo;
-
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 use tauri::Manager;
 
@@ -151,7 +142,6 @@ pub fn run() {
             commands::preview_offline_torrent_local,
             commands::confirm_offline_torrent_local,
             commands::cancel_offline_torrent_preview,
-            commands::add_offline_torrent_local,
             commands::upload_expand_paths,
             commands::upload_enqueue,
             commands::upload_snapshot,

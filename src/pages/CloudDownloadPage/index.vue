@@ -12,8 +12,19 @@ import {
   NSpin,
   NSwitch
 } from 'naive-ui'
-import { useCloudDownloadPage } from '../../composables/useCloudDownloadPage'
+import AppIcon from '../../components/AppIcon.vue'
+import ListBottomBar from '../../components/ListBottomBar.vue'
 import ListEmptyState from '../../components/ListEmptyState/index.vue'
+import { useCloudDownloadPage } from '../../composables/useCloudDownloadPage'
+
+const clearButtons = [
+  { flag: 'done', label: '清空已完成' },
+  { flag: 'failed', label: '清空失败' },
+  { flag: 'inProgress', label: '清空进行中' },
+  { flag: 'all', label: '清空全部' },
+  { flag: 'doneWithFile', label: '清空已完成（含源文件）' },
+  { flag: 'allWithFile', label: '清空全部（含源文件）' }
+] as const
 
 const addStatusLabels = {
   added: '成功',
@@ -151,34 +162,12 @@ const filterStatusOptions = [
           @click="refreshAll"
           :class="['files-tool-btn', 'is-icon']"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M19 12a7 7 0 1 1-2.05-4.95M19 4v3.5h-3.5"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="refresh" />
         </button>
         <div class="cloud-add-split">
           <n-button type="primary" :disabled="loggedOut" @click="openAddModal('urls')">
             <span class="primary-btn-content">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M7.5 18h9a4 4 0 0 0 .4-8 5.5 5.5 0 0 0-10.5 1.6A3.5 3.5 0 0 0 7.5 18Z"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linejoin="round"
-                />
-                <path
-                  d="M12 10v5m0 0 2.2-2.2M12 15l-2.2-2.2"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              <AppIcon name="cloud-download" />
               云下载
             </span>
           </n-button>
@@ -190,15 +179,7 @@ const filterStatusOptions = [
               aria-label="更多添加方式"
               class="cloud-add-caret"
             >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="m7 10 5 5 5-5"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+              <AppIcon name="chevron-down" />
             </button>
           </n-dropdown>
         </div>
@@ -212,15 +193,7 @@ const filterStatusOptions = [
         @click="requestDeleteSelected(false)"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M9 4h6m-8 3h10m-1.2 0-.8 12.2a1.5 1.5 0 0 1-1.5 1.4H9.5a1.5 1.5 0 0 1-1.5-1.4L7.2 7"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="trash" />
         删除任务
       </button>
       <button
@@ -229,15 +202,7 @@ const filterStatusOptions = [
         @click="requestDeleteSelected(true)"
         class="files-action"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M9 4h6m-8 3h10M7 7l-.7 11.3a1.6 1.6 0 0 0 1.6 1.7h8.2a1.6 1.6 0 0 0 1.6-1.7L17 7m-10 0 2-3h6l2 3"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <AppIcon name="trash-alt" />
         删除任务并删源文件
       </button>
 
@@ -287,52 +252,14 @@ const filterStatusOptions = [
       <span class="files-action-divider" />
 
       <button
+        v-for="item in clearButtons"
+        :key="item.flag"
         type="button"
         :disabled="writing || loggedOut"
-        @click="requestClear('done')"
+        @click="requestClear(item.flag)"
         class="files-action"
       >
-        清空已完成
-      </button>
-      <button
-        type="button"
-        :disabled="writing || loggedOut"
-        @click="requestClear('failed')"
-        class="files-action"
-      >
-        清空失败
-      </button>
-      <button
-        type="button"
-        :disabled="writing || loggedOut"
-        @click="requestClear('inProgress')"
-        class="files-action"
-      >
-        清空进行中
-      </button>
-      <button
-        type="button"
-        :disabled="writing || loggedOut"
-        @click="requestClear('all')"
-        class="files-action"
-      >
-        清空全部
-      </button>
-      <button
-        type="button"
-        :disabled="writing || loggedOut"
-        @click="requestClear('doneWithFile')"
-        class="files-action"
-      >
-        清空已完成（含源文件）
-      </button>
-      <button
-        type="button"
-        :disabled="writing || loggedOut"
-        @click="requestClear('allWithFile')"
-        class="files-action"
-      >
-        清空全部（含源文件）
+        {{ item.label }}
       </button>
     </section>
 
@@ -420,72 +347,21 @@ const filterStatusOptions = [
         </ListEmptyState>
       </n-spin>
 
-      <footer class="files-bottom-bar">
-        <button
-          type="button"
-          :disabled="loading || tasks.length === 0 || loggedOut"
-          @click="selectAllPage"
-          class="files-link-btn"
-        >
-          全选
-        </button>
-        <button
-          type="button"
-          :disabled="loading || tasks.length === 0 || loggedOut"
-          @click="invertSelection"
-          class="files-link-btn"
-        >
-          反选
-        </button>
-        <span class="files-count">{{
+      <ListBottomBar
+        :select-disabled="loading || tasks.length === 0 || loggedOut"
+        :summary="
           count === 0 ? '共 0 项' : `第 ${page} / ${Math.max(pageCount, 1)} 页，共 ${count} 项`
-        }}</span>
-        <button
-          v-if="selectedTasks.length > 0"
-          type="button"
-          :disabled="loading"
-          @click="clearSelection"
-          class="files-link-btn"
-        >
-          清除
-        </button>
-        <div class="files-bottom-right">
-          <button
-            type="button"
-            :disabled="page <= 1 || loading || loggedOut"
-            title="上一页"
-            @click="loadTasks(page - 1)"
-            class="page-step"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m14 6-6 6 6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            :disabled="!hasMore || loading || loggedOut"
-            title="下一页"
-            @click="loadTasks(page + 1)"
-            class="page-step"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m10 6 6 6-6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
-      </footer>
+        "
+        :show-clear="selectedTasks.length > 0"
+        :clear-disabled="loading"
+        :prev-disabled="page <= 1 || loading || loggedOut"
+        :next-disabled="!hasMore || loading || loggedOut"
+        @select-all="selectAllPage"
+        @invert="invertSelection"
+        @clear="clearSelection"
+        @prev="loadTasks(page - 1)"
+        @next="loadTasks(page + 1)"
+      />
     </section>
 
     <n-modal
@@ -523,14 +399,7 @@ const filterStatusOptions = [
               @click="closeAddModal"
               class="cloud-add-close"
             >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="m6 6 12 12M18 6 6 18"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                />
-              </svg>
+              <AppIcon name="close" />
             </button>
           </div>
         </header>
@@ -773,14 +642,7 @@ const filterStatusOptions = [
             @click="folderPickerOpen = false"
             class="cloud-add-close"
           >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m6 6 12 12M18 6 6 18"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
+            <AppIcon name="close" />
           </button>
         </header>
 
@@ -816,19 +678,7 @@ const filterStatusOptions = [
                   @click="enterFolderPickerDir(dir)"
                   class="folder-picker-dialog__item"
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    aria-hidden="true"
-                    class="folder-picker-dialog__icon"
-                  >
-                    <path
-                      d="M3 7.2A1.7 1.7 0 0 1 4.7 5.5h4l2 2.2h8.6A1.7 1.7 0 0 1 21 9.4v8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 17.4V7.2Z"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
+                  <AppIcon name="folder-outline" class="folder-picker-dialog__icon" />
                   <span>{{ dir.name }}</span>
                 </button>
               </li>

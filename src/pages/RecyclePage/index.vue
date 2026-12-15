@@ -1,47 +1,291 @@
 <script setup lang="ts">
-import { NButton, NCheckbox, NDropdown, NSelect, NSpin } from 'naive-ui'
+import {
+  type DropdownDividerOption,
+  type DropdownOption,
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NSelect,
+  NSpin
+} from 'naive-ui'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  emptyRecycle,
+  listRecycle,
+  purgeRecycle,
+  restoreAllRecycle,
+  restoreRecycle,
+  toDesktopError,
+  type DesktopError,
+  type RecycleItem
+} from '../../api'
+import AppIcon from '../../components/AppIcon.vue'
+import ListBottomBar from '../../components/ListBottomBar.vue'
 import ListEmptyState from '../../components/ListEmptyState/index.vue'
-import { useRecyclePage } from '../../composables/useRecyclePage'
+import MutationNoticePanel from '../../components/MutationNoticePanel.vue'
+import { useConfirm } from '../../composables/useConfirm'
+import { useContextMenu } from '../../composables/useContextMenu'
+import { useMutationNotice } from '../../composables/useMutationNotice'
+import { useRowSelection } from '../../composables/useRowSelection'
+import { useSession } from '../../composables/useSession'
+import { formatBytes, formatDate, formatRangeLabel } from '../../utils/format'
+import { createListKeydownHandler } from '../../utils/keyboard'
+
+const { authenticated, liveAccessError, handleAuthError } = useSession()
+const { askConfirm } = useConfirm()
+const { mutationNotice, closeMutationNotice, applyMutationResult } = useMutationNotice()
+const router = useRouter()
+
+const recycleItems = ref<RecycleItem[]>([])
+const recycleCount = ref(0)
+const recycleOffset = ref(0)
+const recyclePageSize = ref(30)
+const recycleHasMore = ref(false)
+const recyclePasswordProtected = ref(false)
+const recycleLoading = ref(false)
+const recycleError = ref<DesktopError | null>(null)
+const writing = ref(false)
+let recycleRequest = 0
+let failedOffset = 0
+
 const {
-  loadRecycle,
-  requestRestoreSelected,
-  requestRestoreAll,
-  requestPurgeSelected,
-  jumpToParent,
-  parentLabel,
-  requestEmptyRecycle,
-  onRowContextMenu,
-  onCtxMenuSelect,
-  authenticated,
-  retryRecycle,
-  mutationNotice,
-  closeMutationNotice,
   ctxMenuShow,
   ctxMenuX,
   ctxMenuY,
+  ctxTarget,
+  closeCtxMenu,
   onCtxMenuShowUpdate,
   onEmptyContextMenu,
-  recycleSelectedItems,
+  onRowContextMenu: openRowCtxMenu
+} = useContextMenu<RecycleItem>()
+
+const recyclePageSizeOptions = [20, 30, 50, 100].map((v) => ({ label: String(v), value: v }))
+
+const {
+  selectedIds: recycleSelectedIds,
+  selectedItems: recycleSelectedItems,
   rowChecked,
   toggleSelected,
   selectAllPage,
   invertSelection,
-  clearSelection,
-  recycleItems,
-  recycleCount,
-  recycleOffset,
-  recyclePageSize,
-  recycleHasMore,
-  recyclePasswordProtected,
-  recycleLoading,
-  recycleError,
-  writing,
-  recyclePageSizeOptions,
-  recycleRangeLabel,
-  ctxMenuOptions,
-  formatBytes,
-  formatDate
-} = useRecyclePage()
+  clearSelection
+} = useRowSelection(recycleItems, (item) => item.id)
+
+const recycleRangeLabel = computed(() =>
+  formatRangeLabel(recycleOffset.value, recycleItems.value.length, recycleCount.value)
+)
+
+const passwordWarningSuffix = () =>
+  recyclePasswordProtected.value
+    ? ' 当前回收站可能已开启密码保护，开放接口无法提交密码，操作可能失败。'
+    : ''
+
+async function runWrite(action: () => Promise<void>) {
+  writing.value = true
+  mutationNotice.value = null
+  try {
+    await action()
+  } finally {
+    writing.value = false
+  }
+}
+
+async function loadRecycle(nextOffset: number) {
+  const gate = liveAccessError()
+  if (gate) {
+    recycleError.value = gate
+    return
+  }
+  const request = ++recycleRequest
+  recycleLoading.value = true
+  recycleError.value = null
+  try {
+    const page = await listRecycle({ offset: nextOffset, limit: recyclePageSize.value })
+    if (request !== recycleRequest) return
+    recycleItems.value = page.items
+    recycleCount.value = page.count
+    recycleOffset.value = page.offset
+    recyclePageSize.value = page.limit
+    recycleHasMore.value = page.hasMore
+    recyclePasswordProtected.value = page.passwordProtected
+    clearSelection()
+  } catch (error) {
+    if (request !== recycleRequest) return
+    const normalized = toDesktopError(error)
+    failedOffset = nextOffset
+    recycleError.value = normalized
+    await handleAuthError(normalized)
+  } finally {
+    if (request === recycleRequest) recycleLoading.value = false
+  }
+}
+
+function retryRecycle() {
+  if (recycleError.value && !recycleLoading.value) void loadRecycle(failedOffset)
+}
+
+function requestRestoreSelected() {
+  if (recycleSelectedItems.value.length === 0) return
+  const ids = recycleSelectedItems.value.map((item) => item.id)
+  const names = new Map(recycleSelectedItems.value.map((item) => [item.id, item.name]))
+  askConfirm({
+    title: '还原回收站项目',
+    body: `确认还原选中的 ${ids.length} 项？${passwordWarningSuffix()}`,
+    confirmLabel: '还原',
+    danger: false,
+    run: () =>
+      runWrite(async () => {
+        applyMutationResult('还原', await restoreRecycle(ids), names)
+        await loadRecycle(0)
+      })
+  })
+}
+
+function requestRestoreAll() {
+  askConfirm({
+    title: '全部还原',
+    body: `确认还原回收站内的全部项目？将分页获取完整列表并分批还原到原位置，项目较多时耗时较长。${passwordWarningSuffix()}`,
+    confirmLabel: '全部还原',
+    danger: false,
+    run: () =>
+      runWrite(async () => {
+        const result = await restoreAllRecycle()
+        applyMutationResult(`全部还原（共发现 ${result.discovered} 项）`, result, new Map())
+        await loadRecycle(0)
+      })
+  })
+}
+
+function requestPurgeSelected() {
+  if (recycleSelectedItems.value.length === 0) return
+  const ids = recycleSelectedItems.value.map((item) => item.id)
+  const names = new Map(recycleSelectedItems.value.map((item) => [item.id, item.name]))
+  askConfirm({
+    title: '永久删除',
+    body: `确认永久删除选中的 ${ids.length} 项？此操作不可恢复。${passwordWarningSuffix()}`,
+    confirmLabel: '永久删除',
+    danger: true,
+    run: () =>
+      runWrite(async () => {
+        applyMutationResult('永久删除', await purgeRecycle(ids), names)
+        await loadRecycle(0)
+      })
+  })
+}
+
+function requestEmptyRecycle() {
+  askConfirm({
+    title: '清空回收站',
+    body: `确认清空回收站中的全部项目？此操作不可恢复，会影响回收站内所有文件与文件夹，不只是当前页。${passwordWarningSuffix()}`,
+    confirmLabel: '清空全部',
+    danger: true,
+    run: () =>
+      runWrite(async () => {
+        await emptyRecycle()
+        await loadRecycle(0)
+        mutationNotice.value = {
+          title: '清空回收站',
+          succeeded: 0,
+          failures: [],
+          unverified: 0,
+          note: recycleError.value
+            ? '清空请求已提交，但刷新列表失败，请稍后点击刷新确认。'
+            : recycleCount.value === 0
+              ? '已清空并复核为空。'
+              : `清空请求已提交，但复核后仍有 ${recycleCount.value} 项，请刷新确认。`
+        }
+      })
+  })
+}
+
+function jumpToParent(item: RecycleItem) {
+  if (item.parentId) void router.push({ name: 'files', query: { folderId: item.parentId } })
+}
+
+function parentLabel(item: RecycleItem): string {
+  if (item.parentName) return item.parentName
+  if (item.parentId === '0') return '根目录'
+  return item.parentId ? `目录 ${item.parentId}` : '—'
+}
+
+function onRowContextMenu(event: MouseEvent, item: RecycleItem) {
+  openRowCtxMenu(event, item, {
+    isSelected: (entry) => recycleSelectedIds.value.has(entry.id),
+    selectOnly: (entry) => {
+      recycleSelectedIds.value = new Set([entry.id])
+    }
+  })
+}
+
+const ctxMenuOptions = computed((): Array<DropdownOption | DropdownDividerOption> => {
+  const busy = writing.value || recycleLoading.value
+  const items = recycleSelectedItems.value
+  const single = items.length === 1 ? items[0] : null
+  if (!ctxTarget.value) return [{ label: '刷新', key: 'refresh', disabled: busy }]
+
+  const options: Array<DropdownOption | DropdownDividerOption> = []
+  if (items.length > 0) {
+    options.push(
+      {
+        label: items.length > 1 ? `还原所选（${items.length}）…` : '还原…',
+        key: 'restore',
+        disabled: busy
+      },
+      {
+        label: items.length > 1 ? `永久删除所选（${items.length}）…` : '永久删除…',
+        key: 'purge',
+        disabled: busy
+      }
+    )
+  }
+  if (single?.parentId) {
+    options.push(
+      { type: 'divider', key: 'd-parent' },
+      { label: '打开原位置', key: 'open-parent', disabled: busy }
+    )
+  }
+  options.push(
+    { type: 'divider', key: 'd-refresh' },
+    { label: '刷新', key: 'refresh', disabled: busy }
+  )
+  return options
+})
+
+function onCtxMenuSelect(key: string | number) {
+  closeCtxMenu()
+  const single = recycleSelectedItems.value.length === 1 ? recycleSelectedItems.value[0] : null
+  const action = String(key)
+  if (action === 'restore') requestRestoreSelected()
+  else if (action === 'purge') requestPurgeSelected()
+  else if (action === 'open-parent') {
+    const item = single ?? ctxTarget.value
+    if (item) jumpToParent(item)
+  } else if (action === 'refresh') void loadRecycle(0)
+}
+
+const onRecycleKeydown = createListKeydownHandler({
+  onRefresh: () => {
+    if (recycleError.value) retryRecycle()
+    else if (!recycleLoading.value) void loadRecycle(0)
+  },
+  onSelectAll: selectAllPage,
+  canDelete: () => !writing.value && recycleSelectedItems.value.length > 0,
+  onDelete: requestPurgeSelected
+})
+
+onMounted(() => {
+  if (authenticated.value) void loadRecycle(0)
+  window.addEventListener('keydown', onRecycleKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onRecycleKeydown)
+})
+
+watch(authenticated, (value) => {
+  if (value) void loadRecycle(0)
+})
 </script>
 
 <template>
@@ -57,15 +301,7 @@ const {
           @click="loadRecycle(0)"
           :class="['files-tool-btn', 'is-icon']"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M19 12a7 7 0 1 1-2.05-4.95M19 4v3.5h-3.5"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="refresh" />
         </button>
         <button
           type="button"
@@ -73,15 +309,7 @@ const {
           @click="requestRestoreAll"
           class="files-tool-btn"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3M4.5 12V7.5m0 4.5H9"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="restore" />
           全部还原…
         </button>
         <n-button
@@ -90,15 +318,7 @@ const {
           @click="requestEmptyRecycle"
         >
           <span class="primary-btn-content">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M9 4h6m-8 3h10m-1.2 0-.8 12.2a1.5 1.5 0 0 1-1.5 1.4H9.5a1.5 1.5 0 0 1-1.5-1.4L7.2 7"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
+            <AppIcon name="trash" />
             清空回收站
           </span>
         </n-button>
@@ -164,36 +384,10 @@ const {
                 </td>
                 <td>
                   <span class="files-name-cell">
-                    <svg
-                      v-if="item.isDirectory"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                      class="files-folder-icon"
-                    >
-                      <path
-                        d="M3 6.9c0-.9.7-1.6 1.6-1.6h4.2c.5 0 1 .23 1.3.63l1 1.27h8.3c.9 0 1.6.7 1.6 1.6v1.3H3V6.9Z"
-                        fill="#f0a53a"
-                      />
-                      <path
-                        d="M3 9.8h18v7.6c0 .9-.7 1.6-1.6 1.6H4.6c-.9 0-1.6-.7-1.6-1.6V9.8Z"
-                        fill="#ffcd4d"
-                      />
-                    </svg>
-                    <svg
-                      v-else
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      aria-hidden="true"
-                      class="files-file-icon"
-                    >
-                      <path
-                        d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
-                        stroke="currentColor"
-                        stroke-width="1.6"
-                        stroke-linejoin="round"
-                      />
-                      <path d="M13.5 3.5V8H18" stroke="currentColor" stroke-width="1.6" />
-                    </svg>
+                    <AppIcon
+                      :name="item.isDirectory ? 'folder-filled' : 'file'"
+                      :class="item.isDirectory ? 'files-folder-icon' : 'files-file-icon'"
+                    />
                     <span :title="item.name" class="item-name">{{ item.name }}</span>
                   </span>
                 </td>
@@ -239,104 +433,36 @@ const {
         </ListEmptyState>
       </n-spin>
 
-      <footer class="files-bottom-bar">
-        <button
-          type="button"
-          :disabled="recycleLoading || writing || !authenticated || recycleItems.length === 0"
-          @click="selectAllPage"
-          class="files-link-btn"
-        >
-          全选
-        </button>
-        <button
-          type="button"
-          :disabled="recycleLoading || writing || !authenticated || recycleItems.length === 0"
-          @click="invertSelection"
-          class="files-link-btn"
-        >
-          反选
-        </button>
-        <span class="files-count">{{ recycleRangeLabel }}</span>
-        <div class="files-bottom-right">
-          <button
-            type="button"
-            :disabled="recycleOffset === 0 || recycleLoading"
-            title="上一页"
-            @click="loadRecycle(Math.max(0, recycleOffset - recyclePageSize))"
-            class="page-step"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m14 6-6 6 6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            :disabled="!recycleHasMore || recycleLoading"
-            title="下一页"
-            @click="loadRecycle(recycleOffset + recyclePageSize)"
-            class="page-step"
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="m10 6 6 6-6 6"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-          <span class="files-page-size">
-            每页显示
-            <n-select
-              v-model:value="recyclePageSize"
-              :options="recyclePageSizeOptions"
-              size="small"
-              style="width: 78px"
-              :disabled="recycleLoading || !authenticated"
-              @update:value="loadRecycle(0)"
-            />
-          </span>
-        </div>
-      </footer>
+      <ListBottomBar
+        :select-disabled="recycleLoading || writing || !authenticated || recycleItems.length === 0"
+        :summary="recycleRangeLabel"
+        :prev-disabled="recycleOffset === 0 || recycleLoading"
+        :next-disabled="!recycleHasMore || recycleLoading"
+        @select-all="selectAllPage"
+        @invert="invertSelection"
+        @prev="loadRecycle(Math.max(0, recycleOffset - recyclePageSize))"
+        @next="loadRecycle(recycleOffset + recyclePageSize)"
+      >
+        <span class="files-page-size">
+          每页显示
+          <n-select
+            v-model:value="recyclePageSize"
+            :options="recyclePageSizeOptions"
+            size="small"
+            style="width: 78px"
+            :disabled="recycleLoading || !authenticated"
+            @update:value="loadRecycle(0)"
+          />
+        </span>
+      </ListBottomBar>
     </section>
 
-    <section v-if="mutationNotice" aria-label="写操作结果" :class="['panel', 'batch-panel']">
-      <header class="download-head">
-        <p class="eyebrow">{{ mutationNotice.title }}结果</p>
-        <n-button text type="primary" @click="closeMutationNotice">关闭</n-button>
-      </header>
-      <p
-        v-if="
-          !(
-            mutationNotice.succeeded === 0 &&
-            mutationNotice.failures.length === 0 &&
-            mutationNotice.unverified === 0 &&
-            mutationNotice.note
-          )
-        "
-        :class="['muted', 'batch-summary']"
-      >
-        成功 {{ mutationNotice.succeeded }} 项<template v-if="mutationNotice.failures.length"
-          >，失败 {{ mutationNotice.failures.length }} 项</template
-        ><template v-if="mutationNotice.unverified"
-          >，待核对 {{ mutationNotice.unverified }} 项</template
-        >。
-      </p>
-      <p v-if="mutationNotice.note" class="hint">{{ mutationNotice.note }}</p>
-      <ul v-if="mutationNotice.failures.length" class="batch-failure-list">
-        <li v-for="(failure, index) in mutationNotice.failures" :key="`${failure.name}-${index}`">
-          <span class="batch-failure-name">{{ failure.name }}</span>
-          <span class="muted">{{ failure.message }}</span>
-        </li>
-      </ul>
-    </section>
+    <MutationNoticePanel
+      v-if="mutationNotice"
+      :notice="mutationNotice"
+      hide-empty-summary
+      @close="closeMutationNotice"
+    />
 
     <n-dropdown
       placement="bottom-start"
@@ -350,7 +476,3 @@ const {
     />
   </main>
 </template>
-
-<style lang="less" scoped>
-@import './recycle.less';
-</style>

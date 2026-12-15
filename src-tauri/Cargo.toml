@@ -17,8 +17,7 @@ base64 = "0.22"
 # futures-core 为 reqwest 传递依赖（零新增 crate），用于类型擦除代理字节流。
 futures-core = "0.3"
 hmac = "0.12"
-# hyper 三件与 reqwest 的传递依赖同版本（零新增 crate），供本地视频代理的 HTTP 服务。
-http-body-util = "0.1"
+# hyper 与 reqwest 的传递依赖同版本（零新增 crate），供本地视频代理的 HTTP 服务。
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["http1", "server", "tokio"] }
 httpdate = "1"

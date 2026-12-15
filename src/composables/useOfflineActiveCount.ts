@@ -88,9 +88,7 @@ export function useOfflineActiveCount() {
     stopPolling()
   })
   return {
-    activeCount: computed(() => activeCount.value),
-    refreshing: computed(() => refreshing.value),
-    refreshActiveCount
+    activeCount: computed(() => activeCount.value)
   }
 }
 

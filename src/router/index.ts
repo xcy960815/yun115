@@ -12,45 +12,34 @@ const router = createRouter({
           redirect: '/files'
         },
         {
-          path: 'setup',
-          name: 'setup',
-          redirect: '/settings'
-        },
-        {
           path: 'login',
           name: 'login',
-          component: () => import('../pages/LoginPage/index.vue'),
-          meta: { title: '登录' }
+          component: () => import('../pages/LoginPage/index.vue')
         },
         {
           path: 'files',
           name: 'files',
-          component: () => import('../pages/FilesPage/index.vue'),
-          meta: { title: '主页' }
+          component: () => import('../pages/FilesPage/index.vue')
         },
         {
           path: 'cloud',
           name: 'cloud',
-          component: () => import('../pages/CloudDownloadPage/index.vue'),
-          meta: { title: '云下载' }
+          component: () => import('../pages/CloudDownloadPage/index.vue')
         },
         {
           path: 'recycle',
           name: 'recycle',
-          component: () => import('../pages/RecyclePage/index.vue'),
-          meta: { title: '回收站' }
+          component: () => import('../pages/RecyclePage/index.vue')
         },
         {
           path: 'downloads',
           name: 'downloads',
-          component: () => import('../pages/DownloadsPage/index.vue'),
-          meta: { title: '传输' }
+          component: () => import('../pages/DownloadsPage/index.vue')
         },
         {
           path: 'settings',
           name: 'settings',
-          component: () => import('../pages/SettingsPage/index.vue'),
-          meta: { title: '设置' }
+          component: () => import('../pages/SettingsPage/index.vue')
         },
         {
           path: ':pathMatch(.*)*',

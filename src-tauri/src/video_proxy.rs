@@ -39,12 +39,6 @@ impl std::fmt::Display for ProxyError {
 
 impl StdError for ProxyError {}
 
-impl From<&str> for ProxyError {
-    fn from(message: &str) -> Self {
-        Self(message.to_owned())
-    }
-}
-
 impl From<reqwest::Error> for ProxyError {
     fn from(_: reqwest::Error) -> Self {
         Self("上游请求失败".into())
@@ -121,35 +115,6 @@ pub struct VideoOpenResult {
     pub definitions: Vec<String>,
     pub resume_seconds: Option<u64>,
     pub subtitles: Vec<ProxySubtitle>,
-}
-
-/// 供 app 层匹配请求模式（serde tag 之外的伴生枚举）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VideoMode {
-    Transcode,
-    Source,
-}
-
-impl VideoOpenRequest {
-    pub fn mode(&self) -> VideoMode {
-        match self {
-            Self::Transcode { .. } => VideoMode::Transcode,
-            Self::Source { .. } => VideoMode::Source,
-        }
-    }
-
-    pub fn file_id(&self) -> &str {
-        match self {
-            Self::Transcode { file_id, .. } | Self::Source { file_id } => file_id,
-        }
-    }
-
-    pub fn definition(&self) -> Option<&str> {
-        match self {
-            Self::Transcode { definition, .. } => definition.as_deref(),
-            Self::Source { .. } => None,
-        }
-    }
 }
 
 /// 一个播放会话：opaque 键 → 真实上游 URL。
@@ -240,14 +205,10 @@ impl VideoProxy {
         Ok(proxy)
     }
 
-    pub fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{port}", port = self.port)
-    }
-
     /// 注册一个入口 URL（转码 master m3u8 或源文件下载地址），
     /// 返回 (会话 ID, 代理 URL)。URL 必须为 https。
     pub async fn open(&self, url: &str) -> Result<(String, String), CoreError> {
-        validate_https(url)?;
+        crate::json::validate_https_url(url, CoreError::INVALID_RESPONSE)?;
         let session_id = uuid::Uuid::new_v4().simple().to_string();
         let session = Arc::new(ProxySession::new());
         let key = session.register(url.to_owned());
@@ -264,7 +225,7 @@ impl VideoProxy {
         session_id: &str,
         url: &str,
     ) -> Result<String, CoreError> {
-        validate_https(url)?;
+        crate::json::validate_https_url(url, CoreError::INVALID_RESPONSE)?;
         let sessions = self.sessions.read().await;
         let session = sessions
             .get(session_id)
@@ -317,21 +278,10 @@ impl VideoProxy {
         let response = upstream.send().await.map_err(ProxyError::from)?;
         if kind == EntryKind::Subtitle {
             // 字幕整体缓冲：转 WebVTT 后以 text/vtt 下发，供 <track> 使用。
-            let body = response
-                .bytes()
-                .await
-                .map_err(|_| ProxyError("读取字幕失败".into()))?;
-            if body.len() > MAX_PLAYLIST_BYTES {
+            let Some(text) = read_limited_text(response, "读取字幕失败").await? else {
                 return Ok(error_response(StatusCode::BAD_GATEWAY));
-            }
-            let text = String::from_utf8_lossy(&body).into_owned();
-            let converted = to_webvtt(&url, &text);
-            return Response::builder()
-                .status(StatusCode::OK)
-                .header(hyper::header::CONTENT_TYPE, "text/vtt; charset=utf-8")
-                .header(hyper::header::CONTENT_LENGTH, converted.len().to_string())
-                .body(full_body(Bytes::from(converted)))
-                .map_err(|_| ProxyError("响应构建失败".into()));
+            };
+            return text_response("text/vtt; charset=utf-8", to_webvtt(&url, &text));
         }
         let content_type = response
             .headers()
@@ -348,22 +298,12 @@ impl VideoProxy {
 
         if looks_playlist {
             // 播放列表总是小体积，整体缓冲后改写分片地址为代理路径。
-            let body = response
-                .bytes()
-                .await
-                .map_err(|_| ProxyError("读取播放列表失败".into()))?;
-            if body.len() > MAX_PLAYLIST_BYTES {
+            let Some(text) = read_limited_text(response, "读取播放列表失败").await? else {
                 return Ok(error_response(StatusCode::BAD_GATEWAY));
-            }
+            };
             let base = Url::parse(&url).map_err(|_| ProxyError("播放列表地址无效".into()))?;
-            let text = String::from_utf8_lossy(&body).into_owned();
             let rewritten = rewrite_playlist(&base, &text, &session_id, &session);
-            return Response::builder()
-                .status(StatusCode::OK)
-                .header(hyper::header::CONTENT_TYPE, "application/vnd.apple.mpegurl")
-                .header(hyper::header::CONTENT_LENGTH, rewritten.len().to_string())
-                .body(full_body(Bytes::from(rewritten)))
-                .map_err(|_| ProxyError("响应构建失败".into()));
+            return text_response("application/vnd.apple.mpegurl", rewritten);
         }
 
         let mut builder = Response::builder().status(response.status());
@@ -379,19 +319,39 @@ impl VideoProxy {
                 builder = builder.header(header, value);
             }
         }
-        let stream = response.bytes_stream();
+        let body: ProxyBody = Box::pin(MediaBody {
+            stream: Box::pin(response.bytes_stream()),
+        });
         builder
-            .body(media_body(Box::pin(stream)))
+            .body(body)
             .map_err(|_| ProxyError("响应构建失败".into()))
     }
 }
 
-fn media_body(
-    stream: std::pin::Pin<
-        Box<dyn futures_core::Stream<Item = Result<Bytes, reqwest::Error>> + Send>,
-    >,
-) -> ProxyBody {
-    Box::pin(MediaBody { stream })
+async fn read_limited_text(
+    response: reqwest::Response,
+    error_message: &'static str,
+) -> Result<Option<String>, ProxyError> {
+    let body = response
+        .bytes()
+        .await
+        .map_err(|_| ProxyError(error_message.into()))?;
+    if body.len() > MAX_PLAYLIST_BYTES {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(&body).into_owned()))
+}
+
+fn text_response(
+    content_type: &'static str,
+    body: String,
+) -> Result<Response<ProxyBody>, ProxyError> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(hyper::header::CONTENT_TYPE, content_type)
+        .header(hyper::header::CONTENT_LENGTH, body.len().to_string())
+        .body(full_body(Bytes::from(body)))
+        .map_err(|_| ProxyError("响应构建失败".into()))
 }
 
 fn full_body(bytes: Bytes) -> ProxyBody {
@@ -417,14 +377,6 @@ fn error_response(status: StatusCode) -> Response<ProxyBody> {
         .status(status)
         .body(full_body(Bytes::new()))
         .expect("空响应总是可构建")
-}
-
-fn validate_https(url: &str) -> Result<(), CoreError> {
-    let parsed = Url::parse(url).map_err(|_| CoreError::INVALID_RESPONSE)?;
-    match parsed.scheme() == "https" && parsed.host_str().is_some_and(|h| !h.is_empty()) {
-        true => Ok(()),
-        false => Err(CoreError::INVALID_RESPONSE),
-    }
 }
 
 /// 把字幕内容转为 WebVTT：`.srt` 做时间戳逗号转点并补 `WEBVTT` 头；
@@ -556,10 +508,17 @@ mod tests {
     #[test]
     fn open_rejects_non_https_url() {
         assert_eq!(
-            validate_https("ftp://example.invalid/a").unwrap_err(),
+            crate::json::validate_https_url("ftp://example.invalid/a", CoreError::INVALID_RESPONSE)
+                .unwrap_err(),
             CoreError::INVALID_RESPONSE
         );
-        assert!(validate_https("https://cdn.example.invalid/a.m3u8").is_ok());
+        assert!(
+            crate::json::validate_https_url(
+                "https://cdn.example.invalid/a.m3u8",
+                CoreError::INVALID_RESPONSE
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -596,7 +555,11 @@ mod tests {
             serde_json::json!({ "mode": "transcode", "fileId": "123", "definition": "HD" }),
         ] {
             let request: VideoOpenRequest = serde_json::from_value(value).unwrap();
-            assert_eq!(request.file_id(), "123");
+            let file_id = match &request {
+                VideoOpenRequest::Source { file_id }
+                | VideoOpenRequest::Transcode { file_id, .. } => file_id,
+            };
+            assert_eq!(file_id, "123");
         }
     }
 }

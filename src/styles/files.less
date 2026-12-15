@@ -43,23 +43,6 @@
   }
 }
 
-.files-title-gear {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--panel-border);
-  border-radius: 50%;
-  background: var(--panel);
-  color: var(--muted);
-  cursor: pointer;
-
-  svg {
-    width: 18px;
-    height: 18px;
-  }
-}
-
 .files-title-caption {
   margin: 0;
   color: var(--faint);
@@ -134,7 +117,7 @@
   margin-left: auto;
   padding-left: 10px;
 
-  :deep(.n-input) {
+  .n-input {
     width: min(220px, 30vw);
   }
 }
@@ -175,11 +158,6 @@
 
   &:hover {
     background: var(--inset);
-  }
-
-  &.is-current {
-    color: var(--text);
-    font-weight: 600;
   }
 }
 
@@ -255,8 +233,8 @@
   min-height: 0;
 
   /* NSpin 的容器参与 flex 链，保证表格区域滚动、底栏贴底 */
-  :deep(.n-spin-container),
-  :deep(.n-spin-content) {
+  .n-spin-container,
+  .n-spin-content {
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -327,7 +305,7 @@
   }
 
   /* 表格复选框：参考端为圆角方形 */
-  :deep(.n-checkbox .n-checkbox-box) {
+  .n-checkbox .n-checkbox-box {
     border-radius: 5px;
   }
 }
@@ -510,10 +488,6 @@
     line-height: 1.85;
     text-align: center;
   }
-}
-
-.share-empty {
-  margin-top: 24px;
 }
 
 .recycle-parent-link {

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { pickDialogPaths } from './local'
 import type { DesktopError, UnlistenFn } from './errors'
 
 export interface ExpandedFile {
@@ -52,25 +52,11 @@ export function expandUploadPaths(paths: string[]): Promise<ExpandLocalPathsResu
 }
 
 export function pickUploadFiles(): Promise<string[] | null> {
-  return openDialog({
-    multiple: true,
-    directory: false,
-    title: '选择要上传的文件'
-  }).then((result) => {
-    if (result === null) return null
-    return Array.isArray(result) ? result : [result]
-  })
+  return pickDialogPaths({ multiple: true, directory: false, title: '选择要上传的文件' })
 }
 
 export function pickUploadFolders(): Promise<string[] | null> {
-  return openDialog({
-    multiple: true,
-    directory: true,
-    title: '选择要上传的文件夹'
-  }).then((result) => {
-    if (result === null) return null
-    return Array.isArray(result) ? result : [result]
-  })
+  return pickDialogPaths({ multiple: true, directory: true, title: '选择要上传的文件夹' })
 }
 
 export function enqueueUploads(
