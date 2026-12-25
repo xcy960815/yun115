@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { type DropdownDividerOption, type DropdownOption } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -407,11 +408,12 @@ export function useCloudDownloadPage() {
     torrentPreview.value = null
     torrentPreviewSource.value = null
     torrentWanted.value = new Set()
-    if (source?.kind === 'local' && accountIsCurrent()) {
+    if (source?.kind === 'local' && accountIsCurrent() && isTauri()) {
       try {
         await cancelOfflineTorrentPreview()
-      } catch {
-        // 取消预览失败不影响主流程
+      } catch (error) {
+        const normalized = toDesktopError(error)
+        console.warn('取消本地种子预览失败', normalized.code, normalized.message)
       }
     }
   }
@@ -521,6 +523,7 @@ export function useCloudDownloadPage() {
   async function setupModalDrop() {
     dropUnlisten?.()
     dropUnlisten = null
+    if (!isTauri()) return
     try {
       const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
         const kind = event.payload.type
@@ -544,8 +547,9 @@ export function useCloudDownloadPage() {
       })
       if (disposed) unlisten()
       else dropUnlisten = unlisten
-    } catch {
-      // 浏览器预览无 webview 拖放；忽略。
+    } catch (error) {
+      const normalized = toDesktopError(error)
+      console.warn('注册拖放监听失败', normalized.code, normalized.message)
     }
   }
 

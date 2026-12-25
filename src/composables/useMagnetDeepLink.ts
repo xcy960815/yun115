@@ -1,6 +1,7 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { invoke } from '@tauri-apps/api/core'
 import { ref } from 'vue'
+import { toDesktopError } from '../api'
 import router from '../router'
 
 /** 待填入云下载「添加链接」表单的 magnet 列表。 */
@@ -40,22 +41,26 @@ function queueMagnetUrls(urls: unknown): void {
 
 /**
  * 订阅 Rust `offline:magnet` 事件，并取走冷启动缓存。
- * 浏览器/无 Tauri 环境静默跳过。
+ * 浏览器/无 Tauri 环境跳过。
  */
 export async function installMagnetDeepLinkListener(): Promise<() => void> {
+  if (!isTauri()) return () => undefined
   let unlisten: (() => void) | undefined
   try {
     unlisten = await listen<string[]>('offline:magnet', (event) => {
       queueMagnetUrls(event.payload)
     })
-  } catch {
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    console.warn('订阅磁力深链事件失败', normalized.code, normalized.message)
     return () => undefined
   }
   try {
     const cached = await invoke<string[]>('take_pending_magnets')
     queueMagnetUrls(cached)
-  } catch {
-    // 开发浏览器预览无此命令
+  } catch (error) {
+    const normalized = toDesktopError(error)
+    console.warn('读取待处理磁力深链失败', normalized.code, normalized.message)
   }
   return () => {
     unlisten?.()
